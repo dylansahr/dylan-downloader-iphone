@@ -2,7 +2,9 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Package status:** this is the **0.1.0 source project**, not an installed or signed iPhone app. It still needs its macOS/Xcode build and a test on a real iPhone. See `BUILDING.md` for the prepared build routes. An unsigned `.ipa` produced by the build script must be signed for your device before it can launch.
+**Build status:** version **0.1.0** passed its actual macOS/Xcode build on **October 26, 2026**, in [private build #2](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444), using source commit [`ef16a88c9c58a02dd5437d661a2187108d72fba0`](https://github.com/Fureason/dylan-downloader-iphone/commit/ef16a88c9c58a02dd5437d661a2187108d72fba0). All 13 Core XCTest cases passed, both simulator and iPhone compilations succeeded, and the unsigned IPA passed structural checks. The app has not yet been launched or rendered in the simulator, signed, installed, or tested on a physical iPhone.
+
+The [build #2 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444/artifacts/12696775854) contains `DylanDownloader-0.1.0-unsigned.ipa`, its checksum, and its build record. The IPA must be signed for your device before it can launch. See `BUILDING.md` for installation and `VERIFICATION.md` for the exact artifact identity and remaining checks.
 
 ## What this first version is for
 
@@ -59,12 +61,12 @@ Browser sign-ins stay in this app's WebKit storage. The app does not import Safa
 
 ## Installation routes
 
-The source includes an Xcode project, a macOS build script, and an optional manually triggered GitHub Actions workflow. The workflow prepares an **unsigned** IPA for personal signing; it does not contain Apple account credentials and does not publish an App Store release. No repository or cloud build has been created by providing these files.
+The [private source repository](https://github.com/Fureason/dylan-downloader-iphone) includes an Xcode project, a macOS build script, and a manually triggered GitHub Actions workflow. Build #2 has produced an **unsigned** IPA for personal signing. The workflow contains no Apple account credentials and does not publish an App Store release.
 
 - **Access to a Mac:** open the Xcode project and choose your Apple account/team to build onto your connected iPhone.
-- **Windows only:** build on a macOS runner, download the resulting IPA, then use AltStore Classic/AltServer to sign and install it for your own phone.
+- **Windows only:** use the verified build #2 IPA, then use AltStore Classic/AltServer to sign and install it for your own phone. The private macOS workflow is available when you need to build a later source revision.
 
-A free personal Apple account has a seven-day provisioning period. Refresh or reinstall before it expires to keep the app launchable. AltStore's available refresh methods are separate from the downloader: a native download does not require your PC to be running.
+A free personal Apple account has a seven-day provisioning period. Refresh before it expires to keep the app launchable. AltStore's available refresh methods are separate from the downloader: a native download does not require your PC to be running. Current AltStore Classic also supports Remote AltServer refresh over Wi-Fi after its initial computer pairing and LocalDevVPN setup; see `BUILDING.md`.
 
 See `BUILDING.md` for exact build steps and `VERIFICATION.md` for the distinction between checks run here and checks still required on Apple platforms.
 
@@ -80,4 +82,4 @@ See `BUILDING.md` for exact build steps and `VERIFICATION.md` for the distinctio
 
 ## Development
 
-SwiftUI, Foundation, WebKit, and UIKit; no third-party runtime packages. Requires iOS 17 or newer. The download core is separate from the iPhone interface so its URL, discovery, file-validation, and storage logic can be tested independently. The complete native app must also be built against the real Apple SDK before it is treated as ready to install.
+SwiftUI, Foundation, WebKit, and UIKit; no third-party runtime packages. Requires iOS 17 or newer. The download core is separate from the iPhone interface so its URL, discovery, file-validation, and storage logic can be tested independently. The complete native app compiled against the real Apple SDK in build #2; future code changes should pass the same build gate. Successful compilation does not replace signing, installation, or real-device behavior checks.

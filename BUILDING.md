@@ -2,9 +2,23 @@
 
 This is a native iPhone source project targeting iOS 17 or later. It uses Swift 5 language mode and Apple's SwiftUI, WebKit and Foundation frameworks. The downloader runs on the phone after installation; the build computer is not a downloader server.
 
-**The source ZIP is not an installable app.** A real iPhone build requires Apple's iOS SDK in Xcode on a Mac, followed by signing for your device. The included scripts and optional private GitHub Actions workflow perform that build. They have not been run on macOS as part of this source delivery. Linux checks cannot establish that SwiftUI/WebKit code compiles against Apple's SDK or that the app works on an iPhone. See the project's verification notes for checks actually completed.
+**The source ZIP is not an installable app.** The included scripts have now completed an actual macOS/Xcode build and produced a verified **unsigned IPA**. It still needs signing for your device. Simulator launch/rendering, physical-iPhone runtime behavior, signing and installation have not yet been tested; see `VERIFICATION.md` for the completed and remaining checks.
 
-## Choose a build route
+## Verified build available
+
+[Private build #2](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444) succeeded on **October 26, 2026**, for source commit [`ef16a88c9c58a02dd5437d661a2187108d72fba0`](https://github.com/Fureason/dylan-downloader-iphone/commit/ef16a88c9c58a02dd5437d661a2187108d72fba0). It ran on macOS 15 ARM64 with Xcode 26.3 and Apple Swift 6.2.4 in Swift 5 language mode. All **13 Core XCTest cases passed with zero failures**, the complete app compiled for simulator and iPhone, and IPA structural validation passed.
+
+Download the [DylanDownloader-iPhone-unsigned-2 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444/artifacts/12696775854) while signed into an account with access to the [private repository](https://github.com/Fureason/dylan-downloader-iphone). Extract it and use `DylanDownloader-0.1.0-unsigned.ipa` with the AltStore Classic instructions below. You do not need another build to install this source revision. The GitHub artifact expires on November 2, 2026, at 23:15:33 UTC; keep your downloaded copy.
+
+The **IPA itself** is **484,385 bytes**, with SHA-256:
+
+```text
+60a9b08d9ac70c04e60cea7918e9fa605d90832579880882f725f0be3272ee3f
+```
+
+This identifies the IPA inside the artifact ZIP. The downloaded artifact ZIP and inner IPA checksums were verified, and the downloaded IPA passed `scripts/inspect_ipa.py` again locally. The artifact also contains `SHA256SUMS` and `build-record.json`.
+
+## Choose a route for future builds
 
 | Route | What you need | Result |
 | --- | --- | --- |
@@ -55,7 +69,7 @@ These personal signing selections change your local project file. Keep them priv
 
 The included workflow uses a Mac hosted by GitHub to compile the iPhone app. It does not use your Windows machine to compile Apple's SDK, and no SDK is downloaded from an unofficial source.
 
-1. Create a **private** GitHub repository under your own account. Put the complete project contents at its root, including `.github/workflows/ios-private-build.yml`. The workflow expects `Package.swift`, `scripts/`, and `DylanDownloader.xcodeproj` at the repository root. Do not put the enclosing project folder one level deeper.
+1. Use the existing [private repository](https://github.com/Fureason/dylan-downloader-iphone). If setting up a separate copy, create a private repository under your own account and put the complete project contents at its root, including `.github/workflows/ios-private-build.yml`. The workflow expects `Package.swift`, `scripts/`, and `DylanDownloader.xcodeproj` at the repository root. Do not put the enclosing project folder one level deeper.
 2. Check your account's available Actions allowance and budget before starting a run. Private repository macOS builds and artifact storage are subject to [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions). This project does not guarantee that a run is free.
 3. Open the repository's **Actions** tab. Select **Build private iPhone IPA**, choose **Run workflow**, and select the branch containing your reviewed source. The workflow file must be on the default branch for GitHub's manual-run button to appear.
 4. Wait for the core tests, simulator compile, device compile and packaging steps to pass. If a step fails, the run log shows the failure and no new IPA is uploaded.
@@ -82,6 +96,8 @@ Use **AltStore Classic with AltServer** for a personal IPA. This is separate fro
 4. Open Dylan Downloader and run the device checks below. Your downloads run on the iPhone; AltServer is needed for signing and refreshing the installation, not for fetching media.
 
 With a free Apple account, AltStore documents a seven-day app expiration and a three-active-app limit. Refresh before expiry using AltStore/AltServer; otherwise the app will stop opening until refreshed. See [AltStore's Getting Started guide](https://faq.altstore.io/altstore-classic/your-altstore) and [active-app limits](https://faq.altstore.io/altstore-classic/activating-apps). Account limits and installation steps can change; follow the current official instructions.
+
+For refresh with your Windows PC off, current AltStore Classic offers [Remote AltServers](https://faq.altstore.io/altstore-classic/remote-altservers). Its setup pairs the phone with a computer once and installs LocalDevVPN; subsequent remote signing/refresh requires Wi-Fi and LocalDevVPN. This Wi-Fi requirement applies to remote refresh, not to the downloader's ordinary media transfers. [Current AltStore Classic releases](https://faq.altstore.io/release-notes/altstore) require iOS 17.4 or later, although Dylan Downloader's own deployment target is iOS 17.
 
 Keep an exported copy of important downloads in Files. Removing an iOS app can remove its private data. Refreshing an existing installation and deleting/reinstalling it are different operations.
 
