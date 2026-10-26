@@ -1,0 +1,386 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+enum MediaDiscovery {
+    static func validatedURL(_ text: String) throws -> URL {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.utf8.count <= 8_192, !trimmed.isEmpty,
+              !trimmed.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+              var parts = URLComponents(string: trimmed),
+              let scheme = parts.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil,
+              parts.port.map({ (1...65_535).contains($0) }) ?? true else {
+            throw DownloaderError.invalidURL
+        }
+        if scheme != "https" {
+            #if DEBUG
+            let loopback = ["localhost", "127.0.0.1", "::1", "[::1]"]
+            guard loopback.contains(host.lowercased()) else { throw DownloaderError.insecureURL }
+            #else
+            throw DownloaderError.insecureURL
+            #endif
+        }
+        parts.scheme = scheme
+        parts.fragment = nil
+        guard let url = parts.url else { throw DownloaderError.invalidURL }
+        return url
+    }
+
+    static func kind(for url: URL, mimeType: String? = nil) -> MediaKind {
+        let mime = DownloadPolicy.mime(mimeType)
+        let ext = url.pathExtension.lowercased()
+        if url.scheme?.lowercased() == "blob" || ["m3u", "m3u8", "mpd"].contains(ext) ||
+            ["application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl", "application/dash+xml"].contains(mime) { return .stream }
+        if mime.hasPrefix("video/") { return .video }
+        if mime.hasPrefix("audio/") { return .audio }
+        if mime.hasPrefix("image/") { return .image }
+        if ["mp4", "m4v", "mov", "webm", "mkv", "avi", "mpeg", "mpg", "3gp"].contains(ext) { return .video }
+        if ["mp3", "m4a", "m4b", "aac", "wav", "flac", "ogg", "opus", "aiff"].contains(ext) { return .audio }
+        if ["gif", "jpg", "jpeg", "png", "webp", "avif", "heic", "heif", "tiff", "tif", "bmp", "svg"].contains(ext) { return .image }
+        return .file
+    }
+
+    static func inspect(_ url: URL) async throws -> [MediaCandidate] {
+        let safeURL = try validatedURL(url.absoluteString)
+        let directKind = kind(for: safeURL)
+        if directKind == .stream { throw DownloaderError.unsupportedStream }
+        let fileExtensions = ["pdf", "zip", "gz", "7z", "rar", "txt", "csv", "json", "epub", "doc", "docx", "xlsx", "pptx"]
+        if directKind != .file || fileExtensions.contains(safeURL.pathExtension.lowercased()) {
+            return [MediaCandidate(url: safeURL, title: title(for: safeURL), kind: directKind)]
+        }
+        let fetched = try await BoundedPageLoader.fetch(safeURL)
+        guard let finalURL = fetched.response.url else { throw DownloaderError.invalidResponse }
+        if fetched.isDirectFile {
+            let detectedKind = kind(for: finalURL, mimeType: fetched.response.mimeType)
+            let resolvedKind = detectedKind == .file ? (DownloadDiskStore.sniffKind(fetched.data) ?? .file) : detectedKind
+            return [MediaCandidate(url: finalURL,
+                                   title: DownloadPolicy.cleanTitle(fetched.response.suggestedFilename ?? title(for: finalURL)),
+                                   kind: resolvedKind, mimeType: fetched.response.mimeType)]
+        }
+        let encoding: String.Encoding = fetched.response.textEncodingName?.lowercased() == "iso-8859-1" ? .isoLatin1 : .utf8
+        let html = String(data: fetched.data, encoding: encoding) ?? String(decoding: fetched.data, as: UTF8.self)
+        let found = candidates(in: html, pageURL: finalURL)
+        if found.isEmpty { throw DownloaderError.noMedia }
+        return found
+    }
+
+    static func candidates(in html: String, pageURL: URL) -> [MediaCandidate] {
+        guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes,
+              let safePageURL = try? validatedURL(pageURL.absoluteString) else { return [] }
+        let rawMarkup = replacing(pattern: "(?is)<!--.*?-->", in: html, with: "")
+        let markup = replacing(pattern: "(?is)<(script|style)\\b[^>]*>.*?</\\1\\s*>", in: rawMarkup, with: "")
+        let pageTitle = firstCapture(pattern: "(?is)<title\\b[^>]*>(.*?)</title\\s*>", in: markup)
+            .map { DownloadPolicy.cleanTitle(decodeEntities($0), fallback: title(for: safePageURL)) } ?? title(for: safePageURL)
+        let tagMatches = matches(pattern: "(?is)<(/?)([a-z][a-z0-9:-]*)\\b([^<>]*?)>", in: markup)
+        var baseURL = safePageURL
+        for tag in tagMatches where capture(tag, 2, in: markup)?.lowercased() == "base" {
+            let attrs = attributes(capture(tag, 3, in: markup) ?? "")
+            if let href = attrs["href"], let base = resolve(href, relativeTo: safePageURL) { baseURL = base; break }
+        }
+        var output: [MediaCandidate] = []
+        var seen: [String: Int] = [:]
+        func append(_ raw: String?, kind suggestedKind: MediaKind?, mime: String? = nil, title candidateTitle: String? = nil) {
+            guard output.count < DownloadPolicy.maximumCandidates, let raw = raw,
+                  let resolved = resolve(raw, relativeTo: baseURL) else { return }
+            let inferred = kind(for: resolved, mimeType: mime)
+            let resolvedKind = inferred == .stream ? MediaKind.stream : (suggestedKind ?? inferred)
+            let candidate = MediaCandidate(url: resolved,
+                                           title: DownloadPolicy.cleanTitle(candidateTitle ?? pageTitle, fallback: title(for: resolved)),
+                                           kind: resolvedKind, sourcePageURL: safePageURL, mimeType: mime)
+            if let index = seen[candidate.id] {
+                if output[index].kind == .file && candidate.kind != .file { output[index] = candidate }
+                return
+            }
+            seen[candidate.id] = output.count
+            output.append(candidate)
+        }
+
+        var metadata: [String: [String]] = [:]
+        for tag in tagMatches where capture(tag, 2, in: markup)?.lowercased() == "meta" {
+            let attrs = attributes(capture(tag, 3, in: markup) ?? "")
+            if let key = attrs["property"] ?? attrs["name"], let value = attrs["content"] {
+                metadata[key.lowercased(), default: []].append(value)
+            }
+        }
+        let mediaTitle = metadata["og:title"]?.first ?? pageTitle
+        for key in ["og:video", "og:video:url", "og:video:secure_url", "twitter:player:stream"] {
+            let mime = key.hasPrefix("twitter") ? metadata["twitter:player:stream:content_type"]?.first : metadata["og:video:type"]?.first
+            if ["text/html", "application/xhtml+xml"].contains(DownloadPolicy.mime(mime)) { continue }
+            for value in metadata[key] ?? [] {
+                // og:video frequently points at an HTML embed player. Only a
+                // declared media type or actual media extension earns a row.
+                guard let url = resolve(value, relativeTo: baseURL) else { continue }
+                let inferred = kind(for: url, mimeType: mime)
+                if inferred == .video || inferred == .stream { append(value, kind: inferred, mime: mime, title: mediaTitle) }
+            }
+        }
+        for key in ["og:audio", "og:audio:url", "og:audio:secure_url"] {
+            let mime = metadata["og:audio:type"]?.first
+            for value in metadata[key] ?? [] { append(value, kind: .audio, mime: mime, title: mediaTitle) }
+        }
+        for key in ["og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src"] {
+            for value in metadata[key] ?? [] { append(value, kind: .image, mime: metadata["og:image:type"]?.first, title: mediaTitle) }
+        }
+
+        var mediaContext: MediaKind?
+        for tag in tagMatches {
+            guard let name = capture(tag, 2, in: markup)?.lowercased() else { continue }
+            let closing = capture(tag, 1, in: markup) == "/"
+            if closing { if name == "video" || name == "audio" { mediaContext = nil }; continue }
+            let attrs = attributes(capture(tag, 3, in: markup) ?? "")
+            switch name {
+            case "video", "audio":
+                mediaContext = name == "video" ? .video : .audio
+                append(attrs["src"], kind: mediaContext, mime: attrs["type"])
+                if name == "video" { append(attrs["poster"], kind: .image, title: pageTitle + " · poster") }
+            case "source":
+                append(attrs["src"], kind: mediaContext, mime: attrs["type"])
+                for source in srcset(attrs["srcset"]) { append(source, kind: .image, mime: attrs["type"]) }
+            case "img":
+                let imageTitle = attrs["alt"].flatMap { $0.isEmpty ? nil : $0 } ?? pageTitle
+                append(attrs["src"], kind: .image, title: imageTitle)
+                append(attrs["data-src"], kind: .image, title: imageTitle)
+                for source in srcset(attrs["srcset"] ?? attrs["data-srcset"]) { append(source, kind: .image, title: imageTitle) }
+            case "link":
+                let rel = (attrs["rel"] ?? "").lowercased().split(separator: " ")
+                if rel.contains("image_src") { append(attrs["href"], kind: .image) }
+                if rel.contains("enclosure") { append(attrs["href"], kind: nil, mime: attrs["type"]) }
+            case "a":
+                if let href = attrs["href"], let url = resolve(href, relativeTo: baseURL), kind(for: url) != .file {
+                    append(href, kind: nil, title: attrs["title"])
+                }
+            default: break
+            }
+        }
+
+        func walkJSON(_ value: Any, depth: Int = 0) {
+            guard depth < 16, output.count < DownloadPolicy.maximumCandidates else { return }
+            if let list = value as? [Any] { for child in list.prefix(500) { walkJSON(child, depth: depth + 1) }; return }
+            guard let object = value as? [String: Any] else { return }
+            let types = (object["@type"] as? [String]) ?? (object["@type"] as? String).map { [$0] } ?? []
+            let type = types.joined(separator: " ").lowercased()
+            let candidateKind: MediaKind? = type.contains("videoobject") ? .video : type.contains("audioobject") ? .audio : type.contains("imageobject") ? .image : nil
+            let candidateTitle = object["name"] as? String ?? object["headline"] as? String ?? pageTitle
+            let mime = object["encodingFormat"] as? String
+            let content = object["contentUrl"] ?? object["contentURL"]
+            if let value = content as? String { append(value, kind: candidateKind, mime: mime, title: candidateTitle) }
+            if let values = content as? [String] { for value in values { append(value, kind: candidateKind, mime: mime, title: candidateTitle) } }
+            if candidateKind == .image, let url = object["url"] as? String { append(url, kind: .image, mime: mime, title: candidateTitle) }
+            for key in object.keys.sorted() {
+                if let child = object[key], child is [String: Any] || child is [Any] { walkJSON(child, depth: depth + 1) }
+            }
+        }
+        for script in matches(pattern: "(?is)<script\\b([^>]*)>(.*?)</script\\s*>", in: rawMarkup).prefix(40) {
+            let attrs = attributes(capture(script, 1, in: rawMarkup) ?? "")
+            guard DownloadPolicy.mime(attrs["type"]) == "application/ld+json",
+                  let body = capture(script, 2, in: rawMarkup), let data = body.data(using: .utf8),
+                  let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { continue }
+            walkJSON(json)
+        }
+        return output
+    }
+
+    static func title(for url: URL) -> String {
+        DownloadPolicy.cleanTitle(url.lastPathComponent.isEmpty ? (url.host ?? "Download") : url.lastPathComponent)
+    }
+
+    private static func resolve(_ raw: String, relativeTo base: URL) -> URL? {
+        let decoded = decodeEntities(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !decoded.isEmpty, !decoded.hasPrefix("#"),
+              let url = URL(string: decoded, relativeTo: base)?.absoluteURL else { return nil }
+        return try? validatedURL(url.absoluteString)
+    }
+
+    private static func srcset(_ value: String?) -> [String] {
+        guard let value = value else { return [] }
+        var remaining = value[...]
+        var output: [String] = []
+        while !remaining.isEmpty && output.count < DownloadPolicy.maximumCandidates {
+            remaining = remaining.drop(while: { $0.isWhitespace || $0 == "," })
+            let token = remaining.prefix(while: { !$0.isWhitespace })
+            guard !token.isEmpty else { break }
+            remaining = remaining.dropFirst(token.count)
+            var url = token
+            if url.hasSuffix(",") {
+                while url.hasSuffix(",") { url = url.dropLast() }
+            } else {
+                // Descriptors end at a comma. Commas inside a URL (such as
+                // image-CDN transformation paths) are part of that URL.
+                remaining = remaining.drop(while: { $0 != "," })
+            }
+            if !url.isEmpty { output.append(String(url)) }
+        }
+        return output
+    }
+
+    private static func attributes(_ source: String) -> [String: String] {
+        var result: [String: String] = [:]
+        let pattern = #"([a-zA-Z_:][a-zA-Z0-9_:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#
+        for match in matches(pattern: pattern, in: source) {
+            guard let key = capture(match, 1, in: source)?.lowercased(), result[key] == nil else { continue }
+            let value = capture(match, 2, in: source) ?? capture(match, 3, in: source) ?? capture(match, 4, in: source) ?? ""
+            result[key] = decodeEntities(value)
+        }
+        return result
+    }
+
+    static func decodeEntities(_ source: String) -> String {
+        let named = ["amp": "&", "quot": "\"", "apos": "'", "lt": "<", "gt": ">", "nbsp": " "]
+        var result = source
+        for match in matches(pattern: "&(#x[0-9a-fA-F]+|#[0-9]+|amp|quot|apos|lt|gt|nbsp);", in: source).reversed() {
+            guard let token = capture(match, 1, in: source), let range = Range(match.range, in: result) else { continue }
+            var replacement = named[token]
+            if token.hasPrefix("#x"), let number = UInt32(token.dropFirst(2), radix: 16), let scalar = UnicodeScalar(number) { replacement = String(scalar) }
+            else if token.hasPrefix("#"), let number = UInt32(token.dropFirst()), let scalar = UnicodeScalar(number) { replacement = String(scalar) }
+            if let replacement = replacement { result.replaceSubrange(range, with: replacement) }
+        }
+        return result
+    }
+
+    private static func matches(pattern: String, in source: String) -> [NSTextCheckingResult] {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        return regex.matches(in: source, range: NSRange(source.startIndex..., in: source))
+    }
+
+    private static func capture(_ match: NSTextCheckingResult, _ group: Int, in source: String) -> String? {
+        guard group < match.numberOfRanges, let range = Range(match.range(at: group), in: source) else { return nil }
+        return String(source[range])
+    }
+
+    private static func firstCapture(pattern: String, in source: String) -> String? {
+        matches(pattern: pattern, in: source).first.flatMap { capture($0, 1, in: source) }
+    }
+
+    private static func replacing(pattern: String, in source: String, with replacement: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return source }
+        return regex.stringByReplacingMatches(in: source, range: NSRange(source.startIndex..., in: source), withTemplate: replacement)
+    }
+}
+
+private struct PageFetchResult {
+    let response: HTTPURLResponse
+    let data: Data
+    let isDirectFile: Bool
+}
+
+/// Uses delegate delivery rather than data(for:) so a page cannot allocate an
+/// unbounded response in memory. A binary response is cancelled after headers
+/// (or a small identifying prefix); the actual file uses a disk-backed task.
+private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<PageFetchResult, Error>?
+    private var session: URLSession?
+    private var task: URLSessionDataTask?
+    private var cancelled = false
+    private var response: HTTPURLResponse?
+    private var data = Data()
+    private var redirects = 0
+
+    static func fetch(_ url: URL) async throws -> PageFetchResult {
+        let loader = BoundedPageLoader()
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { loader.start(url, continuation: $0) }
+        }, onCancel: { loader.cancel() })
+    }
+
+    private func start(_ url: URL, continuation: CheckedContinuation<PageFetchResult, Error>) {
+        lock.lock()
+        if cancelled { lock.unlock(); continuation.resume(throwing: CancellationError()); return }
+        self.continuation = continuation
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 25
+        configuration.timeoutIntervalForResource = 45
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
+        self.session = session
+        var request = URLRequest(url: url)
+        request.setValue("DylanDownloader/0.1", forHTTPHeaderField: "User-Agent")
+        request.setValue("text/html,application/xhtml+xml,video/*,audio/*,image/*;q=0.9,*/*;q=0.5", forHTTPHeaderField: "Accept")
+        self.task = session.dataTask(with: request)
+        self.task?.resume()
+        lock.unlock()
+    }
+
+    private func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+        finish(.failure(CancellationError()))
+    }
+
+    private func finish(_ result: Result<PageFetchResult, Error>) {
+        lock.lock()
+        let continuation = self.continuation
+        self.continuation = nil
+        let session = self.session
+        self.session = nil
+        self.task = nil
+        lock.unlock()
+        continuation?.resume(with: result)
+        session?.invalidateAndCancel()
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let response = response as? HTTPURLResponse, let url = response.url else {
+            completionHandler(.cancel); finish(.failure(DownloaderError.invalidResponse)); return
+        }
+        do { _ = try MediaDiscovery.validatedURL(url.absoluteString) }
+        catch { completionHandler(.cancel); finish(.failure(error)); return }
+        if response.statusCode == 401 || response.statusCode == 403 {
+            completionHandler(.cancel); finish(.failure(DownloaderError.authenticationRequired)); return
+        }
+        guard response.statusCode == 200 else {
+            completionHandler(.cancel); finish(.failure(DownloaderError.httpStatus(response.statusCode))); return
+        }
+        self.response = response
+        let mime = DownloadPolicy.mime(response.mimeType)
+        let kind = MediaDiscovery.kind(for: url, mimeType: mime)
+        let isHTML = mime == "text/html" || mime == "application/xhtml+xml"
+        let attachment = response.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment") == true
+        if !isHTML && (kind != .file || attachment || ["application/octet-stream", "application/pdf", "application/zip"].contains(mime)) {
+            completionHandler(.cancel)
+            finish(.success(PageFetchResult(response: response, data: Data(), isDirectFile: true)))
+            return
+        }
+        if response.expectedContentLength > Int64(DownloadPolicy.maximumHTMLBytes) {
+            completionHandler(.cancel); finish(.failure(DownloaderError.pageTooLarge)); return
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive incoming: Data) {
+        if let response = response, data.isEmpty, DownloadDiskStore.sniffKind(incoming) != nil {
+            finish(.success(PageFetchResult(response: response, data: incoming.prefix(24), isDirectFile: true)))
+            return
+        }
+        guard incoming.count <= DownloadPolicy.maximumHTMLBytes - data.count else { finish(.failure(DownloaderError.pageTooLarge)); return }
+        data.append(incoming)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error = error { finish(.failure(error)); return }
+        guard let response = response else { finish(.failure(DownloaderError.invalidResponse)); return }
+        finish(.success(PageFetchResult(response: response, data: data, isDirectFile: false)))
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        redirects += 1
+        guard redirects <= 10, let url = request.url, (try? MediaDiscovery.validatedURL(url.absoluteString)) != nil else {
+            completionHandler(nil); finish(.failure(DownloaderError.insecureURL)); return
+        }
+        var safe = request
+        safe.setValue(nil, forHTTPHeaderField: "Cookie")
+        safe.setValue(nil, forHTTPHeaderField: "Authorization")
+        completionHandler(safe)
+    }
+}

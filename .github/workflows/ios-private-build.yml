@@ -1,0 +1,52 @@
+name: Build private iPhone IPA
+
+# Intentionally manual: pushing code does not start a billable macOS job.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-private-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unsigned-ipa:
+    # Artifacts inherit repository access. Never publish this personal build.
+    if: github.event.repository.private == true
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - name: Check out the reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Test core and compile both iOS targets, then package unsigned IPA
+        shell: bash
+        run: bash scripts/build-unsigned-ipa.sh
+
+      - name: Keep the unsigned IPA and build record as a private artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DylanDownloader-iPhone-unsigned-${{ github.run_number }}
+          path: |
+            dist/DylanDownloader-0.1.0-unsigned.ipa
+            dist/build-record.json
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Explain the installation step
+        shell: bash
+        run: |
+          {
+            printf '%s\n' '### Unsigned IPA ready for your signing tool' ''
+            printf '%s\n' 'Download the artifact, extract it, and import the IPA into AltStore Classic using your own AltServer and Apple account.' ''
+            printf '%s\n' 'Core tests and simulator/device compilation passed. Signing, installation, and iPhone runtime behavior still need to be checked.'
+          } >> "$GITHUB_STEP_SUMMARY"

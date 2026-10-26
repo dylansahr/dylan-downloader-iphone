@@ -1,0 +1,222 @@
+import XCTest
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import DylanDownloaderCore
+
+final class CoreTests: XCTestCase {
+    private let page = URL(string: "https://example.com/posts/one/index.html")!
+    private let tinyGIF = Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")!
+
+    func testURLValidationRejectsCredentialsSchemesAndPublicHTTP() throws {
+        for value in ["javascript:alert(1)", "file:///etc/passwd", "data:image/gif,abc", "blob:https://example.com/id", "https://name:secret@example.com/video.mp4", "http://example.com/video.mp4", "https:///", "https://example.com:70000/a"] {
+            XCTAssertThrowsError(try MediaDiscovery.validatedURL(value), value)
+        }
+        let valid = try MediaDiscovery.validatedURL("  https://example.com/a.gif?token=a%26b#fragment \n")
+        XCTAssertEqual(valid.absoluteString, "https://example.com/a.gif?token=a%26b")
+    }
+
+    func testStreamsHavePriorityOverMisleadingVideoType() {
+        XCTAssertEqual(MediaDiscovery.kind(for: URL(string: "https://example.com/a.m3u8?name=.mp4")!, mimeType: "video/mp4"), .stream)
+        XCTAssertEqual(MediaDiscovery.kind(for: URL(string: "https://example.com/a")!, mimeType: "Application/Dash+XML; charset=utf-8"), .stream)
+        XCTAssertEqual(MediaDiscovery.kind(for: URL(string: "blob:https://example.com/id")!), .stream)
+        XCTAssertEqual(MediaDiscovery.kind(for: URL(string: "https://example.com/get")!, mimeType: "IMAGE/GIF"), .image)
+    }
+
+    func testPageDiscoveryHandlesActualMediaRelativeURLsAndJSONLD() throws {
+        let html = #"""
+        <html><head><title>My &amp; clip</title>
+        <meta property="og:video" content="/embed/player">
+        <meta property="og:video:type" content="text/html">
+        <meta property="og:image" content="/poster.jpg">
+        <script>const fake = '<video src="/not-real.mp4">';</script>
+        <script type="application/ld+json">{"@graph":[{"@type":"VideoObject","name":"Original","contentUrl":"https://cdn.example.com/master.mp4?one=1&two=2"},{"@type":"ImageObject","url":"/full/photo.png"}]}</script>
+        </head><body>
+        <video poster="/poster.jpg"><source src="../../movie.mp4?a=1&amp;b=2" type="video/mp4"></video>
+        <audio src="/sound.m4a"></audio>
+        <img src="/thumb.webp" srcset="/medium.webp 800w, /large.webp 1600w" alt="A photo">
+        <a href="/stream.m3u8">Stream</a><img src="data:image/png;base64,AA">
+        </body></html>
+        """#
+        let found = MediaDiscovery.candidates(in: html, pageURL: page)
+        XCTAssertTrue(found.contains { $0.url.absoluteString == "https://example.com/movie.mp4?a=1&b=2" && $0.kind == .video })
+        XCTAssertTrue(found.contains { $0.url.absoluteString == "https://cdn.example.com/master.mp4?one=1&two=2" && $0.title == "Original" })
+        XCTAssertTrue(found.contains { $0.url.path == "/sound.m4a" && $0.kind == .audio })
+        XCTAssertTrue(found.contains { $0.url.path == "/large.webp" && $0.kind == .image })
+        XCTAssertTrue(found.contains { $0.url.path == "/stream.m3u8" && $0.kind == .stream })
+        XCTAssertEqual(found.filter { $0.url.path == "/poster.jpg" }.count, 1)
+        XCTAssertEqual(found.first { $0.url.path == "/poster.jpg" }?.kind, .image)
+        XCTAssertFalse(found.contains { $0.url.path == "/embed/player" || $0.url.path == "/not-real.mp4" })
+        XCTAssertTrue(found.allSatisfy { $0.sourcePageURL == page })
+    }
+
+    func testBaseURLDeduplicationAndSignedQueries() {
+        let html = #"<base href="https://cdn.example.com/album/"><img src="a.gif#one"><img src="a.gif#two"><img src="a.gif?sig=1"><img src="a.gif?sig=2">"#
+        let found = MediaDiscovery.candidates(in: html, pageURL: page)
+        XCTAssertEqual(found.count, 3)
+        XCTAssertEqual(found[0].url.absoluteString, "https://cdn.example.com/album/a.gif")
+        XCTAssertEqual(Set(found.map(\.id)).count, 3)
+    }
+
+    func testHTMLCandidateAndByteLimits() {
+        let many = (0..<500).map { "<img src=\"/\($0).jpg\">" }.joined()
+        XCTAssertEqual(MediaDiscovery.candidates(in: many, pageURL: page).count, DownloadPolicy.maximumCandidates)
+        let large = String(repeating: "x", count: DownloadPolicy.maximumHTMLBytes + 1)
+        XCTAssertTrue(MediaDiscovery.candidates(in: large, pageURL: page).isEmpty)
+        XCTAssertEqual(MediaDiscovery.decodeEntities("a&amp;b &#x1F600; &#39;"), "a&b 😀 '")
+    }
+
+    func testCookiesRespectHostPathExpiryAndAreNarrowed() throws {
+        func cookie(_ domain: String, path: String = "/", expires: Date? = nil, name: String = "session") -> HTTPCookie {
+            var properties: [HTTPCookiePropertyKey: Any] = [.domain: domain, .path: path, .name: name, .value: "secret-value"]
+            if let expires = expires { properties[.expires] = expires }
+            return HTTPCookie(properties: properties)!
+        }
+        let url = URL(string: "https://media.example.com/private/movie.mp4")!
+        let now = Date()
+        let input = [cookie(".example.com", path: "/private"), cookie("evil-example.com"), cookie("example.com.evil"), cookie("example.com"), cookie("media.example.com", path: "/priv"), cookie("media.example.com", expires: now.addingTimeInterval(-60), name: "expired")]
+        let result = DownloadPolicy.eligibleCookies(input, for: url, now: now)
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(result[0].domain, "media.example.com")
+        XCTAssertTrue(result[0].isSecure)
+        XCTAssertEqual(result[0].path, "/private")
+        XCTAssertTrue(DownloadPolicy.eligibleCookies(input, for: URL(string: "http://media.example.com/private/movie.mp4")!).isEmpty)
+        let encoded = URL(string: "https://media.example.com/private%20clips/movie.mp4")!
+        XCTAssertEqual(DownloadPolicy.eligibleCookies([cookie("media.example.com", path: "/private%20clips")], for: encoded).count, 1)
+        XCTAssertTrue(DownloadPolicy.eligibleCookies([cookie("media.example.com", path: "/private clips")], for: encoded).isEmpty)
+    }
+
+    func testNativeGIFCommitIsByteExactAndDoesNotOverwrite() throws {
+        try withStorage { disk, root in
+            let item = DownloadItem(candidate: MediaCandidate(url: URL(string: "https://example.com/original.gif")!, title: "Original", kind: .image))
+            let response = httpResponse("https://example.com/original.gif", mime: "image/gif", size: tinyGIF.count)
+            let first = try disk.commit(temporaryURL: temporary(tinyGIF, under: root), item: item, response: response)
+            let second = try disk.commit(temporaryURL: temporary(tinyGIF, under: root), item: item, response: response)
+            XCTAssertEqual(first.filename, "original.gif")
+            XCTAssertEqual(second.filename, "original (1).gif")
+            for saved in [first, second] {
+                var record = item
+                record.filename = saved.filename
+                let url = try XCTUnwrap(disk.fileURL(for: record))
+                XCTAssertEqual(try Data(contentsOf: url), tinyGIF)
+            }
+        }
+    }
+
+    func testLongFilenamesKeepExtensionsAndCollisionSuffixesShareable() throws {
+        try withStorage { disk, root in
+            let item = DownloadItem(candidate: MediaCandidate(url: URL(string: "https://example.com/file")!, title: "Original", kind: .image))
+            let longName = String(repeating: "x", count: 230)
+            let response = httpResponse("https://example.com/file", mime: "image/gif", size: tinyGIF.count, extra: ["Content-Disposition": "attachment; filename=\"\(longName)\""])
+            let first = try disk.commit(temporaryURL: temporary(tinyGIF, under: root), item: item, response: response)
+            let second = try disk.commit(temporaryURL: temporary(tinyGIF, under: root), item: item, response: response)
+            XCTAssertNotEqual(first.filename, second.filename)
+            XCTAssertTrue(second.filename.hasSuffix(" (1).gif"))
+            for saved in [first, second] {
+                XCTAssertTrue(saved.filename.hasSuffix(".gif"))
+                XCTAssertLessThanOrEqual(saved.filename.utf8.count, 180)
+                XCTAssertEqual(saved.filename, DownloadDiskStore.safeFilename(saved.filename))
+                var record = item
+                record.filename = saved.filename
+                XCTAssertNotNil(disk.fileURL(for: record))
+                XCTAssertEqual(disk.recoveredFile(for: record)?.filename, saved.filename)
+            }
+            let unicode = DownloadDiskStore.filename(String(repeating: "😀", count: 100), mimeType: "image/gif")
+            XCTAssertLessThanOrEqual(unicode.utf8.count, 180)
+            XCTAssertTrue(unicode.hasSuffix(".gif"))
+            XCTAssertEqual(unicode, DownloadDiskStore.safeFilename(unicode))
+            let longExtension = DownloadDiskStore.safeFilename("name." + String(repeating: "z", count: 250))
+            XCTAssertLessThanOrEqual(URL(fileURLWithPath: longExtension).pathExtension.utf8.count, 20)
+            XCTAssertEqual(longExtension, DownloadDiskStore.safeFilename(longExtension))
+        }
+    }
+
+    func testValidationRejectsHTMLManifestPlaintextAndTruncatedMedia() throws {
+        try withStorage { _, root in
+            let rejected: [(String, String)] = [("text/html", "<html>Log in</html>"), ("video/mp4", "<!DOCTYPE html><html>Log in</html>"), ("application/octet-stream", "#EXTM3U\n#EXTINF:2\na.ts"), ("video/mp4", "<?xml version=\"1.0\"?><MPD></MPD>"), ("text/plain", "Access denied"), ("application/json", "{\"error\":\"expired\"}")]
+            for (mime, text) in rejected {
+                let data = Data(text.utf8)
+                XCTAssertThrowsError(try DownloadDiskStore.validate(temporaryURL: temporary(data, under: root), response: httpResponse("https://example.com/video.mp4", mime: mime, size: data.count), expectedKind: .video), text)
+            }
+            XCTAssertThrowsError(try DownloadDiskStore.validate(temporaryURL: temporary(tinyGIF, under: root), response: httpResponse("https://example.com/a.gif", mime: "image/gif", size: tinyGIF.count + 10), expectedKind: .image))
+            XCTAssertThrowsError(try DownloadDiskStore.validate(temporaryURL: temporary(Data(), under: root), response: httpResponse("https://example.com/a.gif", mime: "image/gif", size: 0), expectedKind: .image))
+            let textFile = Data("Personal notes".utf8)
+            XCTAssertEqual(try DownloadDiskStore.validate(temporaryURL: temporary(textFile, under: root), response: httpResponse("https://example.com/notes.txt", mime: "text/plain", size: textFile.count), expectedKind: .file), Int64(textFile.count))
+        }
+    }
+
+    func testHTTPFailuresAndManifestsAreRejectedBeforeCommit() throws {
+        XCTAssertThrowsError(try DownloadDiskStore.validateHeaders(httpResponse("https://example.com/video.mp4", mime: "video/mp4", status: 403)))
+        XCTAssertThrowsError(try DownloadDiskStore.validateHeaders(httpResponse("https://example.com/master.m3u8", mime: "video/mp4")))
+        XCTAssertThrowsError(try DownloadDiskStore.validateHeaders(httpResponse("https://example.com/file", mime: "application/dash+xml")))
+        XCTAssertThrowsError(try DownloadDiskStore.validateHeaders(httpResponse("http://example.com/a.mp4", mime: "video/mp4")))
+    }
+
+    func testPartialContentMustRepresentFullRecoveredFile() throws {
+        try withStorage { _, root in
+            let file = try temporary(tinyGIF, under: root)
+            let good = httpResponse("https://example.com/a.gif", mime: "image/gif", status: 206, extra: ["Content-Range": "bytes 10-\(tinyGIF.count - 1)/\(tinyGIF.count)"])
+            XCTAssertEqual(try DownloadDiskStore.validate(temporaryURL: file, response: good, expectedKind: .image), Int64(tinyGIF.count))
+            let bad = httpResponse("https://example.com/a.gif", mime: "image/gif", status: 206, extra: ["Content-Range": "bytes 0-9/9999"])
+            XCTAssertThrowsError(try DownloadDiskStore.validate(temporaryURL: file, response: bad, expectedKind: .image))
+        }
+    }
+
+    func testPersistenceAndCrashWindowRecoveryKeepTheOriginal() throws {
+        try withStorage { disk, root in
+            var item = DownloadItem(candidate: MediaCandidate(url: URL(string: "https://example.com/a.gif?sig=private")!, title: "GIF", kind: .image), status: .downloading, requiresBrowserSession: true)
+            item.taskIdentifier = 7
+            try disk.save([item])
+            let loaded = try disk.load()
+            XCTAssertEqual(loaded.count, 1)
+            XCTAssertEqual(loaded[0].id, item.id)
+            XCTAssertTrue(loaded[0].requiresBrowserSession)
+            let saved = try disk.commit(temporaryURL: temporary(tinyGIF, under: root), item: item, response: httpResponse("https://example.com/a.gif", mime: "image/gif", size: tinyGIF.count))
+            // Simulate termination after the media move but before queue save.
+            XCTAssertNil(try disk.load()[0].filename)
+            XCTAssertEqual(disk.recoveredFile(for: loaded[0])?.filename, saved.filename)
+            try disk.save([])
+            XCTAssertTrue(try disk.load().isEmpty)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: disk.jobDirectory(item.id).appendingPathComponent(saved.filename).path))
+        }
+    }
+
+    func testFilenamesCannotTraverseAndSymlinksCannotBeExported() throws {
+        XCTAssertEqual(DownloadDiskStore.safeFilename("../../private/clip.gif"), "clip.gif")
+        XCTAssertEqual(DownloadDiskStore.safeFilename("C:\\secret\\clip.gif"), "clip.gif")
+        XCTAssertFalse(DownloadDiskStore.safeFilename("\u{0}a:b?.gif").contains(":"))
+        try withStorage { disk, root in
+            var item = DownloadItem(candidate: MediaCandidate(url: URL(string: "https://example.com/a.gif")!, title: "GIF", kind: .image))
+            item.filename = "../escape.gif"
+            XCTAssertNil(disk.fileURL(for: item))
+            try FileManager.default.createDirectory(at: disk.jobDirectory(item.id), withIntermediateDirectories: true)
+            let outside = try temporary(tinyGIF, under: root)
+            let link = disk.jobDirectory(item.id).appendingPathComponent("linked.gif")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+            item.filename = "linked.gif"
+            XCTAssertNil(disk.fileURL(for: item))
+        }
+    }
+
+    private func httpResponse(_ url: String, mime: String, size: Int? = nil, status: Int = 200, extra: [String: String] = [:]) -> HTTPURLResponse {
+        var headers = extra
+        headers["Content-Type"] = mime
+        if let size = size { headers["Content-Length"] = String(size) }
+        return HTTPURLResponse(url: URL(string: url)!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+    }
+
+    private func temporary(_ data: Data, under root: URL) throws -> URL {
+        let url = root.appendingPathComponent(UUID().uuidString + ".tmp")
+        try data.write(to: url)
+        return url
+    }
+
+    private func withStorage(_ body: (DownloadDiskStore, URL) throws -> Void) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DylanCoreTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let disk = try DownloadDiskStore(documentsURL: root.appendingPathComponent("Documents"), applicationSupportURL: root.appendingPathComponent("Support"))
+        try body(disk, root)
+    }
+}

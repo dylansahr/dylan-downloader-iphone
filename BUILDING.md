@@ -1,0 +1,138 @@
+# Build and privately install Dylan Downloader for iPhone
+
+This is a native iPhone source project targeting iOS 17 or later. It uses Swift 5 language mode and Apple's SwiftUI, WebKit and Foundation frameworks. The downloader runs on the phone after installation; the build computer is not a downloader server.
+
+**The source ZIP is not an installable app.** A real iPhone build requires Apple's iOS SDK in Xcode on a Mac, followed by signing for your device. The included scripts and optional private GitHub Actions workflow perform that build. They have not been run on macOS as part of this source delivery. Linux checks cannot establish that SwiftUI/WebKit code compiles against Apple's SDK or that the app works on an iPhone. See the project's verification notes for checks actually completed.
+
+## Choose a build route
+
+| Route | What you need | Result |
+| --- | --- | --- |
+| Build on your Mac | Full Xcode, its iOS platform, Python 3 | An unsigned IPA for AltStore Classic, or a directly signed Xcode installation |
+| Build from Windows using GitHub | A private repository you control and available GitHub Actions macOS usage | The same unsigned IPA, downloadable from the completed workflow |
+
+Both unsigned-IPA routes produce an app that still needs your signing tool. Downloading an IPA in Safari does not install it. This project does not include an Apple account, signing certificate, paid developer membership, TestFlight listing, or App Store listing.
+
+### Build environment
+
+Use full **Xcode 16 or newer**, with the iOS platform installed. Command Line Tools alone are insufficient. The supplied workflow selects **Xcode 26.3 on `macos-15`**, a combination listed in GitHub's runner image inventory when this project was prepared. The deployment target stays at iOS 17 even when compiling with a newer SDK. Apple publishes the supported macOS/SDK combinations in its [Xcode requirements](https://developer.apple.com/xcode/system-requirements).
+
+Use Python 3 from the developer tools or your normal local Python installation. Project generation, asset generation and structural validation use only the Python standard library. The Swift package has no external packages, and the iPhone app has no third-party runtime dependencies.
+
+## Route A: build the unsigned IPA on a Mac
+
+1. Install Xcode from Apple, open it once, accept its license, and install the iOS platform if prompted. In **Xcode → Settings → Locations**, select this Xcode version for Command Line Tools.
+2. Extract the complete project to a normal writable folder. Open Terminal in the folder containing `DylanDownloader.xcodeproj` and `Package.swift`.
+3. Run:
+
+```bash
+bash scripts/build-unsigned-ipa.sh
+```
+
+The script validates the project and assets, runs the portable core tests, compiles the complete app for the iOS simulator, compiles a Release iPhone app with signing disabled, and checks the IPA before saving it. It never signs into an Apple account or contacts Apple's provisioning service.
+
+On success, `dist/` contains:
+
+- `DylanDownloader-0.1.0-unsigned.ipa` — the arm64 iPhone app, ready for your signing tool.
+- `SHA256SUMS` — the IPA's SHA-256 checksum.
+- `build-record.json` — the Xcode/Swift/SDK versions, source hashes, and checks that ran. It explicitly records that installation and iPhone behavior are still untested.
+
+Build intermediates stay in `build/`. A failed test or build stops the script before it packages a new IPA. No downloaded media, browsing data, Apple credentials, provisioning profiles, or personal signing material belongs in the project or artifact.
+
+For verification without packaging, run:
+
+```bash
+bash scripts/verify.sh
+```
+
+### Install directly from Xcode instead
+
+If you have a Mac, you can open `DylanDownloader.xcodeproj`, choose the **DylanDownloader** scheme, and connect your iPhone. In the app target's **Signing & Capabilities** pane, select your own team and a unique bundle identifier. Choose your iPhone as the destination, then press Run. Xcode will explain any device trust or Developer Mode steps required. Apple documents [signing with a personal team](https://help.apple.com/xcode/mac/current/en.lproj/dev60b6fbbc7.html).
+
+These personal signing selections change your local project file. Keep them private. The generated project included here has no team selected; regenerating it restores that unsigned-source configuration. If you want to use the strict unsigned build script after editing project settings, first regenerate the project as described below.
+
+## Route B: build from Windows with a private GitHub repository
+
+The included workflow uses a Mac hosted by GitHub to compile the iPhone app. It does not use your Windows machine to compile Apple's SDK, and no SDK is downloaded from an unofficial source.
+
+1. Create a **private** GitHub repository under your own account. Put the complete project contents at its root, including `.github/workflows/ios-private-build.yml`. The workflow expects `Package.swift`, `scripts/`, and `DylanDownloader.xcodeproj` at the repository root. Do not put the enclosing project folder one level deeper.
+2. Check your account's available Actions allowance and budget before starting a run. Private repository macOS builds and artifact storage are subject to [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions). This project does not guarantee that a run is free.
+3. Open the repository's **Actions** tab. Select **Build private iPhone IPA**, choose **Run workflow**, and select the branch containing your reviewed source. The workflow file must be on the default branch for GitHub's manual-run button to appear.
+4. Wait for the core tests, simulator compile, device compile and packaging steps to pass. If a step fails, the run log shows the failure and no new IPA is uploaded.
+5. On the successful run page, download the artifact named `DylanDownloader-iPhone-unsigned-<run number>`. Extract the ZIP to obtain the IPA and its build record, then install through AltStore Classic as described below.
+
+The workflow runs **only when manually dispatched**, checks that the repository is private, grants its repository token only `contents: read`, disables checkout credential persistence, and uploads the three build outputs with seven-day retention. It has no signing secrets, release-publishing step, deployment step, paid external build service, or automatic push trigger. People signed into GitHub with read access to the repository can download its artifacts; see [GitHub's artifact access documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts).
+
+The two official actions are pinned to complete commit hashes verified against their release tags:
+
+| Action | Release | Pinned commit |
+| --- | --- | --- |
+| `actions/checkout` | [v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1) | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
+| `actions/upload-artifact` | [v7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2) | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
+
+GitHub's runner image can change over time. If the selected Xcode path is removed, use the official [macOS runner inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md) to update `DEVELOPER_DIR` to an installed compatible Xcode version, then review the build log and build record. Never silently replace the Apple SDK with a third-party download.
+
+## Sign and install with AltStore Classic
+
+Use **AltStore Classic with AltServer** for a personal IPA. This is separate from AltStore PAL's marketplace distribution process.
+
+1. Follow AltStore's official [Windows setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) or [Mac setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos) instructions. Those instructions cover the current Apple software dependencies, device trust, and installing AltStore on the phone.
+2. Keep AltServer available on your computer, connect the iPhone as directed, and enable Developer Mode when iOS requests it.
+3. Transfer `DylanDownloader-0.1.0-unsigned.ipa` into Files on your iPhone. In AltStore Classic's **My Apps** tab, use the add/import control to select the IPA. AltStore/AltServer signs it using the Apple account you supply to that software.
+4. Open Dylan Downloader and run the device checks below. Your downloads run on the iPhone; AltServer is needed for signing and refreshing the installation, not for fetching media.
+
+With a free Apple account, AltStore documents a seven-day app expiration and a three-active-app limit. Refresh before expiry using AltStore/AltServer; otherwise the app will stop opening until refreshed. See [AltStore's Getting Started guide](https://faq.altstore.io/altstore-classic/your-altstore) and [active-app limits](https://faq.altstore.io/altstore-classic/activating-apps). Account limits and installation steps can change; follow the current official instructions.
+
+Keep an exported copy of important downloads in Files. Removing an iOS app can remove its private data. Refreshing an existing installation and deleting/reinstalling it are different operations.
+
+## Device verification after the first successful build
+
+Compilation is a necessary check, but it does not verify the download lifecycle on a real phone. Before relying on this preview, check these behaviors with small files you own or have permission to download:
+
+1. **Original download:** download a direct HTTPS video or GIF, export it, and compare its SHA-256 hash with the source. Confirm that the app does not re-encode it.
+2. **Real file detection:** try an ordinary HTML page and an expired/auth-required link. The app should offer discovered media or explain the failure; it must not mark an HTML error page as a video.
+3. **Stream guidance:** try an HLS/DASH playlist or a `blob:` URL. It should explain that this first version cannot save that stream as a standalone original.
+4. **Background transfer:** start a larger download, switch apps, then reopen. Check progress and completion. iOS schedules background work; force-quitting the app can prevent automatic resumption until you reopen it.
+5. **Cancel and recovery:** cancel a transfer, retry it, restart the app, and verify history and files remain consistent. Try a network interruption and an unavailable server.
+6. **Browser session:** sign into a site you are authorized to use in the in-app browser. Check that discovered direct media works with that session and that an expired session produces a useful error.
+7. **Storage and sharing:** find the file under **Files → On My iPhone → Dylan Downloader → Downloads**, share it, and verify that clearing history does not erase the exported file.
+8. **Presentation:** inspect a small-screen iPhone, larger text sizes, landscape, VoiceOver labels, and the browser's close/back controls.
+
+Downloads and background relaunch need a real device check. A green CI run means the listed tests and compilations passed; it is not a claim that every site, account flow, or iPhone behavior works.
+
+## Project maintenance
+
+The checked-in `.xcodeproj` is a normal Xcode project with a shared scheme. You do not need XcodeGen, CocoaPods or a package manager to open it. The generator discovers every `.swift` file under `DylanDownloader/` and embeds the asset catalog plus any privacy manifest present there.
+
+After adding or renaming Swift files, regenerate and validate:
+
+```bash
+python3 scripts/generate_project.py
+python3 scripts/validate_project.py
+```
+
+`--check` validates the generated project without changing it:
+
+```bash
+python3 scripts/generate_project.py --check
+```
+
+The original icon's editable vector is `resources/AppIcon.svg`. Matching opaque PNGs are already included; `python3 scripts/generate_icons.py` regenerates them from the same simple geometry without fonts or downloaded artwork. There is no image-generation service dependency.
+
+`PrivacyInfo.xcprivacy` declares app-container file metadata access (`C617.1`) and the available-space check that prevents downloads when storage is low (`E174.1`). These correspond to the file APIs in `DownloadStorage.swift`; no tracking domains or developer data collection are declared. Update the manifest if future code changes the actual API use. Apple's [required-reason API documentation](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) defines those declarations.
+
+The portable Swift package excludes the iOS-only download store and all UI. On a machine with an official Swift toolchain, `swift test` exercises only the package's Core sources. `swiftc -frontend -parse -swift-version 5` can check Swift syntax without Apple's frameworks, but cannot type-check those framework APIs. Full Apple SDK validation is the job of `scripts/verify.sh` on macOS.
+
+## Common build problems
+
+| Symptom | What to do |
+| --- | --- |
+| `xcrun` cannot find the iPhone SDK | Install the iOS platform in full Xcode and select that Xcode in its Locations settings. |
+| The project is reported stale | Run `python3 scripts/generate_project.py`; this also resets personal signing edits in the generated project. |
+| GitHub skips the job immediately | Check that the repository is private. The supplied workflow deliberately has a private-repository condition. |
+| No Run workflow button | Put the workflow file on the repository's default branch and confirm that Actions is enabled for the repository. |
+| GitHub cannot find the configured Xcode version | Consult its official runner inventory, update the explicit Xcode path, and rerun. |
+| AltStore says the app cannot be opened or has expired | Follow its official refresh/signing instructions; a successful compile does not refresh an expired signature. |
+| A site finds no downloadable media | This native preview discovers accessible direct media; it does not contain desktop yt-dlp, HLS/DASH reconstruction, or paywall/DRM circumvention. |
+
+Official references: [Apple command-line build documentation](https://developer.apple.com/library/archive/technotes/tn2339/_index.html), [Apple signing workflow](https://help.apple.com/xcode/mac/current/en.lproj/dev60b6fbbc7.html), [manual GitHub workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-running-a-workflow), and the AltStore and runner links above.
