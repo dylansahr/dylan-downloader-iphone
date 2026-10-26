@@ -68,23 +68,37 @@ final class CoreTests: XCTestCase {
     }
 
     func testCookiesRespectHostPathExpiryAndAreNarrowed() throws {
-        func cookie(_ domain: String, path: String = "/", expires: Date? = nil, name: String = "session") -> HTTPCookie {
+        func cookie(_ domain: String, path: String = "/", expires: Date? = nil, name: String = "session", ports: String? = nil) -> HTTPCookie {
             var properties: [HTTPCookiePropertyKey: Any] = [.domain: domain, .path: path, .name: name, .value: "secret-value"]
             if let expires = expires { properties[.expires] = expires }
+            if let ports = ports { properties[.version] = "1"; properties[.port] = ports }
             return HTTPCookie(properties: properties)!
         }
         let url = URL(string: "https://media.example.com/private/movie.mp4")!
         let now = Date()
         let input = [cookie(".example.com", path: "/private"), cookie("evil-example.com"), cookie("example.com.evil"), cookie("example.com"), cookie("media.example.com", path: "/priv"), cookie("media.example.com", expires: now.addingTimeInterval(-60), name: "expired")]
         let result = DownloadPolicy.eligibleCookies(input, for: url, now: now)
-        XCTAssertEqual(result.count, 1)
-        XCTAssertEqual(result[0].domain, "media.example.com")
-        XCTAssertTrue(result[0].isSecure)
-        XCTAssertEqual(result[0].path, "/private")
+        let fixture = input[0]
+        var narrowedProperties = fixture.properties ?? [:]
+        narrowedProperties[.domain] = "media.example.com"
+        narrowedProperties[.secure] = "TRUE"
+        let portDescription = fixture.portList.map { String(describing: $0.map(\.intValue)) } ?? "nil"
+        // Only synthetic scope metadata is reported, never a cookie value or
+        // request header. A Darwin mismatch should fail normally, not trap.
+        let diagnostic = "Synthetic fixture: version=\(fixture.version), domain=\(fixture.domain), path=\(fixture.path), ports=\(portDescription), expires=\(String(describing: fixture.expiresDate)), canNarrow=\(HTTPCookie(properties: narrowedProperties) != nil)"
+        XCTAssertEqual(result.count, 1, diagnostic)
+        let accepted = try XCTUnwrap(result.first, diagnostic)
+        XCTAssertEqual(accepted.domain, "media.example.com")
+        XCTAssertTrue(accepted.isSecure)
+        XCTAssertEqual(accepted.path, "/private")
         XCTAssertTrue(DownloadPolicy.eligibleCookies(input, for: URL(string: "http://media.example.com/private/movie.mp4")!).isEmpty)
         let encoded = URL(string: "https://media.example.com/private%20clips/movie.mp4")!
         XCTAssertEqual(DownloadPolicy.eligibleCookies([cookie("media.example.com", path: "/private%20clips")], for: encoded).count, 1)
         XCTAssertTrue(DownloadPolicy.eligibleCookies([cookie("media.example.com", path: "/private clips")], for: encoded).isEmpty)
+        XCTAssertEqual(DownloadPolicy.eligibleCookies([cookie("media.example.com", ports: "443")], for: url).count, 1)
+        let restricted = cookie("media.example.com", ports: "8443")
+        XCTAssertTrue(DownloadPolicy.eligibleCookies([restricted], for: url).isEmpty)
+        XCTAssertEqual(DownloadPolicy.eligibleCookies([restricted], for: URL(string: "https://media.example.com:8443/private/movie.mp4")!).count, 1)
     }
 
     func testNativeGIFCommitIsByteExactAndDoesNotOverwrite() throws {

@@ -139,7 +139,12 @@ enum DownloadPolicy {
             guard !domain.isEmpty,
                   host == domain || (rawDomain.hasPrefix(".") && host.hasSuffix("." + domain)),
                   cookie.expiresDate.map({ $0 > now }) ?? true,
-                  cookie.portList.map({ $0.contains(NSNumber(value: url.port ?? 443)) }) ?? true else { return nil }
+                  cookie.portList.map({ ports in
+                      // Port is only a valid attribute for version 1+ cookies.
+                      // An empty version-0 list therefore means no restriction,
+                      // just like nil. Never relax a populated port restriction.
+                      (ports.isEmpty && cookie.version == 0) || ports.contains(NSNumber(value: url.port ?? 443))
+                  }) ?? true else { return nil }
             let path = cookie.path.isEmpty ? "/" : cookie.path
             guard requestPath == path || (requestPath.hasPrefix(path) && (path.hasSuffix("/") || requestPath.dropFirst(path.count).hasPrefix("/"))) else { return nil }
             guard var properties = cookie.properties else { return nil }
