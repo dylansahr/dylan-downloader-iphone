@@ -30,6 +30,7 @@ final class BrowserRuntimeRegressionTests: XCTestCase {
     func testUnsupportedNavigationKeepsTheAlreadyRenderedDocument() async throws {
         let browser = try await RuntimeBrowser.make(mode: .fixture)
         defer { browser.close() }
+        RuntimeReport.stage("deterministic-cancel-preserves-document", "loading-local-fixture")
         browser.webView.loadHTMLString("""
         <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
         <body style="background:white;color:black;min-height:400px"><main id="fixture">VISIBLE FIXTURE</main></body></html>
@@ -74,7 +75,7 @@ final class BrowserLiveProbeTests: XCTestCase {
     func test00LegacyWKTransportBaselineReportsItsActualOutcome() async throws {
         let browser = try await RuntimeBrowser.make(mode: .legacyTransport)
         defer { browser.close() }
-        await browser.clearDisposableBrowserData()
+        RuntimeReport.stage("legacy-default-wk-x-baseline", "requesting-navigation")
         browser.webView.load(URLRequest(url: xPost))
         let dom = await browser.waitForDocument(timeout: 35, minimumWait: 5)
         RuntimeReport.attach(browser.report(label: "legacy-default-wk-x-baseline", dom: dom),
@@ -88,7 +89,7 @@ final class BrowserLiveProbeTests: XCTestCase {
     func test01ProductionBrowserCommitsAndRendersTheHTTPSControl() async throws {
         let browser = try await RuntimeBrowser.make(mode: .production)
         defer { browser.close() }
-        await browser.clearDisposableBrowserData()
+        RuntimeReport.stage("production-https-control", "requesting-navigation")
         browser.model?.navigate(to: URL(string: "https://example.com/")!)
         let dom = await browser.waitForDocument(timeout: 25, minimumWait: 2, minimumCharacters: 20)
         RuntimeReport.attach(browser.report(label: "production-https-control", dom: dom),
@@ -102,7 +103,7 @@ final class BrowserLiveProbeTests: XCTestCase {
     func test02ProductionBrowserCommitsAndRendersTheReportedXPost() async throws {
         let browser = try await RuntimeBrowser.make(mode: .production)
         defer { browser.close() }
-        await browser.clearDisposableBrowserData()
+        RuntimeReport.stage("production-reported-x-post", "requesting-navigation")
         browser.model?.navigate(to: xPost)
         let dom = await browser.waitForDocument(timeout: 40, minimumWait: 8, minimumCharacters: 20)
         RuntimeReport.attach(browser.report(label: "production-reported-x-post", dom: dom),
@@ -143,11 +144,15 @@ private final class RuntimeBrowser {
     private weak var previousKeyWindow: UIWindow?
 
     static func make(mode: Mode) async throws -> RuntimeBrowser {
+        RuntimeReport.stage(mode.rawValue, "waiting-for-window-scene")
         let deadline = Date().addingTimeInterval(5)
         while !UIApplication.shared.connectedScenes.contains(where: { $0 is UIWindowScene }), Date() < deadline {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        return try RuntimeBrowser(mode: mode)
+        RuntimeReport.stage(mode.rawValue, "creating-browser")
+        let browser = try RuntimeBrowser(mode: mode)
+        RuntimeReport.stage(mode.rawValue, "browser-created")
+        return browser
     }
 
     init(mode: Mode) throws {
@@ -160,7 +165,10 @@ private final class RuntimeBrowser {
         if mode == .legacyTransport {
             model = nil
             let configuration = WKWebViewConfiguration()
-            configuration.websiteDataStore = .default()
+            // This probe compares the old UA transport. Its temporary store
+            // prevents the baseline from seeding X data in the production store.
+            // The simulator itself is new, so no whole-store deletion is needed.
+            configuration.websiteDataStore = .nonPersistent()
             configuration.allowsInlineMediaPlayback = true
             configuration.mediaTypesRequiringUserActionForPlayback = .all
             configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -213,22 +221,13 @@ private final class RuntimeBrowser {
         previousKeyWindow?.makeKey()
     }
 
-    func clearDisposableBrowserData() async {
-        // The runner always creates a new disposable simulator. No physical
-        // device or pre-existing simulator/browser session is used or altered.
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
-                                                   modifiedSince: .distantPast) {
-                continuation.resume()
-            }
-        }
-    }
-
     func evaluate(_ script: String) async throws -> Any? {
-        try await withCheckedThrowingContinuation { continuation in
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
+            let completion = JavaScriptCompletion(continuation: continuation, mode: mode.rawValue)
+            completion.startTimeout()
             webView.evaluateJavaScript(script) { value, error in
-                if let error { continuation.resume(throwing: error) }
-                else { continuation.resume(returning: value) }
+                if let error { completion.finish(.failure(error)) }
+                else { completion.finish(.success(value)) }
             }
         }
     }
@@ -243,6 +242,7 @@ private final class RuntimeBrowser {
     }
 
     func waitForDocument(timeout: TimeInterval, minimumWait: TimeInterval, minimumCharacters: Int = 1) async -> [String: Any] {
+        RuntimeReport.stage(mode.rawValue, "waiting-for-document")
         let started = Date()
         var last: [String: Any] = [:]
         while Date().timeIntervalSince(started) < timeout {
@@ -256,6 +256,7 @@ private final class RuntimeBrowser {
                (recorder.cancelledActions > 0 || recorder.failures > 0), !webView.isLoading { break }
             try? await Task.sleep(nanoseconds: 250_000_000)
         }
+        RuntimeReport.stage(mode.rawValue, "document-wait-finished")
         return last
     }
 
@@ -311,6 +312,44 @@ private final class RuntimeBrowser {
             "dom": dom, "navigation": recorder.events,
             "privacy": "No cookies, account credentials, request headers, query values, fragments or page user content recorded."
         ]
+    }
+}
+
+// WebKit may never deliver a JavaScript callback if its process cannot start.
+// A single MainActor owner resolves the continuation exactly once; a late
+// callback is ignored. An unstructured watchdog avoids waiting for a stalled
+// callback through task-group cancellation. The DOM poll can overrun its own
+// deadline by at most this five-second evaluation allowance plus one poll.
+@MainActor
+private final class JavaScriptCompletion {
+    private var continuation: CheckedContinuation<Any?, Error>?
+    private var timeoutTask: Task<Void, Never>?
+    private let mode: String
+
+    init(continuation: CheckedContinuation<Any?, Error>, mode: String) {
+        self.continuation = continuation
+        self.mode = mode
+    }
+
+    func startTimeout() {
+        // Retain the holder until this finite watchdog finishes even if WebKit
+        // discards its callback. finish() breaks the task/holder reference cycle.
+        timeoutTask = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: 5_000_000_000) }
+            catch { return }
+            guard self.continuation != nil else { return }
+            RuntimeReport.stage(self.mode, "javascript-evaluation-timed-out")
+            self.finish(.failure(NSError(domain: "BrowserRuntimeHarness", code: 2,
+                                         userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for WebKit JavaScript."])))
+        }
+    }
+
+    func finish(_ result: Result<Any?, Error>) {
+        guard let continuation else { return }
+        self.continuation = nil
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        continuation.resume(with: result)
     }
 }
 
@@ -425,6 +464,11 @@ private final class NavigationRecorder: NSObject, WKNavigationDelegate {
 }
 
 private enum RuntimeReport {
+    static func stage(_ label: String, _ stage: String) {
+        // Callers supply constant labels only: never a URL or page content.
+        print("BROWSER_RUNTIME_STAGE \(label) \(stage)")
+    }
+
     static func url(_ value: URL?) -> [String: Any] {
         guard let value, let components = URLComponents(url: value, resolvingAgainstBaseURL: false) else { return ["present": false] }
         let safeSegments: Set<String> = ["gummitonic", "status", "2115090090796228984", "example", "i", "flow", "login", "redirect", "open", "blank", "srcdoc"]
