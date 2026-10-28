@@ -82,6 +82,13 @@
 			"path" = "DylanDownloader/UI/UIComponents.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"268556FBD6E377103FACC17F" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "BrowserRuntimeTests.swift";
+			"path" = "RuntimeTests/BrowserRuntimeTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"AA070699827EB3BC4421A04C" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "text.plist.xml";
@@ -108,6 +115,13 @@
 			"explicitFileType" = "wrapper.application";
 			"includeInIndex" = 0;
 			"path" = "DylanDownloader.app";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"F36CA1181E2D81A7013DDFB7" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.cfbundle";
+			"includeInIndex" = 0;
+			"path" = "BrowserRuntimeTests.xctest";
 			"sourceTree" = "BUILT_PRODUCTS_DIR";
 		};
 		"D827E9BD39F5D345D611938A" = {
@@ -147,10 +161,19 @@
 			"name" = "DylanDownloader";
 			"sourceTree" = "<group>";
 		};
+		"5ADC6A17DAC69D056C52A285" = {
+			"isa" = "PBXGroup";
+			"children" = (
+				"268556FBD6E377103FACC17F",
+			);
+			"name" = "RuntimeTests";
+			"sourceTree" = "<group>";
+		};
 		"6F7199ED7B63CDA338A0FB82" = {
 			"isa" = "PBXGroup";
 			"children" = (
 				"81F31879437340D5CD6ED968",
+				"F36CA1181E2D81A7013DDFB7",
 			);
 			"name" = "Products";
 			"sourceTree" = "<group>";
@@ -159,6 +182,7 @@
 			"isa" = "PBXGroup";
 			"children" = (
 				"61CB7ED19603820BC62A8B5D",
+				"5ADC6A17DAC69D056C52A285",
 				"6F7199ED7B63CDA338A0FB82",
 			);
 			"sourceTree" = "<group>";
@@ -248,6 +272,30 @@
 			);
 			"runOnlyForDeploymentPostprocessing" = 0;
 		};
+		"B7AD79256C8B70C790020CB5" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "268556FBD6E377103FACC17F";
+		};
+		"74E4851FCB755ACDB71D1905" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+				"B7AD79256C8B70C790020CB5",
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"EC1DE11EBBF0D314FE1D19BE" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ();
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"E88FBCE93CD507F9DADFD99C" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ();
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
 		"95AA40661CB6DF07E4144EF2" = {
 			"isa" = "XCBuildConfiguration";
 			"buildSettings" = {
@@ -278,7 +326,7 @@
 				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
 				"ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME" = "AccentColor";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "2";
+				"CURRENT_PROJECT_VERSION" = "3";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloader/Info.plist";
@@ -286,7 +334,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"MARKETING_VERSION" = "0.1.1";
+				"MARKETING_VERSION" = "0.1.2";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "app.dylan.downloader";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -295,6 +343,28 @@
 				"SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD" = "NO";
 				"SWIFT_EMIT_LOC_STRINGS" = "NO";
 				"TARGETED_DEVICE_FAMILY" = "1";
+			};
+			"name" = "Debug";
+		};
+		"9F540A30B6ADDFA14F9E45C1" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"BUNDLE_LOADER" = "$(TEST_HOST)";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"GENERATE_INFOPLIST_FILE" = "YES";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"PRODUCT_BUNDLE_IDENTIFIER" = "app.dylan.downloader.browser-runtime-tests";
+				"TEST_HOST" = "$(BUILT_PRODUCTS_DIR)/DylanDownloader.app/DylanDownloader";
+				"LD_RUNPATH_SEARCH_PATHS" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				"SUPPORTED_PLATFORMS" = "iphonesimulator";
+				"TARGETED_DEVICE_FAMILY" = "1";
+				"SUPPORTS_MACCATALYST" = "NO";
+				"SWIFT_EMIT_LOC_STRINGS" = "NO";
+				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 			};
 			"name" = "Debug";
 		};
@@ -328,7 +398,7 @@
 				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
 				"ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME" = "AccentColor";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "2";
+				"CURRENT_PROJECT_VERSION" = "3";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloader/Info.plist";
@@ -336,7 +406,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"MARKETING_VERSION" = "0.1.1";
+				"MARKETING_VERSION" = "0.1.2";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "app.dylan.downloader";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -345,6 +415,28 @@
 				"SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD" = "NO";
 				"SWIFT_EMIT_LOC_STRINGS" = "NO";
 				"TARGETED_DEVICE_FAMILY" = "1";
+			};
+			"name" = "Release";
+		};
+		"7422A736D0CE23B460B3027C" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"BUNDLE_LOADER" = "$(TEST_HOST)";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"GENERATE_INFOPLIST_FILE" = "YES";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"PRODUCT_BUNDLE_IDENTIFIER" = "app.dylan.downloader.browser-runtime-tests";
+				"TEST_HOST" = "$(BUILT_PRODUCTS_DIR)/DylanDownloader.app/DylanDownloader";
+				"LD_RUNPATH_SEARCH_PATHS" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				"SUPPORTED_PLATFORMS" = "iphonesimulator";
+				"TARGETED_DEVICE_FAMILY" = "1";
+				"SUPPORTS_MACCATALYST" = "NO";
+				"SWIFT_EMIT_LOC_STRINGS" = "NO";
+				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 			};
 			"name" = "Release";
 		};
@@ -366,6 +458,15 @@
 			"defaultConfigurationIsVisible" = 0;
 			"defaultConfigurationName" = "Release";
 		};
+		"5A26D061AB35CC82A19C3738" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = (
+				"9F540A30B6ADDFA14F9E45C1",
+				"7422A736D0CE23B460B3027C",
+			);
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Debug";
+		};
 		"8C1A045E96B998B40533C7FF" = {
 			"isa" = "PBXNativeTarget";
 			"buildConfigurationList" = "D05CC899DA8284C7AA07FB25";
@@ -381,6 +482,35 @@
 			"productReference" = "81F31879437340D5CD6ED968";
 			"productType" = "com.apple.product-type.application";
 		};
+		"2E999BDEB9E5B2C57ABAE5CB" = {
+			"isa" = "PBXContainerItemProxy";
+			"containerPortal" = "244210E48437B6556980A702";
+			"proxyType" = 1;
+			"remoteGlobalIDString" = "8C1A045E96B998B40533C7FF";
+			"remoteInfo" = "DylanDownloader";
+		};
+		"7448B76EC8DD66D4FC923589" = {
+			"isa" = "PBXTargetDependency";
+			"target" = "8C1A045E96B998B40533C7FF";
+			"targetProxy" = "2E999BDEB9E5B2C57ABAE5CB";
+		};
+		"AE67E2A9020E9F8A88D99DBF" = {
+			"isa" = "PBXNativeTarget";
+			"buildConfigurationList" = "5A26D061AB35CC82A19C3738";
+			"buildPhases" = (
+				"74E4851FCB755ACDB71D1905",
+				"EC1DE11EBBF0D314FE1D19BE",
+				"E88FBCE93CD507F9DADFD99C",
+			);
+			"buildRules" = ();
+			"dependencies" = (
+				"7448B76EC8DD66D4FC923589",
+			);
+			"name" = "BrowserRuntimeTests";
+			"productName" = "BrowserRuntimeTests";
+			"productReference" = "F36CA1181E2D81A7013DDFB7";
+			"productType" = "com.apple.product-type.bundle.unit-test";
+		};
 		"244210E48437B6556980A702" = {
 			"isa" = "PBXProject";
 			"attributes" = {
@@ -391,6 +521,10 @@
 					"8C1A045E96B998B40533C7FF" = {
 						"CreatedOnToolsVersion" = "16.0";
 						"ProvisioningStyle" = "Automatic";
+					};
+					"AE67E2A9020E9F8A88D99DBF" = {
+						"CreatedOnToolsVersion" = "16.0";
+						"TestTargetID" = "8C1A045E96B998B40533C7FF";
 					};
 				};
 			};
@@ -408,6 +542,7 @@
 			"projectRoot" = "";
 			"targets" = (
 				"8C1A045E96B998B40533C7FF",
+				"AE67E2A9020E9F8A88D99DBF",
 			);
 		};
 	};

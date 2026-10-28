@@ -1,0 +1,463 @@
+import XCTest
+import SwiftUI
+import UIKit
+import WebKit
+@testable import DylanDownloader
+
+// Hosted simulator tests. The runner creates a disposable simulator; these
+// tests never sign in, inspect cookies, or record query/fragment/header values.
+final class BrowserRuntimeRegressionTests: XCTestCase {
+    @MainActor
+    func testProductionSwiftUIViewGivesTheBrowserANonzeroFrame() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .production)
+        defer { browser.close() }
+        let laidOut = await browser.waitUntil(timeout: 5) {
+            browser.webView.bounds.width > 100 && browser.webView.bounds.height > 100
+        }
+        XCTAssertTrue(laidOut, "The production SwiftUI browser must occupy a usable visible area.")
+        XCTAssertFalse(browser.window.isHidden)
+        XCTAssertNotNil(browser.webView.window)
+        let agent = try await browser.evaluate("navigator.userAgent") as? String ?? ""
+        XCTAssertTrue(agent.contains("AppleWebKit/"))
+        XCTAssertTrue(agent.contains("Mobile/"))
+        XCTAssertTrue(agent.contains("Safari/604.1"))
+        XCTAssertTrue(agent.contains("DylanDownloader/"))
+        XCTAssertNil(browser.webView.customUserAgent, "Keep WebKit's own platform identity; only add the compatibility product.")
+        attach(browser.report(label: "production-layout", dom: ["userAgent": agent]), name: "production-layout")
+    }
+
+    @MainActor
+    func testUnsupportedNavigationKeepsTheAlreadyRenderedDocument() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .fixture)
+        defer { browser.close() }
+        browser.webView.loadHTMLString("""
+        <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+        <body style="background:white;color:black;min-height:400px"><main id="fixture">VISIBLE FIXTURE</main></body></html>
+        """, baseURL: URL(string: "https://x.com/gummitonic/status/2115090090796228984")!)
+        let dom = await browser.waitForDocument(timeout: 10, minimumWait: 0)
+        XCTAssertGreaterThan(dom["bodyCharacters"] as? Int ?? 0, 0)
+        XCTAssertGreaterThan(browser.recorder.commits, 0)
+        let firstCommit = browser.recorder.commits
+
+        let destinations = [
+            "dylan-unsupported-fixture://open?token=must_not_be_recorded",
+            "x-safari-https://redirect.x.com/gummitonic/status/2115090090796228984?token=must_not_be_recorded"
+        ]
+        for destination in destinations {
+            let previous = browser.recorder.cancelledActions
+            let encoded = String(data: try JSONSerialization.data(withJSONObject: [destination]), encoding: .utf8)!
+            _ = try? await browser.evaluate("window.location.href = \(encoded)[0]; true;")
+            let cancelled = await browser.waitUntil(timeout: 5) { browser.recorder.cancelledActions > previous }
+            XCTAssertTrue(cancelled, "An unsupported main-frame scheme must be cancelled.")
+            let stillVisible = try await browser.evaluate("document.getElementById('fixture')?.textContent === 'VISIBLE FIXTURE'") as? Bool
+            XCTAssertEqual(stillVisible, true, "A cancelled app/browser handoff must not erase the current document.")
+        }
+        XCTAssertEqual(browser.recorder.commits, firstCommit, "No replacement document should commit.")
+        let report = browser.report(label: "deterministic-cancel-preserves-document", dom: await browser.domSnapshot())
+        let json = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
+        XCTAssertFalse(String(decoding: json, as: UTF8.self).contains("must_not_be_recorded"))
+        attach(report, name: "deterministic-cancel-preserves-document")
+    }
+
+    private func attach(_ report: [String: Any], name: String) {
+        RuntimeReport.attach(report, name: name, to: self)
+    }
+}
+
+// The ordinary BrowserRuntimeTests scheme skips this class. The optional
+// BrowserRuntimeDiagnostics scheme includes it. Live failures are kept apart
+// from deterministic regressions: site availability is not under app control.
+final class BrowserLiveProbeTests: XCTestCase {
+    private let xPost = URL(string: "https://x.com/gummitonic/status/2115090090796228984")!
+
+    @MainActor
+    func test00LegacyWKTransportBaselineReportsItsActualOutcome() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .legacyTransport)
+        defer { browser.close() }
+        await browser.clearDisposableBrowserData()
+        browser.webView.load(URLRequest(url: xPost))
+        let dom = await browser.waitForDocument(timeout: 35, minimumWait: 5)
+        RuntimeReport.attach(browser.report(label: "legacy-default-wk-x-baseline", dom: dom),
+                             name: "legacy-default-wk-x-baseline", to: self)
+        // Diagnostic only: preserve the real old-UA outcome, whether X returns
+        // a custom redirect, ordinary HTML, or a network/server failure today.
+        // This method's success does not claim that the X page loaded.
+    }
+
+    @MainActor
+    func test01ProductionBrowserCommitsAndRendersTheHTTPSControl() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .production)
+        defer { browser.close() }
+        await browser.clearDisposableBrowserData()
+        browser.model?.navigate(to: URL(string: "https://example.com/")!)
+        let dom = await browser.waitForDocument(timeout: 25, minimumWait: 2, minimumCharacters: 20)
+        RuntimeReport.attach(browser.report(label: "production-https-control", dom: dom),
+                             name: "production-https-control", to: self)
+        assertVisibleCommittedDocument(browser, dom: dom)
+        XCTAssertEqual(browser.recorder.lastMainResponseStatus, 200)
+        XCTAssertEqual(dom["title"] as? String, "Example Domain", "The HTTPS control must render its expected document, not an intermediary error page.")
+    }
+
+    @MainActor
+    func test02ProductionBrowserCommitsAndRendersTheReportedXPost() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .production)
+        defer { browser.close() }
+        await browser.clearDisposableBrowserData()
+        browser.model?.navigate(to: xPost)
+        let dom = await browser.waitForDocument(timeout: 40, minimumWait: 8, minimumCharacters: 20)
+        RuntimeReport.attach(browser.report(label: "production-reported-x-post", dom: dom),
+                             name: "production-reported-x-post", to: self)
+        assertVisibleCommittedDocument(browser, dom: dom)
+        XCTAssertTrue(browser.webView.url.map { XPostDiscovery.isWebsiteURL($0) } ?? false,
+                      "The committed live page must remain on a recognized HTTPS X/Twitter origin.")
+        XCTAssertTrue((200...299).contains(browser.recorder.lastMainResponseStatus ?? -1),
+                      "A proxy, rate-limit or server HTTP error is not a successful X page load.")
+        XCTAssertEqual(dom["hasReactRoot"] as? Bool, true, "The response must contain X's application root.")
+        XCTAssertGreaterThanOrEqual(dom["bodyCharacters"] as? Int ?? 0, 20,
+                                    "A one-character/loading-only page is not sufficient readiness evidence.")
+        // A visible sign-in or unavailable-post page is distinct from the app's
+        // blank pre-commit failure. The report records those text classifications
+        // without recording the page's user content or signing into an account.
+    }
+
+    @MainActor
+    private func assertVisibleCommittedDocument(_ browser: RuntimeBrowser, dom: [String: Any]) {
+        XCTAssertGreaterThan(browser.recorder.commits, 0, "No main document committed; inspect the sanitized navigation history.")
+        XCTAssertGreaterThan(dom["bodyCharacters"] as? Int ?? 0, 0, "The committed page had no visible body text within the bounded wait.")
+        XCTAssertEqual(dom["visibleBody"] as? Bool, true)
+        XCTAssertGreaterThan(browser.webView.bounds.width, 100)
+        XCTAssertGreaterThan(browser.webView.bounds.height, 100)
+        XCTAssertFalse(browser.window.isHidden)
+        XCTAssertNotNil(browser.webView.window)
+    }
+}
+
+@MainActor
+private final class RuntimeBrowser {
+    enum Mode: String { case production, fixture, legacyTransport }
+    let mode: Mode
+    let model: MediaBrowserModel?
+    let webView: WKWebView
+    let recorder: NavigationRecorder
+    let window: UIWindow
+    private weak var previousKeyWindow: UIWindow?
+
+    static func make(mode: Mode) async throws -> RuntimeBrowser {
+        let deadline = Date().addingTimeInterval(5)
+        while !UIApplication.shared.connectedScenes.contains(where: { $0 is UIWindowScene }), Date() < deadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return try RuntimeBrowser(mode: mode)
+    }
+
+    init(mode: Mode) throws {
+        self.mode = mode
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            throw NSError(domain: "BrowserRuntimeHarness", code: 1, userInfo: [NSLocalizedDescriptionKey: "The hosted app did not create a UIWindowScene."])
+        }
+        previousKeyWindow = scene.windows.first(where: { $0.isKeyWindow })
+        let controller: UIViewController
+        if mode == .legacyTransport {
+            model = nil
+            let configuration = WKWebViewConfiguration()
+            configuration.websiteDataStore = .default()
+            configuration.allowsInlineMediaPlayback = true
+            configuration.mediaTypesRequiringUserActionForPlayback = .all
+            configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+            configuration.defaultWebpagePreferences.preferredContentMode = .mobile
+            // Deliberately keep the platform's default application-name/UA,
+            // reproducing the 0.1.1 transport configuration, not the new fix.
+            webView = WKWebView(frame: .zero, configuration: configuration)
+            controller = UIViewController()
+        } else {
+            let productionModel = MediaBrowserModel()
+            model = productionModel
+            webView = productionModel.webView
+            if mode == .production {
+                controller = UIHostingController(rootView:
+                    NavigationStack { MediaBrowserView(model: productionModel, onQueued: {}) }
+                        .environmentObject(DownloadStore.shared))
+            } else {
+                // In-memory fixtures exercise the real model's policy without
+                // depending on a remote HTTPS origin or the start-page overlay.
+                controller = UIViewController()
+            }
+        }
+        recorder = NavigationRecorder(model: model)
+        webView.navigationDelegate = recorder
+        window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
+        window.rootViewController = controller
+        if mode != .production {
+            controller.view.backgroundColor = .white
+            webView.translatesAutoresizingMaskIntoConstraints = false
+            controller.view.addSubview(webView)
+            NSLayoutConstraint.activate([
+                webView.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor),
+                webView.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor),
+                webView.topAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.topAnchor),
+                webView.bottomAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.bottomAnchor)
+            ])
+        }
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        controller.view.layoutIfNeeded()
+    }
+
+    func close() {
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+        window.isHidden = true
+        window.rootViewController = nil
+        previousKeyWindow?.makeKey()
+    }
+
+    func clearDisposableBrowserData() async {
+        // The runner always creates a new disposable simulator. No physical
+        // device or pre-existing simulator/browser session is used or altered.
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                                                   modifiedSince: .distantPast) {
+                continuation.resume()
+            }
+        }
+    }
+
+    func evaluate(_ script: String) async throws -> Any? {
+        try await withCheckedThrowingContinuation { continuation in
+            webView.evaluateJavaScript(script) { value, error in
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume(returning: value) }
+            }
+        }
+    }
+
+    func waitUntil(timeout: TimeInterval, condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return condition()
+    }
+
+    func waitForDocument(timeout: TimeInterval, minimumWait: TimeInterval, minimumCharacters: Int = 1) async -> [String: Any] {
+        let started = Date()
+        var last: [String: Any] = [:]
+        while Date().timeIntervalSince(started) < timeout {
+            last = await domSnapshot()
+            let elapsed = Date().timeIntervalSince(started)
+            if elapsed >= minimumWait, recorder.commits > 0,
+               last["visibleBody"] as? Bool == true,
+               (last["bodyCharacters"] as? Int ?? 0) >= minimumCharacters,
+               last["readyState"] as? String == "complete" { break }
+            if elapsed >= max(minimumWait, 5), recorder.commits == 0,
+               (recorder.cancelledActions > 0 || recorder.failures > 0), !webView.isLoading { break }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return last
+    }
+
+    func domSnapshot() async -> [String: Any] {
+        // Counts, structural tags and coarse page-state flags only. No post
+        // text, HTML attributes, links, inputs, cookies or storage are returned.
+        let script = #"""
+        (() => {
+          const body = document.body;
+          const text = body ? (body.innerText || '').trim() : '';
+          const rect = body ? body.getBoundingClientRect() : {width:0,height:0};
+          const style = body ? getComputedStyle(body) : null;
+          return {
+            readyState: document.readyState,
+            title: ['X','Twitter','Example Domain','Log in to X / X','Log in to Twitter / Twitter'].includes(document.title) ? document.title : '[nonstandard title omitted]',
+            titleCharacters: (document.title || '').length,
+            userAgent: navigator.userAgent,
+            bodyCharacters: text.length,
+            visibleBody: !!body && rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden',
+            bodyWidth: Math.round(rect.width), bodyHeight: Math.round(rect.height),
+            bodyChildCount: body ? body.children.length : 0,
+            structuralSnippet: body ? Array.from(body.children).slice(0,12).map(e => '<' + e.tagName.toLowerCase() + '>').join(' ') : '',
+            videoCount: document.querySelectorAll('video').length,
+            hasReactRoot: !!document.getElementById('react-root'),
+            mentionsSignIn: /sign in|log in/i.test(text),
+            mentionsUnavailable: /not available|doesn.t exist|something went wrong/i.test(text),
+            mentionsRateLimit: /rate limit|too many requests/i.test(text)
+          };
+        })();
+        """#
+        guard var value = (try? await evaluate(script)) as? [String: Any] else {
+            return ["readyState": "unreadable", "bodyCharacters": 0, "visibleBody": false]
+        }
+        value["title"] = RuntimeReport.cleanText(value["title"] as? String ?? "")
+        return value
+    }
+
+    func report(label: String, dom: [String: Any]) -> [String: Any] {
+        let rendered = recorder.commits > 0 && (dom["bodyCharacters"] as? Int ?? 0) > 0 && dom["visibleBody"] as? Bool == true
+        let outcome = rendered ? "committed-visible-document"
+            : recorder.commits == 0 && recorder.cancelledActions > 0 ? "blocked-before-document-commit"
+            : recorder.failures > 0 ? "navigation-or-network-failure" : "no-visible-document-within-bound"
+        return [
+            "label": label, "mode": mode.rawValue, "outcome": outcome,
+            "webViewFrame": ["width": Double(webView.bounds.width), "height": Double(webView.bounds.height)],
+            "windowVisible": !window.isHidden, "webViewAttached": webView.window != nil,
+            "currentURL": RuntimeReport.url(webView.url),
+            "committedURL": RuntimeReport.url(model?.committedURL),
+            "uiMessage": RuntimeReport.cleanText(model?.errorMessage ?? ""),
+            "commits": recorder.commits, "cancelledActions": recorder.cancelledActions,
+            "lastMainResponseStatus": recorder.lastMainResponseStatus as Any? ?? NSNull(),
+            "failures": recorder.failures, "isLoading": webView.isLoading,
+            "dom": dom, "navigation": recorder.events,
+            "privacy": "No cookies, account credentials, request headers, query values, fragments or page user content recorded."
+        ]
+    }
+}
+
+@MainActor
+private final class NavigationRecorder: NSObject, WKNavigationDelegate {
+    let model: MediaBrowserModel?
+    private let started = Date()
+    private(set) var events: [[String: Any]] = []
+    private(set) var commits = 0
+    private(set) var failures = 0
+    private(set) var cancelledActions = 0
+    private(set) var lastMainResponseStatus: Int?
+
+    init(model: MediaBrowserModel?) { self.model = model }
+
+    private func record(_ kind: String, fields: [String: Any] = [:]) {
+        guard events.count < 120 else { return }
+        var entry = fields
+        entry["kind"] = kind
+        entry["elapsedMilliseconds"] = Int(Date().timeIntervalSince(started) * 1000)
+        events.append(entry)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let origin = action.sourceFrame.securityOrigin
+        let fields: [String: Any] = [
+            "url": RuntimeReport.url(action.request.url),
+            "sourceURL": RuntimeReport.url(action.sourceFrame.request.url),
+            "sourceOrigin": ["scheme": origin.`protocol`, "host": origin.host, "port": origin.port],
+            "sourceMainFrame": action.sourceFrame.isMainFrame,
+            "targetMainFrame": action.targetFrame.map { $0.isMainFrame as Any } ?? NSNull(),
+            "targetFrameMissing": action.targetFrame == nil,
+            "navigationType": action.navigationType.rawValue
+        ]
+        let finish: (WKNavigationActionPolicy) -> Void = { [weak self] policy in
+            var completed = fields
+            completed["policy"] = policy == .allow ? "allow" : policy == .cancel ? "cancel" : "other"
+            if policy == .cancel { self?.cancelledActions += 1 }
+            self?.record("action", fields: completed)
+            decisionHandler(policy)
+        }
+        if let model {
+            model.webView(webView, decidePolicyFor: action, decisionHandler: finish)
+        } else {
+            // Baseline only: the old default WK transport plus its strict
+            // unsupported-scheme cancellation. No rewriting or app launch.
+            let url = action.request.url
+            let allowed = url.map { $0.absoluteString == "about:blank" || $0.absoluteString == "about:srcdoc" || (try? MediaDiscovery.validatedURL($0.absoluteString)) != nil } ?? false
+            finish(allowed ? .allow : .cancel)
+        }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if response.isForMainFrame { lastMainResponseStatus = (response.response as? HTTPURLResponse)?.statusCode }
+        let fields: [String: Any] = ["url": RuntimeReport.url(response.response.url),
+                                      "mainFrame": response.isForMainFrame,
+                                      "status": (response.response as? HTTPURLResponse)?.statusCode ?? -1,
+                                      "mime": response.response.mimeType ?? ""]
+        let finish: (WKNavigationResponsePolicy) -> Void = { [weak self] policy in
+            var completed = fields
+            completed["policy"] = policy == .allow ? "allow" : "cancel"
+            self?.record("response", fields: completed)
+            decisionHandler(policy)
+        }
+        if let model { model.webView(webView, decidePolicyFor: response, decisionHandler: finish) }
+        else { finish(.allow) }
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        record("start", fields: ["url": RuntimeReport.url(webView.url)])
+        model?.webView(webView, didStartProvisionalNavigation: navigation)
+    }
+
+    func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        record("server-redirect", fields: ["url": RuntimeReport.url(webView.url)])
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        commits += 1
+        record("commit", fields: ["url": RuntimeReport.url(webView.url)])
+        model?.webView(webView, didCommit: navigation)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        record("finish", fields: ["url": RuntimeReport.url(webView.url)])
+        model?.webView(webView, didFinish: navigation)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        recordFailure("failure", error: error)
+        model?.webView(webView, didFail: navigation, withError: error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        recordFailure("provisional-failure", error: error)
+        model?.webView(webView, didFailProvisionalNavigation: navigation, withError: error)
+    }
+
+    private func recordFailure(_ kind: String, error: Error) {
+        failures += 1
+        let value = error as NSError
+        record(kind, fields: ["errorDomain": value.domain, "errorCode": value.code])
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        failures += 1
+        record("web-content-process-terminated")
+        model?.webViewWebContentProcessDidTerminate(webView)
+    }
+}
+
+private enum RuntimeReport {
+    static func url(_ value: URL?) -> [String: Any] {
+        guard let value, let components = URLComponents(url: value, resolvingAgainstBaseURL: false) else { return ["present": false] }
+        let safeSegments: Set<String> = ["gummitonic", "status", "2115090090796228984", "example", "i", "flow", "login", "redirect", "open", "blank", "srcdoc"]
+        let path = components.path.split(separator: "/", omittingEmptySubsequences: false).prefix(10)
+            .map { part in part.isEmpty || safeSegments.contains(String(part)) ? String(part) : "[segment]" }.joined(separator: "/")
+        return ["present": true, "scheme": components.scheme ?? "", "host": components.host ?? "",
+                "port": components.port as Any? ?? NSNull(), "path": path,
+                "queryPresent": components.query != nil, "fragmentPresent": components.fragment != nil,
+                "credentialsPresent": components.user != nil || components.password != nil]
+    }
+
+    static func cleanText(_ text: String) -> String {
+        var value = String(text.prefix(400))
+        for pattern in [#"(?i)\b[a-z][a-z0-9+.-]*://\S+"#, #"\b[^\s@]+@[^\s@]+\.[^\s@]+\b"#,
+                        #"(?i)\b(?:token|authorization|session|signature|secret|password|sig)\s*[=:]\s*\S+"#] {
+            value = value.replacingOccurrences(of: pattern, with: "[redacted]", options: .regularExpression)
+        }
+        return value
+    }
+
+    static func attach(_ report: [String: Any], name: String, to test: XCTestCase) {
+        guard let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else {
+            XCTFail("The sanitized runtime report could not be encoded.")
+            return
+        }
+        let attachment = XCTAttachment(string: text)
+        attachment.name = name + ".json"
+        attachment.lifetime = .keepAlways
+        test.add(attachment)
+        if let compactData = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]),
+           let compact = String(data: compactData, encoding: .utf8) {
+            print("BROWSER_RUNTIME_REPORT \(name) \(compact)")
+        }
+    }
+}

@@ -286,6 +286,7 @@ private struct EmbeddedMediaWebView: UIViewRepresentable {
 final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     let webView: WKWebView
     @Published private(set) var currentURL: URL?
+    @Published private(set) var committedURL: URL?
     @Published private(set) var isLoading = false
     @Published private(set) var estimatedProgress = 0.0
     @Published private(set) var canGoBack = false
@@ -301,6 +302,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     private var scanGeneration = UUID()
     private var scanTask: Task<Void, Never>?
     private var navigationSourceURL: URL?
+    private var pendingPageURL: URL?
 
     override init() {
         let configuration = WKWebViewConfiguration()
@@ -309,6 +311,13 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.defaultWebpagePreferences.preferredContentMode = .mobile
+        // Keep WebKit's native OS, engine, device and Mobile user-agent fields.
+        // X sends plain WKWebView clients to an x-safari-https app handoff;
+        // this Safari compatibility product keeps its website in this browser.
+        // 604.1 is a compatibility token, not a claimed OS or engine version.
+        let nativeApplicationName = configuration.applicationNameForUserAgent ?? "Mobile/15E148"
+        let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
+        configuration.applicationNameForUserAgent = "\(nativeApplicationName) Safari/604.1 DylanDownloader/\(appVersion)"
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         webView.navigationDelegate = self
@@ -349,7 +358,11 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     func navigate(to url: URL) {
         do {
             let validated = try MediaDiscovery.validatedURL(url.absoluteString)
+            cancelScan()
+            candidates = []
+            showCandidates = false
             errorMessage = nil
+            pendingPageURL = validated
             webView.load(URLRequest(url: validated))
         } catch {
             errorMessage = error.localizedDescription
@@ -357,8 +370,18 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     func reload() {
+        cancelScan()
+        candidates = []
+        showCandidates = false
         errorMessage = nil
-        webView.reload()
+        if let pendingPageURL {
+            // A canceled pre-commit handoff has no webpage to reload yet.
+            navigate(to: pendingPageURL)
+        } else if committedURL == nil, let currentURL {
+            navigate(to: currentURL)
+        } else {
+            webView.reload()
+        }
     }
 
     func findMedia() {
@@ -498,6 +521,8 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
             // HTTPS address. Never open or rewrite the custom app URL.
             if navigationAction.navigationType == .linkActivated {
                 errorMessage = "This button opens the X app. Keep using the webpage here to download media."
+            } else if pendingPageURL != nil || committedURL == nil {
+                errorMessage = "X tried to open its app before the webpage loaded. Tap reload to try the webpage again."
             }
             decisionHandler(.cancel)
             return
@@ -508,6 +533,8 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
                     errorMessage = "This page tried to open an unsecured address. Use its https:// link."
                 } else if navigationAction.navigationType == .linkActivated {
                     errorMessage = "This link isn’t a web address that can open here. Use the site’s HTTPS page instead."
+                } else if pendingPageURL != nil || committedURL == nil {
+                    errorMessage = "The webpage could not finish loading because it tried to open another app or browser. Tap reload to retry the webpage."
                 } else {
                     errorMessage = "The page tried to open an unsupported link. You can keep using its HTTPS webpage here."
                 }
@@ -519,6 +546,9 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
             offerFile(url: url, mimeType: nil)
             decisionHandler(.cancel)
             return
+        }
+        if navigationAction.targetFrame?.isMainFrame == true {
+            pendingPageURL = try? MediaDiscovery.validatedURL(url.absoluteString)
         }
         decisionHandler(.allow)
     }
@@ -554,6 +584,12 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         refreshNavigationState()
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        committedURL = webView.url.flatMap { try? MediaDiscovery.validatedURL($0.absoluteString) }
+        if pendingPageURL == committedURL { pendingPageURL = nil }
+        refreshNavigationState()
+    }
+
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         reportNavigationError(error)
     }
@@ -563,7 +599,11 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        cancelScan()
+        candidates = []
+        showCandidates = false
         isLoading = false
+        committedURL = nil
         errorMessage = "The browser page stopped running. Reload the page to continue."
     }
 

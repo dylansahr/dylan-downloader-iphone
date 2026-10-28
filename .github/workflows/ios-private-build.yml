@@ -26,6 +26,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Exercise the browser and the reported X link in an iPhone simulator
+        shell: bash
+        run: |
+          bash scripts/test-browser-runtime.sh --live
+          printf '%s\n' 'DYLAN_BROWSER_RUNTIME_PASSED=1' >> "$GITHUB_ENV"
+
       - name: Test core and compile both iOS targets, then package unsigned IPA
         shell: bash
         run: bash scripts/build-unsigned-ipa.sh
@@ -35,12 +41,21 @@ jobs:
         with:
           name: DylanDownloader-iPhone-unsigned-${{ github.run_number }}
           path: |
-            dist/DylanDownloader-0.1.1-unsigned.ipa
+            dist/DylanDownloader-0.1.2-unsigned.ipa
             dist/build-record.json
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+      - name: Keep browser test evidence even when a check fails
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DylanDownloader-browser-runtime-${{ github.run_number }}
+          path: build/BrowserRuntime/
+          if-no-files-found: warn
+          retention-days: 1
 
       - name: Explain the installation step
         shell: bash
@@ -48,5 +63,5 @@ jobs:
           {
             printf '%s\n' '### Unsigned IPA ready for your signing tool' ''
             printf '%s\n' 'Download the artifact, extract it, and import the IPA into AltStore Classic using your own AltServer and Apple account.' ''
-            printf '%s\n' 'Core tests and simulator/device compilation passed. Signing, installation, and iPhone runtime behavior still need to be checked.'
+            printf '%s\n' 'Browser runtime tests, the live X page probe, core tests, and simulator/device compilation passed. Personal signing, installation, and physical-iPhone behavior still need to be checked.'
           } >> "$GITHUB_STEP_SUMMARY"

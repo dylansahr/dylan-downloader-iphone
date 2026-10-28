@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Create the standard Xcode project without XcodeGen or other dependencies.
 
-Source discovery is restricted to DylanDownloader/*.swift (recursively).
+App source discovery is restricted to DylanDownloader/*.swift (recursively).
+RuntimeTests/*.swift belongs only to the optional hosted simulator test target.
 Stable object identifiers keep generated changes small and reviewable.
 """
 
@@ -39,6 +40,9 @@ def serialize(value, depth=0):
 
 def project_contents():
     sources = sorted(p.relative_to(ROOT).as_posix() for p in APP.rglob("*.swift"))
+    runtime_sources = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "RuntimeTests").glob("*.swift"))
+    if "RuntimeTests/BrowserRuntimeTests.swift" not in runtime_sources:
+        raise ValueError("The optional runtime test source RuntimeTests/BrowserRuntimeTests.swift is missing.")
     if not sources or "DylanDownloader/DylanDownloaderApp.swift" not in sources:
         raise ValueError("The app entry point DylanDownloader/DylanDownloaderApp.swift is missing.")
     resources = ["DylanDownloader/Assets.xcassets"]
@@ -57,7 +61,7 @@ def project_contents():
         return uid
 
     file_refs = {}
-    for relative in sources + ["DylanDownloader/Info.plist"] + resources:
+    for relative in sources + runtime_sources + ["DylanDownloader/Info.plist"] + resources:
         kind = "sourcecode.swift" if relative.endswith(".swift") else "text.plist.xml"
         if relative.endswith(".xcassets"):
             kind = "folder.assetcatalog"
@@ -68,6 +72,10 @@ def project_contents():
     app_product = add("product:app", {
         "isa": "PBXFileReference", "explicitFileType": "wrapper.application",
         "includeInIndex": 0, "path": "DylanDownloader.app", "sourceTree": "BUILT_PRODUCTS_DIR",
+    })
+    runtime_product = add("product:runtime-tests", {
+        "isa": "PBXFileReference", "explicitFileType": "wrapper.cfbundle",
+        "includeInIndex": 0, "path": "BrowserRuntimeTests.xctest", "sourceTree": "BUILT_PRODUCTS_DIR",
     })
 
     def source_group(prefix):
@@ -82,15 +90,20 @@ def project_contents():
         })
 
     source_root = source_group("DylanDownloader")
-    products = add("group:products", {"isa": "PBXGroup", "children": [app_product], "name": "Products", "sourceTree": "<group>"})
-    main_group = add("group:root", {"isa": "PBXGroup", "children": [source_root, products], "sourceTree": "<group>"})
+    runtime_group = source_group("RuntimeTests")
+    products = add("group:products", {"isa": "PBXGroup", "children": [app_product, runtime_product], "name": "Products", "sourceTree": "<group>"})
+    main_group = add("group:root", {"isa": "PBXGroup", "children": [source_root, runtime_group, products], "sourceTree": "<group>"})
     source_builds = [add("build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in sources]
     resource_builds = [add("build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in resources]
     sources_phase = add("phase:sources", {"isa": "PBXSourcesBuildPhase", "buildActionMask": 2147483647, "files": source_builds, "runOnlyForDeploymentPostprocessing": 0})
     frameworks_phase = add("phase:frameworks", {"isa": "PBXFrameworksBuildPhase", "buildActionMask": 2147483647, "files": [], "runOnlyForDeploymentPostprocessing": 0})
     resources_phase = add("phase:resources", {"isa": "PBXResourcesBuildPhase", "buildActionMask": 2147483647, "files": resource_builds, "runOnlyForDeploymentPostprocessing": 0})
+    runtime_builds = [add("build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in runtime_sources]
+    runtime_sources_phase = add("phase:runtime-sources", {"isa": "PBXSourcesBuildPhase", "buildActionMask": 2147483647, "files": runtime_builds, "runOnlyForDeploymentPostprocessing": 0})
+    runtime_frameworks_phase = add("phase:runtime-frameworks", {"isa": "PBXFrameworksBuildPhase", "buildActionMask": 2147483647, "files": [], "runOnlyForDeploymentPostprocessing": 0})
+    runtime_resources_phase = add("phase:runtime-resources", {"isa": "PBXResourcesBuildPhase", "buildActionMask": 2147483647, "files": [], "runOnlyForDeploymentPostprocessing": 0})
 
-    project_configs, target_configs = [], []
+    project_configs, target_configs, runtime_configs = [], [], []
     for configuration in ("Debug", "Release"):
         debug = configuration == "Debug"
         project_settings = {
@@ -113,11 +126,11 @@ def project_contents():
         target_settings = {
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
-            "CODE_SIGN_STYLE": "Automatic", "CURRENT_PROJECT_VERSION": "2",
+            "CODE_SIGN_STYLE": "Automatic", "CURRENT_PROJECT_VERSION": "3",
             "ENABLE_USER_SCRIPT_SANDBOXING": "YES", "GENERATE_INFOPLIST_FILE": "NO",
             "INFOPLIST_FILE": "DylanDownloader/Info.plist",
             "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
-            "MARKETING_VERSION": "0.1.1", "PRODUCT_BUNDLE_IDENTIFIER": "app.dylan.downloader",
+            "MARKETING_VERSION": "0.1.2", "PRODUCT_BUNDLE_IDENTIFIER": "app.dylan.downloader",
             "PRODUCT_NAME": "$(TARGET_NAME)", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
             "SUPPORTS_MACCATALYST": "NO", "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD": "NO",
             "SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD": "NO", "SWIFT_EMIT_LOC_STRINGS": "NO",
@@ -125,8 +138,20 @@ def project_contents():
         }
         project_configs.append(add("configuration:project:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": project_settings, "name": configuration}))
         target_configs.append(add("configuration:target:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": target_settings, "name": configuration}))
+        runtime_settings = {
+            "BUNDLE_LOADER": "$(TEST_HOST)", "CODE_SIGN_STYLE": "Automatic",
+            "GENERATE_INFOPLIST_FILE": "YES", "PRODUCT_NAME": "$(TARGET_NAME)",
+            "PRODUCT_BUNDLE_IDENTIFIER": "app.dylan.downloader.browser-runtime-tests",
+            "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/DylanDownloader.app/DylanDownloader",
+            "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"],
+            "SUPPORTED_PLATFORMS": "iphonesimulator", "TARGETED_DEVICE_FAMILY": "1",
+            "SUPPORTS_MACCATALYST": "NO", "SWIFT_EMIT_LOC_STRINGS": "NO",
+            "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
+        }
+        runtime_configs.append(add("configuration:runtime:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": runtime_settings, "name": configuration}))
     project_list = add("configurations:project", {"isa": "XCConfigurationList", "buildConfigurations": project_configs, "defaultConfigurationIsVisible": 0, "defaultConfigurationName": "Release"})
     target_list = add("configurations:target", {"isa": "XCConfigurationList", "buildConfigurations": target_configs, "defaultConfigurationIsVisible": 0, "defaultConfigurationName": "Release"})
+    runtime_list = add("configurations:runtime", {"isa": "XCConfigurationList", "buildConfigurations": runtime_configs, "defaultConfigurationIsVisible": 0, "defaultConfigurationName": "Debug"})
     target = add("target:app", {
         "isa": "PBXNativeTarget", "buildConfigurationList": target_list,
         "buildPhases": [sources_phase, frameworks_phase, resources_phase],
@@ -134,11 +159,23 @@ def project_contents():
         "productName": "DylanDownloader", "productReference": app_product,
         "productType": "com.apple.product-type.application",
     })
+    runtime_proxy = add("proxy:runtime-app", {
+        "isa": "PBXContainerItemProxy", "containerPortal": identifier("project"),
+        "proxyType": 1, "remoteGlobalIDString": target, "remoteInfo": "DylanDownloader",
+    })
+    runtime_dependency = add("dependency:runtime-app", {"isa": "PBXTargetDependency", "target": target, "targetProxy": runtime_proxy})
+    runtime_target = add("target:runtime-tests", {
+        "isa": "PBXNativeTarget", "buildConfigurationList": runtime_list,
+        "buildPhases": [runtime_sources_phase, runtime_frameworks_phase, runtime_resources_phase],
+        "buildRules": [], "dependencies": [runtime_dependency], "name": "BrowserRuntimeTests",
+        "productName": "BrowserRuntimeTests", "productReference": runtime_product,
+        "productType": "com.apple.product-type.bundle.unit-test",
+    })
     project = add("project", {
-        "isa": "PBXProject", "attributes": {"BuildIndependentTargetsInParallel": "YES", "LastSwiftUpdateCheck": "1600", "LastUpgradeCheck": "1600", "TargetAttributes": {target: {"CreatedOnToolsVersion": "16.0", "ProvisioningStyle": "Automatic"}}},
+        "isa": "PBXProject", "attributes": {"BuildIndependentTargetsInParallel": "YES", "LastSwiftUpdateCheck": "1600", "LastUpgradeCheck": "1600", "TargetAttributes": {target: {"CreatedOnToolsVersion": "16.0", "ProvisioningStyle": "Automatic"}, runtime_target: {"CreatedOnToolsVersion": "16.0", "TestTargetID": target}}},
         "buildConfigurationList": project_list, "compatibilityVersion": "Xcode 14.0",
         "developmentRegion": "en", "hasScannedForEncodings": 0, "knownRegions": ["en", "Base"],
-        "mainGroup": main_group, "productRefGroup": products, "projectDirPath": "", "projectRoot": "", "targets": [target],
+        "mainGroup": main_group, "productRefGroup": products, "projectDirPath": "", "projectRoot": "", "targets": [target, runtime_target],
     })
     content = {"archiveVersion": 1, "classes": {}, "objectVersion": 56, "objects": objects, "rootObject": project}
     return "// !$*UTF8*$!\n" + serialize(content) + "\n", sources, target
@@ -160,6 +197,30 @@ def scheme_contents(target):
 '''
 
 
+def runtime_scheme_contents(target, live=False):
+    app_ref = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{target}" BuildableName="DylanDownloader.app" BlueprintName="DylanDownloader" ReferencedContainer="container:DylanDownloader.xcodeproj" />'
+    test_ref = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{identifier("target:runtime-tests")}" BuildableName="BrowserRuntimeTests.xctest" BlueprintName="BrowserRuntimeTests" ReferencedContainer="container:DylanDownloader.xcodeproj" />'
+    # Live network probes are opt-in. A normal deterministic test run does not
+    # contact X or the control website. Both use the same production app host.
+    skipped = '' if live else '<SkippedTests><Test Identifier="BrowserLiveProbeTests" /></SkippedTests>'
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="1600" version="1.3">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">{app_ref}</BuildActionEntry>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="YES">{test_ref}</BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="NO">
+    <Testables><TestableReference skipped="NO" parallelizable="NO">{test_ref}{skipped}</TestableReference></Testables>
+    <MacroExpansion>{app_ref}</MacroExpansion>
+  </TestAction>
+  <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"><BuildableProductRunnable runnableDebuggingMode="0">{app_ref}</BuildableProductRunnable></LaunchAction>
+  <AnalyzeAction buildConfiguration="Debug" />
+</Scheme>
+'''
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Fail if generated files are missing or stale; write nothing.")
@@ -169,6 +230,8 @@ def main():
         files = {
             PROJECT / "project.pbxproj": contents,
             PROJECT / "xcshareddata/xcschemes/DylanDownloader.xcscheme": scheme_contents(target),
+            PROJECT / "xcshareddata/xcschemes/BrowserRuntimeTests.xcscheme": runtime_scheme_contents(target),
+            PROJECT / "xcshareddata/xcschemes/BrowserRuntimeDiagnostics.xcscheme": runtime_scheme_contents(target, live=True),
         }
         stale = []
         for destination, content in files.items():

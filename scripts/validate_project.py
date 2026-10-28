@@ -51,6 +51,17 @@ def main():
         scheme = ET.parse(scheme_path)
         for reference in scheme.iter("BuildableReference"):
             require(reference.get("BlueprintIdentifier") == target, "Scheme points to a missing target.")
+        runtime_target = generate_project.identifier("target:runtime-tests")
+        for name, live in (("BrowserRuntimeTests", False), ("BrowserRuntimeDiagnostics", True)):
+            runtime_path = ROOT / f"DylanDownloader.xcodeproj/xcshareddata/xcschemes/{name}.xcscheme"
+            require(runtime_path.read_text() == generate_project.runtime_scheme_contents(target, live=live),
+                    name + " scheme is stale.")
+            runtime_scheme = ET.parse(runtime_path)
+            require(all(r.get("BlueprintIdentifier") in (target, runtime_target)
+                        for r in runtime_scheme.iter("BuildableReference")), name + " points to an unknown target.")
+            testable = runtime_scheme.find(".//TestableReference/BuildableReference")
+            require(testable is not None and testable.get("BlueprintIdentifier") == runtime_target,
+                    name + " must test the hosted runtime bundle.")
         with (ROOT / "DylanDownloader/Info.plist").open("rb") as stream:
             info = plistlib.load(stream)
         require(info.get("CFBundleDisplayName") == "Dylan Downloader", "Unexpected app name.")

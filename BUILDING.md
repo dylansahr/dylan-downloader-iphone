@@ -2,31 +2,47 @@
 
 This is a native iPhone source project targeting iOS 17 or later. It uses Swift 5 language mode and Apple's SwiftUI, WebKit, Foundation and JavaScriptCore frameworks. The downloader runs on the phone after installation; the build computer is not a downloader server.
 
-**The source ZIP is not an installable app.** The included scripts have completed an actual macOS/Xcode build of **0.1.1, app build 2**, and produced an **unsigned IPA**. It still needs signing for your device. This update's simulator launch/rendering, physical-iPhone runtime behavior, signing and installation have not yet been tested here; see `VERIFICATION.md` for the completed and remaining checks.
+**The source ZIP is not an installable app.** Version **0.1.2, app build 3** adds an iOS Simulator browser runtime gate before packaging an **unsigned IPA**. The IPA still needs signing for your device. See `VERIFICATION.md` for this release's actual build results; a prepared source change is not a successful build. Physical-iPhone installation and behavior of 0.1.2 remain unverified.
 
-## Updating the installed app to 0.1.1
+## Updating the installed app to 0.1.2
 
-1. Save `DylanDownloader-0.1.1-unsigned.ipa` from the successful [Actions build #4](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40770047862) to **Files** on your iPhone.
+1. Save `DylanDownloader-0.1.2-unsigned.ipa` from the successful build listed in `VERIFICATION.md` to **Files** on your iPhone.
 2. Open **AltStore Classic → My Apps**, use its add/import control, and select the IPA. Use the **same Apple account** as the installed app and keep AltServer reachable for signing.
 3. Open **Dylan Downloader** when the update finishes.
 
 **Do not delete the app to update it.** Deletion can remove its downloaded files. You do not need to repeat GitHub setup or compile the app yourself.
 
-The app keeps the same bundle identifier and storage layout. Once installed, open **Browser → the individual X post**, play the animation, then tap **Find media → X GIF · MP4 original → Download selected file**. In **Downloads**, use **Share file → Save to Files**. Browsing a profile remains supported; finding media requires opening the individual post.
+The app keeps the same bundle identifier and storage layout. Once installed, paste the individual post in **Add link → Inspect link**. If public lookup fails, the **Open post in Browser** button appears directly below the error. Sign in there if X asks, play the animation, then tap **Find media → X GIF · MP4 original → Download selected file**. In **Downloads**, use **Share file → Save to Files**. Browsing a profile remains supported; finding media requires opening the individual post.
 
-## Current verified build: 0.1.1
+## 0.1.2 browser fix and required runtime gate
+
+The user's exact post, `https://x.com/gummitonic/status/2115090090796228984`, reproduced the blank-page cause without any account session: X answered the default mobile WKWebView request with an HTTP 302 redirect to `x-safari-https://redirect.x.com/...`. The app correctly rejected that external-browser scheme, but no webpage had committed yet, so the view stayed blank. The same public request with `Safari/604.1` and the app's `DylanDownloader/0.1.2` identity returned HTTP 200 HTML. A direct HTTPS request to the redirect host returned HTTP 301 to the post, demonstrating why rewriting the external scheme alone could loop.
+
+The new configuration appends that Safari compatibility product and the app identity to WebKit's existing application name. Native OS, engine, device and Mobile fields remain intact, and `customUserAgent` remains unset. It does not claim to launch Safari, import Safari's session, strip share queries, or follow an external-browser URI. Pending and committed pages are tracked separately so failed pre-commit navigation receives an accurate error and Reload can retry the pending HTTPS address.
+
+The required browser gate is:
+
+```bash
+bash scripts/test-browser-runtime.sh --live
+```
+
+It creates a disposable iPhone Simulator and runs a hosted XCTest bundle against the production app's `MediaBrowserModel` and `MediaBrowserView` in a real window. The checks cover nonzero browser layout, the actual WebKit user agent, safe rejection of an external-browser navigation, and committed visible HTTPS pages including the reported X post. The default-user-agent transport result is diagnostic; successful production-browser commits are required. No account login is supplied. Runtime logs and the `.xcresult` bundle are written under `build/BrowserRuntime`, and the disposable simulator is removed afterward.
+
+The device-IPA build must stop if this gate fails. This gate does not establish physical-phone installation, an authenticated X session, downloading/exporting the user's media, or background download behavior. Actual Apple results for 0.1.2 belong in the release record in `VERIFICATION.md`.
+
+## Historical verified build: 0.1.1
 
 [Private Actions build #4](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40770047862) succeeded on **October 28, 2026**, for source commit [`6d61decd083facff6eebec390fad73bb6e234ce5`](https://github.com/Fureason/dylan-downloader-iphone/commit/6d61decd083facff6eebec390fad73bb6e234ce5). All **32 XCTest cases passed with zero failures**. The complete app compiled for the iOS simulator and for an iPhone Release build; IPA packaging and structural validation passed.
 
 The release is **0.1.1, app build 2**. That app build number is separate from GitHub's workflow run number, **#4**. Download the [DylanDownloader-iPhone-unsigned-4 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40770047862/artifacts/12852446483) to obtain `DylanDownloader-0.1.1-unsigned.ipa`, `SHA256SUMS` and `build-record.json`. Its IPA is **522,148 bytes**, and its checksum, build record, all 11 native source hashes and local IPA structure have been verified. Exact checksums and validation evidence are recorded in `VERIFICATION.md`.
 
-This successful build does not verify installation or runtime behavior on a physical iPhone. Install the update through the same personal signing setup and check the individual-post workflow above.
+This successful build did not exercise the browser at runtime. The user subsequently installed 0.1.1 and supplied screenshots of the exact-post public-lookup failure and blank browser page. Those observations prompted the 0.1.2 browser fix and runtime gate above; they do not establish the rest of the app's device behavior.
 
 ## Previous verified build: 0.1.0
 
 [Private build #2](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444) succeeded on **October 26, 2026**, for source commit [`ef16a88c9c58a02dd5437d661a2187108d72fba0`](https://github.com/Fureason/dylan-downloader-iphone/commit/ef16a88c9c58a02dd5437d661a2187108d72fba0). It ran on macOS 15 ARM64 with Xcode 26.3 and Apple Swift 6.2.4 in Swift 5 language mode. All **13 Core XCTest cases passed with zero failures**, the complete app compiled for simulator and iPhone, and IPA structural validation passed.
 
-The historical [DylanDownloader-iPhone-unsigned-2 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444/artifacts/12696775854) contained `DylanDownloader-0.1.0-unsigned.ipa`. Its recorded expiration is November 2, 2026, at 23:15:33 UTC. This earlier release does **not** contain the X discovery/navigation fixes; use the current 0.1.1 artifact to update.
+The historical [DylanDownloader-iPhone-unsigned-2 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444/artifacts/12696775854) contained `DylanDownloader-0.1.0-unsigned.ipa`. Its recorded expiration is November 2, 2026, at 23:15:33 UTC. This earlier release does **not** contain the later X discovery and browser fixes.
 
 The **IPA itself** is **484,385 bytes**, with SHA-256:
 
@@ -61,11 +77,11 @@ Use Python 3 from the developer tools or your normal local Python installation. 
 bash scripts/build-unsigned-ipa.sh
 ```
 
-The script validates the project and assets, runs the portable core tests, compiles the complete app for the iOS simulator, compiles a Release iPhone app with signing disabled, and checks the IPA before saving it. It never signs into an Apple account or contacts Apple's provisioning service.
+The script validates the project and assets, runs the portable core tests, compiles the complete app for the iOS simulator, runs the required live browser runtime gate, compiles a Release iPhone app with signing disabled, and checks the IPA before saving it. It never signs into an Apple account or contacts Apple's provisioning service.
 
 On success, `dist/` contains:
 
-- `DylanDownloader-0.1.1-unsigned.ipa` — the arm64 iPhone app, ready for your signing tool.
+- `DylanDownloader-0.1.2-unsigned.ipa` — the arm64 iPhone app, ready for your signing tool.
 - `SHA256SUMS` — the IPA's SHA-256 checksum.
 - `build-record.json` — the Xcode/Swift/SDK versions, source hashes, and checks that ran. It explicitly records that installation and iPhone behavior are still untested.
 
@@ -110,7 +126,7 @@ Use **AltStore Classic with AltServer** for a personal IPA. This is separate fro
 
 1. Follow AltStore's official [Windows setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) or [Mac setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos) instructions. Those instructions cover the current Apple software dependencies, device trust, and installing AltStore on the phone.
 2. Keep AltServer available on your computer, connect the iPhone as directed, and enable Developer Mode when iOS requests it.
-3. Transfer `DylanDownloader-0.1.1-unsigned.ipa` into Files on your iPhone. In AltStore Classic's **My Apps** tab, use the add/import control to select the IPA. AltStore/AltServer signs it using the Apple account you supply to that software.
+3. Transfer `DylanDownloader-0.1.2-unsigned.ipa` into Files on your iPhone. In AltStore Classic's **My Apps** tab, use the add/import control to select the IPA. AltStore/AltServer signs it using the Apple account you supply to that software.
 4. Open Dylan Downloader and run the device checks below. Your downloads run on the iPhone; AltServer is needed for signing and refreshing the installation, not for fetching media.
 
 With a free Apple account, AltStore documents a seven-day app expiration and a three-active-app limit. Refresh before expiry using AltStore/AltServer; otherwise the app will stop opening until refreshed. See [AltStore's Getting Started guide](https://faq.altstore.io/altstore-classic/your-altstore) and [active-app limits](https://faq.altstore.io/altstore-classic/activating-apps). Account limits and installation steps can change; follow the current official instructions.

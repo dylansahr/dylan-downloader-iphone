@@ -76,12 +76,26 @@ private struct AddLinkView: View {
         candidates.filter { selectedIDs.contains($0.id) && $0.kind != .stream }
     }
 
+    private var failedXPostURL: URL? {
+        guard errorMessage != nil, let inspectedURL, XPostDiscovery.isPostURL(inspectedURL) else { return nil }
+        return inspectedURL
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 heading
                 linkForm
-                if let errorMessage { DDNotice(message: errorMessage) }
+                if let errorMessage {
+                    DDNotice(message: errorMessage)
+                    if let postURL = failedXPostURL {
+                        Button { openBrowser(postURL) } label: {
+                            Label("Open post in Browser", systemImage: "globe")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(DDPrimaryButtonStyle())
+                    }
+                }
 
                 if isInspecting {
                     DDPanel {
@@ -103,7 +117,7 @@ private struct AddLinkView: View {
                     noSources
                 }
 
-                if candidates.isEmpty && !isInspecting {
+                if candidates.isEmpty && !isInspecting && failedXPostURL == nil {
                     browserCard
                 }
 

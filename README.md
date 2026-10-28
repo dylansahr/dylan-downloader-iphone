@@ -2,11 +2,13 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Current release: 0.1.1, app build 2.** This update fixes X/Twitter media discovery and browser navigation. [Private Actions build #4](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40770047862) passed all **32 XCTest cases**, compiled the complete app for both simulator and iPhone, and packaged the unsigned IPA. The IPA needs personal signing before it can launch. This update has not yet been tested on a physical iPhone; see `VERIFICATION.md`.
+**Version 0.1.2, app build 3.** This update addresses the blank X/Twitter browser page reported after installing 0.1.1. X was sending the embedded browser to a Safari-only link before loading the webpage. The browser now includes a Safari compatibility product alongside its own app identity while preserving WebKit's native device and engine information. It also provides an **Open post in Browser** button directly beneath an unsuccessful X lookup.
+
+The IPA needs personal signing before it can launch. The required Apple build and actual iOS Simulator browser checks are recorded in `VERIFICATION.md`; use a 0.1.2 IPA only after that build has passed. The 0.1.2 update has not yet been tested on a physical iPhone.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.1-unsigned.ipa` to **Files** on your iPhone.
+1. Save `DylanDownloader-0.1.2-unsigned.ipa` to **Files** on your iPhone.
 2. In **AltStore Classic → My Apps**, use the add/import control and choose that IPA. Use the same Apple account as your existing installation and keep AltServer reachable for signing.
 3. Open **Dylan Downloader**, then follow the X/GIF steps below.
 
@@ -14,16 +16,15 @@ A personal native iPhone downloader. Download processing happens on the iPhone; 
 
 ## X/Twitter GIFs: quick steps
 
-1. Open **Browser** and paste the X post link. A profile link is also fine for browsing; open the individual post containing the animation before downloading.
-2. Sign in inside this browser if X asks, then play the animation.
-3. Tap **Find media**, choose **X GIF · MP4 original**, and tap **Download selected file**.
-4. In **Downloads**, tap **Share file → Save to Files**.
+1. Paste the individual post link in **Add link → Inspect link**. If X does not provide its media, tap **Open post in Browser** and sign in there if X asks.
+2. Play the animation, tap **Find media**, choose **X GIF · MP4 original**, then tap **Download selected file**.
+3. In **Downloads**, tap **Share file → Save to Files**.
 
 X serves these GIF animations as MP4 files. This app saves that original without converting colors, dimensions, or frames. It does not convert the MP4 into a `.gif` file.
 
-Version 0.1.1 looks up attachments belonging to the exact post, with a browser fallback restricted to that post's own player. Profile pictures, replies, quoted posts and unrelated page images are excluded. If X provides no usable file, the app says so. A profile or timeline is not treated as a single media post.
+The app looks up attachments belonging to the exact post, with a browser fallback restricted to that post's own player. Profile pictures, replies, quoted posts and unrelated page images are excluded. If X provides no usable file, the app says so. You can browse a profile, but open the individual post before tapping **Find media**.
 
-You can enter `x.com/username` without typing `https://`. An automatic X app handoff is canceled while the HTTPS webpage stays open. The app still rejects insecure HTTP and other unsupported addresses.
+You can enter `x.com/username` without typing `https://`. External app and browser handoffs remain blocked. If a handoff prevents the webpage from loading, the app explains that failure and **Reload** retries the pending HTTPS page. The app still rejects insecure HTTP and other unsupported addresses.
 
 ## What this first version is for
 
@@ -81,10 +82,10 @@ Browser sign-ins stay in this app's WebKit storage. The app does not import Safa
 
 ## Installation routes
 
-The [private source repository](https://github.com/Fureason/dylan-downloader-iphone) includes an Xcode project, a macOS build script, and a manually triggered GitHub Actions workflow. [Actions build #4](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40770047862) produced the current **0.1.1 unsigned IPA** for personal signing. The workflow contains no Apple account credentials and does not publish an App Store release.
+The [private source repository](https://github.com/Fureason/dylan-downloader-iphone) includes an Xcode project, a macOS build script, and a manually triggered GitHub Actions workflow. The 0.1.2 packaging gate includes actual iOS Simulator browser checks before the device IPA is produced. See `VERIFICATION.md` for the release's build status and exact artifact. The workflow contains no Apple account credentials and does not publish an App Store release.
 
 - **Access to a Mac:** open the Xcode project and choose your Apple account/team to build onto your connected iPhone.
-- **Windows only:** use the verified 0.1.1 IPA from Actions build #4, then use AltStore Classic/AltServer to sign and install it for your own phone. If an older version is installed, follow **Update your installed app** above. You do not need to build the code yourself.
+- **Windows only:** use the 0.1.2 IPA from its successful build, then use AltStore Classic/AltServer to sign and install it for your own phone. If an older version is installed, follow **Update your installed app** above. You do not need to build the code yourself.
 
 A free personal Apple account has a seven-day provisioning period. Refresh before it expires to keep the app launchable. AltStore's available refresh methods are separate from the downloader: a native download does not require your PC to be running. Current AltStore Classic also supports Remote AltServer refresh over Wi-Fi after its initial computer pairing and LocalDevVPN setup; see `BUILDING.md`.
 
