@@ -4,11 +4,11 @@ A personal native iPhone downloader. Download processing happens on the iPhone; 
 
 **Version 0.1.2, app build 3.** This update addresses the blank X/Twitter browser page reported after installing 0.1.1. X was sending the embedded browser to a Safari-only link before loading the webpage. The browser now includes a Safari compatibility product alongside its own app identity while preserving WebKit's native device and engine information. It also provides an **Open post in Browser** button directly beneath an unsuccessful X lookup.
 
-The IPA needs personal signing before it can launch. The required Apple build and actual iOS Simulator browser checks are recorded in `VERIFICATION.md`; use a 0.1.2 IPA only after that build has passed. The 0.1.2 update has not yet been tested on a physical iPhone.
+The 0.1.2 IPA passed the Apple build and actual iPhone Simulator browser checks in [build #7](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40778207728). The simulator loaded X's sign-in page for the reported post. Signing in and downloading its animation on a physical iPhone still need to be checked. The IPA needs your personal signing setup before it can launch.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.2-unsigned.ipa` to **Files** on your iPhone.
+1. Save `DylanDownloader-0.1.2-unsigned.ipa` to **Files** on your iPhone. It is also inside the ZIP from the [verified build #7 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40778207728/artifacts/12855099968).
 2. In **AltStore Classic → My Apps**, use the add/import control and choose that IPA. Use the same Apple account as your existing installation and keep AltServer reachable for signing.
 3. Open **Dylan Downloader**, then follow the X/GIF steps below.
 
@@ -82,14 +82,14 @@ Browser sign-ins stay in this app's WebKit storage. The app does not import Safa
 
 ## Installation routes
 
-The [private source repository](https://github.com/Fureason/dylan-downloader-iphone) includes an Xcode project, a macOS build script, and a manually triggered GitHub Actions workflow. The 0.1.2 packaging gate includes actual iOS Simulator browser checks before the device IPA is produced. See `VERIFICATION.md` for the release's build status and exact artifact. The workflow contains no Apple account credentials and does not publish an App Store release.
+The [private source repository](https://github.com/Fureason/dylan-downloader-iphone) includes an Xcode project, a macOS build script, and a manually triggered GitHub Actions workflow. The 0.1.2 packaging gate includes actual iOS Simulator browser checks before the device IPA is produced. Build #7 passed that gate and produced the verified unsigned IPA. See `VERIFICATION.md` for exact results, checksums and artifact expiration. The workflow contains no Apple account credentials and does not publish an App Store release.
 
 - **Access to a Mac:** open the Xcode project and choose your Apple account/team to build onto your connected iPhone.
 - **Windows only:** use the 0.1.2 IPA from its successful build, then use AltStore Classic/AltServer to sign and install it for your own phone. If an older version is installed, follow **Update your installed app** above. You do not need to build the code yourself.
 
 A free personal Apple account has a seven-day provisioning period. Refresh before it expires to keep the app launchable. AltStore's available refresh methods are separate from the downloader: a native download does not require your PC to be running. Current AltStore Classic also supports Remote AltServer refresh over Wi-Fi after its initial computer pairing and LocalDevVPN setup; see `BUILDING.md`.
 
-See `BUILDING.md` for exact build steps and `VERIFICATION.md` for the distinction between checks run here and checks still required on Apple platforms.
+See `BUILDING.md` for exact build steps and `VERIFICATION.md` for the completed Apple build and simulator checks, plus the checks still required on a physical iPhone.
 
 ## Official references
 

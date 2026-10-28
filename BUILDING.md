@@ -2,7 +2,7 @@
 
 This is a native iPhone source project targeting iOS 17 or later. It uses Swift 5 language mode and Apple's SwiftUI, WebKit, Foundation and JavaScriptCore frameworks. The downloader runs on the phone after installation; the build computer is not a downloader server.
 
-**The source ZIP is not an installable app.** Version **0.1.2, app build 3** adds an iOS Simulator browser runtime gate before packaging an **unsigned IPA**. The IPA still needs signing for your device. See `VERIFICATION.md` for this release's actual build results; a prepared source change is not a successful build. Physical-iPhone installation and behavior of 0.1.2 remain unverified.
+**The source ZIP is not an installable app.** Version **0.1.2, app build 3** passed its Apple build, Core tests and actual iOS Simulator browser gate in build #7 and produced a verified **unsigned IPA**. The IPA still needs signing for your device. Physical-iPhone installation, authenticated browsing and media download/export with 0.1.2 remain unverified. The exact results and limits are recorded in `VERIFICATION.md`.
 
 ## Updating the installed app to 0.1.2
 
@@ -13,6 +13,14 @@ This is a native iPhone source project targeting iOS 17 or later. It uses Swift 
 **Do not delete the app to update it.** Deletion can remove its downloaded files. You do not need to repeat GitHub setup or compile the app yourself.
 
 The app keeps the same bundle identifier and storage layout. Once installed, paste the individual post in **Add link → Inspect link**. If public lookup fails, the **Open post in Browser** button appears directly below the error. Sign in there if X asks, play the animation, then tap **Find media → X GIF · MP4 original → Download selected file**. In **Downloads**, use **Share file → Save to Files**. Browsing a profile remains supported; finding media requires opening the individual post.
+
+## Verified build: 0.1.2
+
+[Private Actions build #7](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40778207728), job `123132893566`, succeeded on **October 28, 2026**, for source commit [`ed38de60970dcdea17752661605b11a75de5710a`](https://github.com/Fureason/dylan-downloader-iphone/commit/ed38de60970dcdea17752661605b11a75de5710a). All **32 Core tests** and **5 hosted native browser tests** passed with zero failures. The browser tests ran on an **iPhone Air simulator with iOS 26.2**, using **Xcode 26.3**. The complete simulator and iPhone Release builds and IPA structural validation also passed.
+
+The exact reported X post returned **HTTP 200**, committed once and rendered X's genuine sign-in page identifying that post, with no navigation cancellations or failures. There was no video in the logged-out response. This confirms the reproduced blank-page regression is fixed in the tested simulator; it does not verify authenticated downloading on the user's phone.
+
+Download the [DylanDownloader-iPhone-unsigned-7 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40778207728/artifacts/12855099968) and extract `DylanDownloader-0.1.2-unsigned.ipa`, `SHA256SUMS` and `build-record.json`. The artifact expires on **November 4, 2026, at 22:23:58 UTC**. The IPA is **527,323 bytes**; its checksums, downloaded structure, build record and all **11 production Swift source hashes** were verified. See `VERIFICATION.md` for the exact values. GitHub's workflow number **#7** is separate from the app build number **3**.
 
 ## 0.1.2 browser fix and required runtime gate
 
@@ -26,9 +34,11 @@ The required browser gate is:
 bash scripts/test-browser-runtime.sh --live
 ```
 
-It creates a disposable iPhone Simulator and runs a hosted XCTest bundle against the production app's `MediaBrowserModel` and `MediaBrowserView` in a real window. The checks cover nonzero browser layout, the actual WebKit user agent, safe rejection of an external-browser navigation, and committed visible HTTPS pages including the reported X post. The default-user-agent transport result is diagnostic; successful production-browser commits are required. No account login is supplied. Runtime logs and the `.xcresult` bundle are written under `build/BrowserRuntime`, and the disposable simulator is removed afterward.
+It creates a disposable iPhone Simulator and runs a hosted XCTest bundle against the production app's `MediaBrowserModel` and `MediaBrowserView` in a real window. The checks cover nonzero browser layout, the actual native WebKit user agent with its compatibility/app suffix, safe rejection of an external-browser navigation, and committed visible HTTPS pages including the reported X post. An unset `customUserAgent` is compared with an untouched WKWebView baseline; it is not assumed to have a `nil` getter. The default-user-agent transport result is diagnostic; successful production-browser commits are required.
 
-The device-IPA build must stop if this gate fails. This gate does not establish physical-phone installation, an authenticated X session, downloading/exporting the user's media, or background download behavior. Actual Apple results for 0.1.2 belong in the release record in `VERIFICATION.md`.
+The X check accepts the exact post's article or X's own exact-post sign-in/restricted page, identified by matching canonical and Open Graph URLs, X site metadata, visible main content and a visible X login link. HTTP 2xx, allowed HTTPS origin, document commit, nonzero layout and nonempty body checks remain required. No account login is supplied, and a visible sign-in page is not evidence that the animation was downloaded. Runtime logs and the `.xcresult` bundle are written under `build/BrowserRuntime`, and the disposable simulator is removed afterward.
+
+The device-IPA build must stop if this gate fails. Build #7 passed it before producing the verified 0.1.2 IPA. This gate does not establish physical-phone installation, an authenticated X session, downloading/exporting the user's media, or background download behavior. The release record in `VERIFICATION.md` includes the native results and earlier harness corrections.
 
 ## Historical verified build: 0.1.1
 
@@ -106,10 +116,10 @@ The included workflow uses a Mac hosted by GitHub to compile the iPhone app. It 
 1. Use the existing [private repository](https://github.com/Fureason/dylan-downloader-iphone). If setting up a separate copy, create a private repository under your own account and put the complete project contents at its root, including `.github/workflows/ios-private-build.yml`. The workflow expects `Package.swift`, `scripts/`, and `DylanDownloader.xcodeproj` at the repository root. Do not put the enclosing project folder one level deeper.
 2. Check your account's available Actions allowance and budget before starting a run. Private repository macOS builds and artifact storage are subject to [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions). This project does not guarantee that a run is free.
 3. Open the repository's **Actions** tab. Select **Build private iPhone IPA**, choose **Run workflow**, and select the branch containing your reviewed source. The workflow file must be on the default branch for GitHub's manual-run button to appear.
-4. Wait for the core tests, simulator compile, device compile and packaging steps to pass. If a step fails, the run log shows the failure and no new IPA is uploaded.
+4. Wait for the native browser runtime gate, Core tests, simulator compile, device compile and packaging steps to pass. If a step fails, the run log shows the failure and no new IPA is uploaded.
 5. On the successful run page, download the artifact named `DylanDownloader-iPhone-unsigned-<run number>`. Extract the ZIP to obtain the IPA and its build record, then install through AltStore Classic as described below.
 
-The workflow runs **only when manually dispatched**, checks that the repository is private, grants its repository token only `contents: read`, disables checkout credential persistence, and uploads the three build outputs with seven-day retention. It has no signing secrets, release-publishing step, deployment step, paid external build service, or automatic push trigger. People signed into GitHub with read access to the repository can download its artifacts; see [GitHub's artifact access documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts).
+The workflow runs **only when manually dispatched**, checks that the repository is private, grants its repository token only `contents: read`, disables checkout credential persistence, and uploads the IPA, checksum file and build record with seven-day retention. Browser runtime diagnostics have one-day retention. It has no signing secrets, release-publishing step, deployment step, paid external build service, or automatic push trigger. People signed into GitHub with read access to the repository can download its artifacts; see [GitHub's artifact access documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts).
 
 The two official actions are pinned to complete commit hashes verified against their release tags:
 

@@ -2,6 +2,8 @@
 
 ## 0.1.2, app build 3 — browser regression and release gate
 
+**Actions build #7 passed on October 28, 2026:** 32 Core tests, 5 hosted native browser tests, complete simulator/device compilation and IPA validation. The downloaded IPA and all 11 production Swift source hashes were independently checked. The exact reported X URL loaded its genuine post-specific sign-in page in the iPhone Simulator. Physical-iPhone installation, authenticated media access, downloading/exporting and background behavior remain unverified.
+
 This update addresses a reproduced failure in the installed 0.1.1 browser. The user supplied the exact post `https://x.com/gummitonic/status/2115090090796228984` and screenshots showing both an unavailable public-media lookup and a blank browser with the unsupported-navigation warning. These are distinct stages: a public lookup may legitimately provide no media, but the browser must still load an accessible webpage so the user can sign in and play it.
 
 ### Reproduced cause
@@ -31,14 +33,62 @@ The existing attachment selection, source-byte preservation, cookie scope, HTTPS
 
 `bash scripts/test-browser-runtime.sh --live` creates a disposable iPhone Simulator and runs a hosted XCTest bundle that imports the production app. It mounts the real `MediaBrowserModel` and SwiftUI `MediaBrowserView` in a visible window and observes real WebKit navigation, including `didCommit`.
 
-The gate covers production browser layout and the actual native user-agent fields; rejection of an unsupported external-browser navigation while preserving an existing document; a diagnostic default-user-agent transport baseline; a committed visible ordinary HTTPS control page; and a committed visible page for the exact reported X post. The fixed production-browser checks require a nonzero view frame, a real document commit, and nonempty visible body content. This is a browser-loading regression check; it does not log into X or claim that the user's media was downloaded.
+The gate covers production browser layout and the actual native user-agent fields; rejection of an unsupported external-browser navigation while preserving an existing document; a diagnostic default-user-agent transport baseline; a committed visible ordinary HTTPS control page; and a committed visible page for the exact reported X post. The app does not set `customUserAgent`; its observed getter is compared with an untouched WKWebView baseline rather than assumed to be `nil`. The actual user agent must retain its native fields and contain the expected compatibility and app-identity suffix.
+
+The fixed production-browser checks require a successful HTTP 2xx response, an allowed HTTPS origin, a nonzero view frame, a real document commit, and nonempty visible body content. For X, the page must contain either the requested post's article or X's own sign-in/restricted page with both canonical and `og:url` metadata identifying that exact post, X site metadata, visible main content, and a visible X login link. A React-specific wrapper is not required: X also serves legitimate pages without that wrapper. This is a browser-loading regression check; it does not log into X or claim that the user's media was downloaded.
 
 Outputs are written under `build/BrowserRuntime`, including the `.xcresult` bundle and driver log. Navigation diagnostics are sanitized; account cookies, authorization headers, private queries and user media contents are not logged. The disposable simulator is removed afterward. The device-IPA build is gated on this runtime command as well as the existing Core tests, simulator/device compilations and IPA validation.
 
+### Initial 0.1.2 runtime attempt and harness correction
+
+[Actions build #5](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40774341608), job `123119561482`, used source commit [`ea50974999801144621b080030bcc4d4c53e22d0`](https://github.com/Fureason/dylan-downloader-iphone/commit/ea50974999801144621b080030bcc4d4c53e22d0). It compiled and launched the production app and hosted test bundle, then stalled after starting its first browser test at **21:51:34 UTC on October 28, 2026**. The last stage involved whole-store website-data clearing, with nearby simulator service warnings; the exact cause was not established. Cancellation was requested at **21:53:52 UTC** and recorded in the job log at **21:54:12 UTC**. IPA packaging was skipped and diagnostics uploaded. This was neither a completed runtime gate nor an app assertion failure.
+
+For the retry, the harness removed unnecessary whole-store data clearing because the runner already creates a fresh disposable simulator, isolated the legacy transport probe in a nonpersistent website-data store, and added stage diagnostics plus a five-second single-completion watchdog for JavaScript evaluation. These were test-harness changes; the production app's browser fix was unchanged.
+
+### Second runtime attempt: executed tests and corrected expectations
+
+[Actions build #6](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40776079005), job `123125617194`, used source commit [`b53aef5b574456635b420d9e778c0d16f53df487`](https://github.com/Fureason/dylan-downloader-iphone/commit/b53aef5b574456635b420d9e778c0d16f53df487). All **five native browser tests executed**, but **two assertions failed**: an expected `nil` instead of an empty `customUserAgent` getter, and an expected React root on the live X page. The runtime gate did not pass, and this run did not produce a release IPA.
+
+The HTTPS control passed and the legacy browser reproduced the pre-commit `x-safari-https` failure. The fixed browser reached the X URL with **HTTP 200, a real commit, zero navigation cancellations/failures and 407 visible characters** in a **420-point-wide × 625-point-high** view. Independent inspection confirmed X's exact-post sign-in/restricted page with matching canonical/Open Graph URLs, site metadata, visible main content and login links. It lacked a React root or post article. These observations established page loading, not access to the animation.
+
+The subsequent harness revision compared the unset override with an untouched WKWebView baseline and checked the actual native user agent plus its exact suffix. Apple's [WKWebView getter](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/API/Cocoa/WKWebView.mm), [WTF string conversion](https://github.com/WebKit/WebKit/blob/main/Source/WTF/wtf/text/WTFString.h), and [WebPageProxy user-agent selection](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/WebPageProxy.cpp) explain the empty-string representation while native user-agent selection remains active. The revised X check accepts the narrowly identified exact-post sign-in/restricted page and retains all HTTP, origin, commit, layout and body checks. Production app code was unchanged from `ea50974999801144621b080030bcc4d4c53e22d0`; these harness corrections passed in build #7 below.
+
 ### Final 0.1.2 Apple build details
 
-<!-- FINAL_0_1_2_BUILD_DETAILS -->
-**Pending the required Apple run.** Before release, replace this paragraph with the successful run/job and source commit; actual Core and runtime test counts/results; Xcode, SDK and simulator versions; device compilation and IPA inspection results; artifact URL/expiration; IPA and outer ZIP sizes/checksums; and downloaded build-record/source-hash verification. No Apple execution or final IPA result for 0.1.2 is claimed in this draft. Physical-iPhone installation, authenticated browsing, media download/export and background behavior of 0.1.2 remain unverified even after these gates pass.
+[Private Actions build #7](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40778207728), job `123132893566`, completed successfully on **October 28, 2026**, for source commit [`ed38de60970dcdea17752661605b11a75de5710a`](https://github.com/Fureason/dylan-downloader-iphone/commit/ed38de60970dcdea17752661605b11a75de5710a). It used macOS 15 ARM64, **Xcode 26.3 (`17C529`)**, Apple Swift **6.2.4** in Swift 5 language mode, and iPhone SDK **26.2**. The hosted browser tests ran on an **iPhone Air simulator with iOS 26.2**. The app's deployment target remains iOS 17.
+
+| Check | Result |
+| --- | --- |
+| Hosted native browser tests using the production app | **5 tests, zero failures** |
+| Core package compilation and normal `swift test` on macOS | **32 tests, zero failures**: 13 Core and 19 X/input cases |
+| Complete production app compilation for the iOS simulator | **BUILD SUCCEEDED** |
+| Release app compilation for the iPhone SDK | **BUILD SUCCEEDED** |
+| Project metadata and unsigned IPA structural validation | Passed |
+| Downloaded outer artifact ZIP matched GitHub's SHA-256 digest | Passed |
+| Downloaded IPA matched `SHA256SUMS` and `build-record.json` | Passed |
+| All 11 production Swift source hashes matched the build record | Passed |
+| Downloaded IPA revalidation: arm64 Mach-O, bundle metadata and compiled assets | Passed |
+
+The five native cases covered the legacy transport baseline, the production HTTPS control, the production exact X post, native user-agent/layout checks, and deterministic unsupported-navigation cancellation. Their actual page-loading results were:
+
+| Browser request or check | Native result |
+| --- | --- |
+| Default WKWebView user agent, reported X post | Actual `x-safari-https` handoff canceled before any document commit; blank body. This baseline records the reproduced failure and is diagnostic. |
+| Fixed production browser, `https://example.com/` | HTTP **200**, **1** document commit, **0** canceled actions, **0** failures; nonempty visible page. |
+| Fixed production browser, exact reported X post | HTTP **200**, **1** document commit, **0** canceled actions, **0** failures; **407 visible characters** in a **420-point-wide × 625-point-high** view. |
+| Production native user-agent and layout | Native fields and Mobile suffix preserved, exact `Safari/604.1 DylanDownloader/0.1.2` suffix present, override matched untouched WKWebView baseline, nonzero visible browser frame. |
+| Unsupported-navigation fixture | Both an unsupported scheme and `x-safari-https` were canceled while the existing document remained visible. |
+
+The X response was a genuine **post-specific server-rendered sign-in page**, not the post's video: exact canonical and `og:url` checks, expected conversation ID, X site identity, rendered main content and a visible X login link were all true. No post article, React root or video was present while logged out. No account session was supplied. The native test establishes that the reproduced blank-page failure is resolved in this simulator; **authenticated viewing, media download/export and physical-iPhone behavior remain unverified**.
+
+The [build #7 IPA artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40778207728/artifacts/12855099968), `DylanDownloader-iPhone-unsigned-7`, contains the IPA, `SHA256SUMS` and `build-record.json`. It expires on **November 4, 2026, at 22:23:58 UTC**. The [browser runtime diagnostics artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40778207728/artifacts/12857215220), `DylanDownloader-browser-runtime-7`, contains the sanitized runtime evidence and expires on **October 29, 2026, at 22:23:59 UTC**. Private-repository access is required to download either artifact.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `DylanDownloader-0.1.2-unsigned.ipa` | 527,323 | `e47a9281290c4e845ccf847b4218985799e193771f7151a98e2404363435ff0a` |
+| GitHub's outer IPA artifact ZIP | 530,083 | `8805fb1da204a5e89a5f0c06ec5fe75d95090245b30205e5c7541a76fd345d7d` |
+
+The downloaded build record was created at `2026-10-28T22:23:56.215497+00:00`. It records version `0.1.2`, the exact source commit above and the completed checks. Independent inspection of the IPA confirmed bundle `app.dylan.downloader` and app build `3`. The app build number **3** is separate from workflow run **#7**. This IPA is unsigned and still requires personal signing; simulator success does not establish signing or installation on the user's phone.
 
 ## Historical release: 0.1.1, app build 2 — October 28, 2026
 
@@ -163,9 +213,9 @@ The app-owned JavaScript was checked for video/audio/GIF sources, poster separat
 
 ## Checks still required
 
-Version 0.1.2 has not yet been personally signed, installed, or exercised on the user's physical iPhone. The release gate above records the separate iOS Simulator browser results when available. Background download/relaunch behavior, in-app browser authentication, original-file download/export, accessibility and broader visual presentation still need device checks. Core package tests do not execute the iOS-only background-session implementation.
+Version 0.1.2 has not yet been personally signed, installed, or exercised on the user's physical iPhone. The release gate above records the completed iOS Simulator browser checks. Background download/relaunch behavior, in-app browser authentication, original-file download/export, accessibility and broader visual presentation still need device checks. Core package tests do not execute the iOS-only background-session implementation.
 
-`scripts/verify.sh` and `scripts/build-unsigned-ipa.sh` completed successfully for historical 0.1.1 in Actions build #4. Version 0.1.2 additionally requires the actual browser runtime gate before its device IPA is packaged. Once its final build record confirms success, import `DylanDownloader-0.1.2-unsigned.ipa` through the same AltStore Classic/Apple-account setup as the existing app. Update it without deleting the existing installation, because deletion can remove downloaded files.
+The actual browser runtime gate, `scripts/verify.sh` and `scripts/build-unsigned-ipa.sh` completed successfully for 0.1.2 in Actions build #7. Import the verified `DylanDownloader-0.1.2-unsigned.ipa` through the same AltStore Classic/Apple-account setup as the existing app. Update it without deleting the existing installation, because deletion can remove downloaded files.
 
 After updating, paste the individual post in **Add link → Inspect link**; if lookup fails, tap **Open post in Browser**. Check that the webpage actually loads, sign in if needed, then use **play → Find media → X GIF · MP4 original → Download selected file** and **Downloads → Share file → Save to Files**. Also complete the real-device checks in `BUILDING.md`: original-file download/export, browser login, HTTP errors, interrupted/cancelled transfers, background relaunch, storage persistence, and the iPhone interface. This remains an initial native preview; no claim of universal website support or coverage equivalent to the desktop engine is made.
 
@@ -175,4 +225,4 @@ The app keeps default App Transport Security, rejects production HTTP URLs, does
 
 The X public metadata lookup is bounded to 2 MiB and uses an ephemeral session without account cookies, credential storage or a response cache. It rejects redirects, validates the exact requested post ID, and accepts media only from the expected X media hosts. The browser fallback examines the selected post's own player; it does not inspect account credentials or send the browser's session to a separate downloader service.
 
-The build workflow is manual and private-repository-only. It contains no Apple account credentials or signing secrets and does not publish releases. It was run in the user's authorized private GitHub repository on October 28, 2026; Actions build #4 produced the verified 0.1.1 unsigned artifact described above. The October 26 build #2 and its 0.1.0 artifact are retained above as historical records.
+The build workflow is manual and private-repository-only. It contains no Apple account credentials or signing secrets and does not publish releases. It was run in the user's authorized private GitHub repository on October 28, 2026; Actions build #7 produced the verified 0.1.2 unsigned artifact and native browser evidence described above. The earlier 0.1.1 build #4 and 0.1.0 build #2 records remain above as history.
