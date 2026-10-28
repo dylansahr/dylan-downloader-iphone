@@ -269,12 +269,13 @@ final class XPostDiscoveryTests: XCTestCase {
 
     #if canImport(JavaScriptCore)
     func testPublicSyndicationTokenMatchesJavaScriptForLargeIDs() throws {
-        // Fixed public algorithm vectors, checked against JavaScript's own
-        // number/base-36 behavior. These are not account credentials.
+        // Public vectors for actual large post IDs and a large-ID boundary.
+        // Nondecimal floating-point formatting can differ between JS engines
+        // for tiny synthetic IDs; do not force V8's output onto JavaScriptCore.
+        // These deterministic lookup values are not account credentials.
         let vectors = [
             "2114152161034600804": "54hsz5bm7f",
             "665052190608723968": "1m1bmpg2m2t",
-            "1": "bhi2ay3f28n",
             "9999999999999999999": "o8nxcsgioad"
         ]
         for (id, expected) in vectors {
