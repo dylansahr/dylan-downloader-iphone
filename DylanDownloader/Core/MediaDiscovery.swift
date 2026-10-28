@@ -4,6 +4,38 @@ import FoundationNetworking
 #endif
 
 enum MediaDiscovery {
+    /// Friendly normalization for text the user enters. Redirects, discovered
+    /// media, and download URLs must keep using the strict validator below.
+    static func inputURL(_ text: String) throws -> URL {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.utf8.count <= 8_192,
+              !value.unicodeScalars.contains(where: {
+                  CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0)
+              }) else { throw DownloaderError.invalidURL }
+        let lower = value.lowercased()
+        let explicitScheme = value.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*://"#, options: .regularExpression) != nil
+        if explicitScheme || lower.hasPrefix("https:") || lower.hasPrefix("http:") {
+            // Explicit schemes stay explicit: never upgrade an HTTP URL or
+            // reinterpret an app/deep link as a public website address.
+            return try validatedURL(value)
+        }
+        let normalized = value.hasPrefix("//") ? "https:" + value : "https://" + value
+        guard let parts = URLComponents(string: normalized), let host = parts.host,
+              parts.user == nil, parts.password == nil, isUnambiguousHostname(host) else {
+            throw DownloaderError.invalidURL
+        }
+        return try validatedURL(normalized)
+    }
+
+    private static func isUnambiguousHostname(_ host: String) -> Bool {
+        guard host.utf8.count <= 253, host.contains(".") else { return false }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        return labels.count >= 2 && labels.allSatisfy { label in
+            !label.isEmpty && label.utf8.count <= 63 && label.first != "-" && label.last != "-" &&
+            label.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 }
+        }
+    }
+
     static func validatedURL(_ text: String) throws -> URL {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.utf8.count <= 8_192, !trimmed.isEmpty,
@@ -46,6 +78,14 @@ enum MediaDiscovery {
 
     static func inspect(_ url: URL) async throws -> [MediaCandidate] {
         let safeURL = try validatedURL(url.absoluteString)
+        // An X post needs its own attachment lookup. Generic page images can
+        // be avatars or previews and must never stand in for the post's GIF.
+        if XPostDiscovery.isWebsiteURL(safeURL) && !XPostDiscovery.isPostURL(safeURL) {
+            throw XPostDiscoveryError.choosePost
+        }
+        if XPostDiscovery.isPostURL(safeURL) {
+            return try await XPostDiscovery.inspect(safeURL)
+        }
         let directKind = kind(for: safeURL)
         if directKind == .stream { throw DownloaderError.unsupportedStream }
         let fileExtensions = ["pdf", "zip", "gz", "7z", "rar", "txt", "csv", "json", "epub", "doc", "docx", "xlsx", "pptx"]
@@ -54,6 +94,11 @@ enum MediaDiscovery {
         }
         let fetched = try await BoundedPageLoader.fetch(safeURL)
         guard let finalURL = fetched.response.url else { throw DownloaderError.invalidResponse }
+        // Apply the same rule after a short link redirects onto X.
+        if XPostDiscovery.isWebsiteURL(finalURL) {
+            guard XPostDiscovery.isPostURL(finalURL) else { throw XPostDiscoveryError.choosePost }
+            return try await XPostDiscovery.inspect(finalURL)
+        }
         if fetched.isDirectFile {
             let detectedKind = kind(for: finalURL, mimeType: fetched.response.mimeType)
             let resolvedKind = detectedKind == .file ? (DownloadDiskStore.sniffKind(fetched.data) ?? .file) : detectedKind

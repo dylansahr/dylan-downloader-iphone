@@ -1,4 +1,16 @@
-# Verification record — iPhone preview 0.1.0
+# Verification record — iPhone preview 0.1.1
+
+## 0.1.1 verification in progress — October 28, 2026
+
+The update adds exact-post X attachment lookup, a scoped browser GIF fallback, rejection of profile/avatar discovery on X, user-address HTTPS normalization, and handling of X app handoffs. The Apple compilation gate is pending for this revision.
+
+The current discovery JavaScript passed 18 DOM fixtures. A live authenticated Chrome check on the previously supplied post `2114152161034600804` returned exactly its original `https://video.twimg.com/tweet_video/HVb6I3lWMAAjmW6.mp4`, with no avatar or reply media. Both previously supplied GIFs' poster-to-MP4 mappings were verified against actual X CDN responses and their earlier source-file sizes. This is not a WKWebView or physical-iPhone runtime test.
+
+Both earlier GIF posts return tombstones through X's public syndication endpoint, so their supported route is the in-app browser while the user can view the post. Public lookup controls returned post metadata; successful live attachment extraction through syndication has not been established here. Synthetic tests cover its response parsing, variant choice, exact post IDs and failure cases. No account session is sent to that public metadata endpoint.
+
+The exact browser error the user reported was emitted by the unsupported-navigation guard. An X app handoff is a handled explanation, but the actual rejected URL on the user's iPhone was not captured. The new code preserves strict HTTPS navigation and cancels recognized X app handoffs from genuine X origins. The app's existing version was reported in use by the user; this update's physical-device behavior remains unverified.
+
+## Previous release: 0.1.0
 
 Updated **October 26, 2026**. An actual macOS/Xcode build has succeeded and produced an unsigned iPhone IPA. **Signing, installation, simulator app launch/rendering, and physical-iPhone runtime behavior remain untested.**
 

@@ -57,7 +57,7 @@ struct MediaBrowserView: View {
             Image(systemName: "lock.shield")
                 .foregroundStyle(DDTheme.muted)
                 .accessibilityHidden(true)
-            TextField("Enter an HTTPS address", text: $address)
+            TextField("Enter a website or HTTPS link", text: $address)
                 .font(.subheadline)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
@@ -187,17 +187,26 @@ private struct BrowserMediaResults: View {
                         DDPanel {
                             DDInfoNote(
                                 icon: "doc.text.magnifyingglass",
-                                title: "No source files found",
-                                message: "Return to the page, play or reveal the media, and try Find media again. Embedded players on another site may need to be opened directly. Some sites offer only unsupported streams or protected content."
+                                title: model.isXScan ? "The post’s media wasn’t found" : "No source files found",
+                                message: model.isXScan
+                                    ? "Close this panel, make sure the animation plays on this page, then tap Find media again. If it still isn’t listed, this post isn’t supported yet."
+                                    : "Return to the page, play or reveal the media, and try Find media again. Embedded players on another site may need to be opened directly. Some sites offer only unsupported streams or protected content."
                             )
                         }
                     } else {
                         CandidateSelectionList(candidates: model.candidates, selectedIDs: $selectedIDs)
+                        if model.candidates.contains(where: { XPostDiscovery.isGIFVideoURL($0.url) }) {
+                            DDInfoNote(
+                                icon: "play.rectangle",
+                                title: "Your X GIF is an MP4",
+                                message: "X serves this animation as a video. Downloading the MP4 keeps its source quality and frames."
+                            )
+                        }
                         Button(action: addSelected) {
                             HStack(spacing: 10) {
                                 if isAdding { ProgressView().tint(DDTheme.background) }
                                 else { Image(systemName: "arrow.down.to.line") }
-                                Text(isAdding ? "Adding files…" : (selected.count == 1 ? "Download selected file" : "Download \(selected.count) files"))
+                                Text(isAdding ? "Adding files…" : (selected.isEmpty ? "Choose a file above" : (selected.count == 1 ? "Download selected file" : "Download \(selected.count) files")))
                             }
                         }
                         .buttonStyle(DDPrimaryButtonStyle())
@@ -216,7 +225,7 @@ private struct BrowserMediaResults: View {
             }
             .background(DDTheme.background)
             .foregroundStyle(DDTheme.text)
-            .navigationTitle("Media on this page")
+            .navigationTitle(model.isXScan ? "Media from this post" : "Media on this page")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(DDTheme.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -235,6 +244,15 @@ private struct BrowserMediaResults: View {
 
     private func selectFirst() {
         selectedIDs = []
+        if model.isXScan {
+            if let video = model.candidates.first(where: { $0.kind == .video || $0.kind == .audio }) {
+                selectedIDs = [video.id]
+                return
+            }
+            // A photo beside an unsupported player is not a replacement for
+            // the missing animation. Let the user choose any actual photos.
+            if model.candidates.contains(where: { $0.kind == .stream }) { return }
+        }
         if let first = model.candidates.first(where: { $0.kind != .stream }) { selectedIDs = [first.id] }
     }
 
@@ -275,11 +293,13 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     @Published private(set) var isScanning = false
     @Published private(set) var candidates: [MediaCandidate] = []
     @Published private(set) var scanDescription = ""
+    @Published private(set) var isXScan = false
     @Published var errorMessage: String?
     @Published var showCandidates = false
 
     private var observations: [NSKeyValueObservation] = []
     private var scanGeneration = UUID()
+    private var scanTask: Task<Void, Never>?
     private var navigationSourceURL: URL?
 
     override init() {
@@ -316,12 +336,13 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         canGoBack = webView.canGoBack
         canGoForward = webView.canGoForward
         if let url = webView.url, (try? MediaDiscovery.validatedURL(url.absoluteString)) != nil {
+            if currentURL != url { cancelScan() }
             currentURL = url
         }
     }
 
     func navigate(text: String) {
-        do { navigate(to: try MediaDiscovery.validatedURL(text)) }
+        do { navigate(to: try MediaDiscovery.inputURL(text)) }
         catch { errorMessage = error.localizedDescription }
     }
 
@@ -342,15 +363,52 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
 
     func findMedia() {
         guard let pageURL = currentURL, !isScanning else { return }
+        if XPostDiscovery.isWebsiteURL(pageURL), !XPostDiscovery.isPostURL(pageURL) {
+            candidates = []
+            scanDescription = ""
+            showCandidates = false
+            isXScan = false
+            errorMessage = "Open the individual post containing your video or GIF, then tap Find media."
+            return
+        }
         errorMessage = nil
+        candidates = []
+        isXScan = XPostDiscovery.isPostURL(pageURL)
         isScanning = true
         let generation = UUID()
         scanGeneration = generation
+        if isXScan {
+            scanTask = Task { @MainActor [weak self] in
+                do {
+                    let found = try await XPostDiscovery.inspect(pageURL)
+                    guard let self, !Task.isCancelled,
+                          self.scanGeneration == generation, self.currentURL == pageURL else { return }
+                    self.candidates = found
+                    self.scanDescription = "Found the media attached to this X post. Choose a file, then tap Download selected file."
+                    self.isScanning = false
+                    self.scanTask = nil
+                    self.showCandidates = true
+                } catch {
+                    guard let self, !Task.isCancelled,
+                          self.scanGeneration == generation, self.currentURL == pageURL else { return }
+                    self.scanTask = nil
+                    // Some playable posts have no public embed metadata. Use
+                    // only this exact post's visible player in that case.
+                    self.inspectPage(pageURL, generation: generation, xPost: true)
+                }
+            }
+            return
+        }
+        inspectPage(pageURL, generation: generation, xPost: false)
+    }
+
+    private func inspectPage(_ pageURL: URL, generation: UUID, xPost: Bool) {
         // A client content world prevents page scripts from changing this
         // script's JavaScript globals. DOM values remain untrusted data.
-        webView.evaluateJavaScript(Self.discoveryScript, in: nil, in: .defaultClient) { [weak self] result in
+        let script = xPost ? Self.xPostDiscoveryScript : Self.discoveryScript
+        webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
             Task { @MainActor in
-                guard let self, self.scanGeneration == generation else { return }
+                guard let self, self.scanGeneration == generation, self.currentURL == pageURL else { return }
                 self.isScanning = false
                 switch result {
                 case .failure:
@@ -360,17 +418,36 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
                         self.errorMessage = "The page did not return any readable media information."
                         return
                     }
-                    self.candidates = Self.parseCandidates(payload, pageURL: pageURL)
+                    self.candidates = xPost
+                        ? Self.parseXPostCandidates(payload, pageURL: pageURL)
+                        : Self.parseCandidates(payload, pageURL: pageURL)
                     let count = self.candidates.count
                     let pageName = pageURL.host ?? "this page"
-                    self.scanDescription = count == 0 ? "Nothing downloadable was exposed by \(pageName) in this scan." : "\(count) source\(count == 1 ? "" : "s") found on \(pageName)."
-                    if payload["capped"] as? Bool == true {
+                    if xPost {
+                        if count == 0 {
+                            self.scanDescription = "X didn’t expose a file for this post. Profile pictures and other posts were ignored."
+                        } else if self.candidates.contains(where: { $0.kind == .video && !XPostDiscovery.isGIFVideoURL($0.url) }) {
+                            self.scanDescription = "Found this post’s player file. X didn’t provide its original media details, so a higher-quality version may exist."
+                        } else {
+                            self.scanDescription = "Found media in this post’s player. Profile pictures and other posts were ignored."
+                        }
+                    } else {
+                        self.scanDescription = count == 0 ? "Nothing downloadable was exposed by \(pageName) in this scan." : "\(count) source\(count == 1 ? "" : "s") found on \(pageName)."
+                    }
+                    if !xPost, payload["capped"] as? Bool == true {
                         self.scanDescription += " Showing the first 250 sources."
                     }
                     self.showCandidates = true
                 }
             }
         }
+    }
+
+    private func cancelScan() {
+        scanTask?.cancel()
+        scanTask = nil
+        scanGeneration = UUID()
+        isScanning = false
     }
 
     func cookies(for url: URL) async -> [HTTPCookie] {
@@ -414,8 +491,27 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         // A website may use a data document inside its own frame; it is never
         // accepted as an address, download, or top-level page.
         if !isMainFrame && url.scheme?.lowercased() == "data" { decisionHandler(.allow); return }
+        if isMainFrame,
+           XPostDiscovery.isAppHandoff(url, from: navigationAction.sourceFrame.request.url) {
+            // X sometimes attempts to leave its working webpage for its app.
+            // Stay on the page instead of treating that attempt as a failed
+            // HTTPS address. Never open or rewrite the custom app URL.
+            if navigationAction.navigationType == .linkActivated {
+                errorMessage = "This button opens the X app. Keep using the webpage here to download media."
+            }
+            decisionHandler(.cancel)
+            return
+        }
         guard (try? MediaDiscovery.validatedURL(url.absoluteString)) != nil else {
-            if isMainFrame { errorMessage = "This browser opens HTTPS pages. This link uses a format that cannot be opened here." }
+            if isMainFrame {
+                if url.scheme?.lowercased() == "http" {
+                    errorMessage = "This page tried to open an unsecured address. Use its https:// link."
+                } else if navigationAction.navigationType == .linkActivated {
+                    errorMessage = "This link isn’t a web address that can open here. Use the site’s HTTPS page instead."
+                } else {
+                    errorMessage = "The page tried to open an unsupported link. You can keep using its HTTPS webpage here."
+                }
+            }
             decisionHandler(.cancel)
             return
         }
@@ -449,8 +545,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        scanGeneration = UUID()
-        isScanning = false
+        cancelScan()
         errorMessage = nil
         refreshNavigationState()
     }
@@ -490,6 +585,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     private func offerFile(url: URL, mimeType: String?) {
+        cancelScan()
         let candidate = MediaCandidate(
             url: url,
             title: url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent,
@@ -498,6 +594,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
             mimeType: mimeType
         )
         candidates = [candidate]
+        isXScan = false
         scanDescription = "This link points to a \(candidate.kind == .stream ? "playback stream" : "source file") on \(url.host ?? "this page")."
         showCandidates = true
     }
@@ -523,6 +620,131 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         }
         return result
     }
+
+    private static func parseXPostCandidates(_ payload: [String: Any], pageURL: URL) -> [MediaCandidate] {
+        guard let postID = XPostDiscovery.postID(for: pageURL),
+              payload["postID"] as? String == postID,
+              payload["matchedPost"] as? Bool == true,
+              let rows = payload["items"] as? [[String: Any]] else { return [] }
+        var seen: Set<String> = []
+        var output: [MediaCandidate] = []
+        func append(_ url: URL, kind: MediaKind, title: String, mime: String?) {
+            guard seen.insert(url.absoluteString).inserted else { return }
+            output.append(MediaCandidate(url: url, title: title, kind: kind, sourcePageURL: pageURL, mimeType: mime))
+        }
+        for row in rows.prefix(20) {
+            let raw = row["url"] as? String ?? ""
+            let parsed = raw.utf8.count <= 8_192 ? (try? MediaDiscovery.validatedURL(raw)) : nil
+            let safe = parsed.flatMap { url in
+                url.scheme?.lowercased() == "https" && (url.port == nil || url.port == 443) ? url : nil
+            }
+            let host = safe?.host?.lowercased()
+            let videoHost = host == "video.twimg.com" || host == "video-s.twimg.com"
+            if row["kind"] as? String == "video" {
+                if let url = safe, videoHost, url.pathExtension.lowercased() == "mp4" {
+                    let title = XPostDiscovery.isGIFVideoURL(url) ? "X GIF · \(postID)" : "X video · player file"
+                    append(url, kind: .video, title: title, mime: "video/mp4")
+                    continue
+                }
+                // Only the exact target post's <video poster> reaches here.
+                // X uses this verified thumbnail/file mapping for GIF videos.
+                if let poster = row["poster"] as? String, poster.utf8.count <= 8_192,
+                   let posterURL = URL(string: poster), let gifURL = XPostDiscovery.gifURL(fromPoster: posterURL) {
+                    append(gifURL, kind: .video, title: "X GIF · \(postID)", mime: "video/mp4")
+                    continue
+                }
+                if let url = safe, videoHost, MediaDiscovery.kind(for: url) == .stream {
+                    append(url, kind: .stream, title: "X video · playback stream", mime: nil)
+                } else if raw.utf8.count <= 8_192, let url = URL(string: raw), url.scheme?.lowercased() == "blob" {
+                    append(url, kind: .stream, title: "X video · in-browser player", mime: nil)
+                }
+            } else if row["kind"] as? String == "image", let url = safe,
+                      host == "pbs.twimg.com", url.path.hasPrefix("/media/"),
+                      !XPostDiscovery.isProfileImageURL(url) {
+                append(url, kind: .image, title: "X photo · \(postID)", mime: nil)
+            }
+        }
+        return output
+    }
+
+    // Separate from generic discovery: X post pages also contain avatars,
+    // replies, quotes and recommended posts. A timestamp permalink must identify
+    // exactly one article before anything in its own player is considered.
+    private static let xPostDiscoveryScript = #"""
+    (() => {
+      'use strict';
+      const items = [], seen = new Set();
+      const pageBase = document.baseURI || document.location.href;
+      const statusID = raw => {
+        if (!raw || typeof raw !== 'string' || raw.length > 8192) return null;
+        try {
+          const url = new URL(raw, pageBase);
+          if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+          if (!['x.com', 'www.x.com', 'mobile.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(url.hostname.toLowerCase())) return null;
+          const match = url.pathname.match(/^\/(?:[A-Za-z0-9_]{1,30}\/status|i\/web\/status|statuses)\/([1-9][0-9]{0,19})(?:\/(?:photo|video)\/[1-9][0-9]?)?\/?$/);
+          return match ? match[1] : null;
+        } catch (_) { return null; }
+      };
+      const postID = statusID(document.location.href);
+      if (!postID) return {items, postID: '', matchedPost: false};
+      const ownedBy = (node, article) => {
+        for (let element = node; element && element !== article; element = element.parentElement) {
+          if (element.tagName === 'ARTICLE') return false;
+          if (element.getAttribute('data-testid') === 'quoteTweet') return false;
+          if (element.tagName !== 'A' && element.getAttribute('role') === 'link') return false;
+          if (element.tagName === 'A') {
+            const linkedID = statusID(element.getAttribute('href') || '');
+            if (linkedID && linkedID !== postID) return false;
+          }
+          if (element.parentElement === article) return true;
+        }
+        return false;
+      };
+      const articles = [];
+      for (const time of Array.from(document.querySelectorAll('article time')).slice(0, 500)) {
+        const link = time.closest('a[href]');
+        const article = time.closest('article');
+        if (!link || !article || statusID(link.getAttribute('href')) !== postID || !ownedBy(time, article)) continue;
+        if (!articles.includes(article)) articles.push(article);
+      }
+      if (articles.length !== 1) return {items, postID, matchedPost: false};
+      const article = articles[0];
+      const absolute = raw => {
+        if (!raw || typeof raw !== 'string' || raw.length > 8192) return '';
+        try { return new URL(raw, pageBase).href; } catch (_) { return ''; }
+      };
+      const add = (raw, kind, poster = '') => {
+        const url = absolute(raw);
+        const posterURL = absolute(poster);
+        const key = kind + ':' + url + ':' + posterURL;
+        if ((!url && !posterURL) || seen.has(key) || items.length >= 20) return;
+        seen.add(key);
+        items.push({url, kind, poster: posterURL});
+      };
+      for (const video of Array.from(article.querySelectorAll('video')).slice(0, 20)) {
+        if (!ownedBy(video, article)) continue;
+        const sources = [video.currentSrc, video.getAttribute('src'),
+          ...Array.from(video.querySelectorAll('source')).slice(0, 10).map(source => source.getAttribute('src'))]
+          .map(absolute).filter(Boolean);
+        // A complete MP4 explicitly attached to this player takes precedence.
+        const mp4 = sources.find(raw => {
+          try {
+            const url = new URL(raw);
+            return url.protocol === 'https:' && !url.port && !url.username && !url.password && ['video.twimg.com', 'video-s.twimg.com'].includes(url.hostname.toLowerCase()) && /\.mp4$/i.test(url.pathname);
+          } catch (_) { return false; }
+        });
+        add(mp4 || sources[0] || '', 'video', video.getAttribute('poster') || '');
+      }
+      for (const link of Array.from(article.querySelectorAll('a[href]')).slice(0, 300)) {
+        const href = link.getAttribute('href') || '';
+        if (statusID(href) !== postID || !/\/photo\/[1-9][0-9]?(?:[/?#]|$)/.test(href) || !ownedBy(link, article)) continue;
+        for (const img of Array.from(link.querySelectorAll('img')).slice(0, 4)) {
+          if (ownedBy(img, article)) add(img.currentSrc || img.getAttribute('src'), 'image');
+        }
+      }
+      return {items, postID, matchedPost: true};
+    })();
+    """#
 
     // Static app-owned code. This reads DOM attributes and JSON data; it never
     // evaluates website-provided scripts, strings, or player configuration.

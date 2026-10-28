@@ -1,0 +1,304 @@
+import XCTest
+import Foundation
+@testable import DylanDownloaderCore
+
+/// Synthetic syndication responses exercise post/media association without
+/// making network requests or depending on any account's login state.
+final class XPostDiscoveryTests: XCTestCase {
+    private let postID = "2114152161034600804"
+    private var post: URL { URL(string: "https://x.com/example/status/\(postID)?s=46")! }
+
+    func testPostLinksKeepTheExactLargeID() {
+        let accepted = [
+            "https://x.com/example/status/\(postID)",
+            "https://www.x.com/example/status/\(postID)?s=46",
+            "https://twitter.com/example/status/\(postID)/",
+            "https://mobile.twitter.com/example/status/\(postID)",
+            "https://x.com/i/web/status/\(postID)",
+            "https://x.com/i/status/\(postID)",
+            "https://x.com/example/status/\(postID)/video/1",
+            "https://x.com/example/status/\(postID)/photo/1"
+        ]
+        for value in accepted {
+            XCTAssertEqual(XPostDiscovery.postID(for: URL(string: value)!), postID, value)
+        }
+    }
+
+    func testOnlyRecognizedSecurePostLinksAreResolved() {
+        let rejected = [
+            "http://x.com/example/status/\(postID)",
+            "https://x.com.evil.example/example/status/\(postID)",
+            "https://evil-x.com/example/status/\(postID)",
+            "https://x.com@evil.example/example/status/\(postID)",
+            "https://name:secret@x.com/example/status/\(postID)",
+            "https://x.com:8443/example/status/\(postID)",
+            "https://x.com:70000/example/status/\(postID)",
+            "https://x.com/example",
+            "https://x.com/example/status/",
+            "https://x.com/example/status/\(postID)extra",
+            "https://x.com/example/status/２１１４１５２１６１０３４６００８０４",
+            "https://x.com/example/status/\(postID)/likes",
+            "https://video.twimg.com/tweet_video/animation.mp4"
+        ]
+        for value in rejected {
+            guard let url = URL(string: value) else { continue }
+            XCTAssertNil(XPostDiscovery.postID(for: url), value)
+        }
+    }
+
+    func testXProfileRequiresAnIndividualPostBeforeInspectingThePage() async {
+        let profile = URL(string: "https://x.com/example")!
+        XCTAssertTrue(XPostDiscovery.isWebsiteURL(profile))
+        XCTAssertTrue(XPostDiscovery.isWebsiteURL(URL(string: "https://mobile.twitter.com/example")!))
+        for value in ["https://x.com.evil.example/example", "https://example.com/", "http://x.com/example", "https://name:secret@x.com/example", "https://x.com:8443/example"] {
+            XCTAssertFalse(XPostDiscovery.isWebsiteURL(URL(string: value)!), value)
+        }
+        do {
+            // The known X profile is rejected before an HTTP request is made;
+            // its avatar must never be returned as the requested post media.
+            _ = try await MediaDiscovery.inspect(profile)
+            XCTFail("An X profile must ask for an individual post.")
+        } catch XPostDiscoveryError.choosePost {
+            // Expected: the direct, actionable profile-specific result.
+        } catch {
+            XCTFail("Expected choosePost before networking, received \(error).")
+        }
+    }
+
+    func testTypedWebsiteAddressesOpenAsHTTPSWithoutLosingTheirQuery() throws {
+        let cases = [
+            "x.com/example": "https://x.com/example",
+            "  x.com/example/status/\(postID)?s=46  ": "https://x.com/example/status/\(postID)?s=46",
+            "www.twitter.com/example": "https://www.twitter.com/example",
+            "//x.com/example": "https://x.com/example",
+            "HTTPS://x.com/example": "https://x.com/example",
+            "example.com:8443/clip.mp4?sig=a%2Bb%26c": "https://example.com:8443/clip.mp4?sig=a%2Bb%26c",
+            "x.com/example?next=https%3A%2F%2Fexample.com%2Fa&one=1": "https://x.com/example?next=https%3A%2F%2Fexample.com%2Fa&one=1",
+            "x.com/example?next=https://example.com/a&one=1": "https://x.com/example?next=https://example.com/a&one=1"
+        ]
+        for (typed, expected) in cases {
+            XCTAssertEqual(try MediaDiscovery.inputURL(typed).absoluteString, expected, typed)
+        }
+        // Normalization is confined to user input. Network/discovered URLs
+        // still have to be complete HTTPS links.
+        XCTAssertThrowsError(try MediaDiscovery.validatedURL("x.com/example"))
+    }
+
+    func testTypedAddressNormalizationDoesNotUpgradeUnsafeOrInvalidLinks() {
+        let invalid = [
+            "http://x.com/example", "ftp://example.com/file", "javascript:alert(1)",
+            "file:///etc/passwd", "data:text/plain,hello", "twitter://user?screen_name=example",
+            "", "   ", "not a website", "x..com/example",
+            "https://name:secret@x.com/example", "name:secret@x.com/example",
+            "x.com:70000/example", "https://x.com:70000/example", "x.com/example\nother"
+        ]
+        for value in invalid {
+            XCTAssertThrowsError(try MediaDiscovery.inputURL(value), value)
+        }
+    }
+
+    func testOnlyXAppHandoffsFromAnActualSecureXPageAreSuppressed() {
+        let origin = URL(string: "https://x.com/example")!
+        let twitter = URL(string: "twitter://user?screen_name=example")!
+        XCTAssertTrue(XPostDiscovery.isAppHandoff(twitter, from: origin))
+        XCTAssertTrue(XPostDiscovery.isAppHandoff(URL(string: "x://status?id=\(postID)")!,
+                                                from: URL(string: "https://mobile.twitter.com/example")!))
+        for source in ["https://x.com.evil.example/example", "https://example.com/", "http://x.com/example", "https://x.com:8443/example", "https://name:secret@x.com/example", "https://video.twimg.com/tweet_video/Fixture.mp4"] {
+            XCTAssertFalse(XPostDiscovery.isAppHandoff(twitter, from: URL(string: source)!), source)
+        }
+        XCTAssertFalse(XPostDiscovery.isAppHandoff(twitter, from: nil))
+        for appURL in ["twitterauth://callback", "itms-apps://apps.apple.com/app/x", "https://x.com/example", "javascript:alert(1)", "twitter:example", "x:example"] {
+            XCTAssertFalse(XPostDiscovery.isAppHandoff(URL(string: appURL)!, from: origin), appURL)
+        }
+    }
+
+    func testGIFUsesItsMP4EvenWithZeroBitrateAndKeepsTheSignedQuery() throws {
+        let original = "https://video.twimg.com/tweet_video/FixtureGIF.mp4?token=a%2Bb%26c&tag=12"
+        let data = try response(media: [movie(type: "animated_gif", variants: [mp4(original, bitrate: 0)])], extra: [
+            "user": ["profile_image_url_https": "https://pbs.twimg.com/profile_images/123/avatar.jpg"],
+            "photos": [["url": "https://pbs.twimg.com/media/unrelated.jpg"]]
+        ])
+        let found = try XPostDiscovery.candidates(in: data, for: post)
+        XCTAssertEqual(found.count, 1)
+        let candidate = try XCTUnwrap(found.first)
+        XCTAssertEqual(candidate.url.absoluteString, original)
+        XCTAssertEqual(candidate.kind, .video)
+        XCTAssertEqual(candidate.mimeType, "video/mp4")
+        XCTAssertTrue(candidate.title.contains("GIF"))
+        XCTAssertEqual(XPostDiscovery.postID(for: try XCTUnwrap(candidate.sourcePageURL)), postID)
+    }
+
+    func testBestMP4IsChosenPerAttachmentWithoutTakingAPlaylist() throws {
+        let lower = "https://video.twimg.com/ext_tw_video/1/pu/vid/320x180/low.mp4"
+        let best = "https://video.twimg.com/ext_tw_video/1/pu/vid/1920x1080/high.mp4?tag=12"
+        let second = "https://video-s.twimg.com/amplify_video/2/vid/avc1/1280x720/second.mp4"
+        let data = try response(media: [
+            movie(variants: [mp4(lower, bitrate: 256_000),
+                             ["content_type": "application/x-mpegURL", "url": "https://video.twimg.com/ext_tw_video/1/pu/pl/master.m3u8", "bitrate": 50_000_000],
+                             mp4(best, bitrate: 5_000_000)]),
+            movie(variants: [mp4(second, bitrate: 2_000_000)])
+        ])
+        let found = try XPostDiscovery.candidates(in: data, for: post)
+        XCTAssertEqual(found.map(\.url.absoluteString), [best, second])
+        XCTAssertTrue(found.allSatisfy { $0.kind == .video })
+    }
+
+    func testEqualBitratePrefersTheLargerKnownFrameSize() throws {
+        let smaller = "https://video.twimg.com/amplify_video/1/vid/avc1/640x360/small.mp4"
+        let larger = "https://video.twimg.com/amplify_video/1/vid/avc1/1920x1080/large.mp4"
+        let data = try response(media: [movie(variants: [mp4(smaller, bitrate: 1000), mp4(larger, bitrate: 1000)])])
+        XCTAssertEqual(try XPostDiscovery.candidates(in: data, for: post).map(\.url.absoluteString), [larger])
+    }
+
+    func testPostPhotosUseTheAttachmentURLAndNotItsAuthorsAvatar() throws {
+        let photo = "https://pbs.twimg.com/media/FullPhoto.jpg?format=jpg&name=orig"
+        let data = try response(media: [["type": "photo", "media_url_https": photo]], extra: [
+            "user": ["profile_image_url_https": "https://pbs.twimg.com/profile_images/123/avatar.jpg"],
+            "quoted_tweet": ["id_str": "999", "mediaDetails": [["type": "photo", "media_url_https": "https://pbs.twimg.com/media/quote.jpg"]]]
+        ])
+        let found = try XPostDiscovery.candidates(in: data, for: post)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.url.absoluteString, photo)
+        XCTAssertEqual(found.first?.kind, .image)
+    }
+
+    func testAvatarsPostersQuotedPostsAndRepliesCannotStandInForRequestedMedia() throws {
+        let unrelatedMovie = movie(variants: [mp4("https://video.twimg.com/tweet_video/Unrelated.mp4", bitrate: 0)])
+        let data = try response(media: [], extra: [
+            "user": ["profile_image_url_https": "https://pbs.twimg.com/profile_images/123/avatar.jpg"],
+            "video": ["poster": "https://pbs.twimg.com/tweet_video_thumb/Poster.jpg"],
+            "quoted_tweet": ["id_str": "999", "mediaDetails": [unrelatedMovie]],
+            "parent": ["id_str": "998", "mediaDetails": [unrelatedMovie]],
+            "conversation": [["id_str": "997", "mediaDetails": [unrelatedMovie]]]
+        ])
+        XCTAssertThrowsError(try XPostDiscovery.candidates(in: data, for: post))
+
+        let disguisedAvatar = try response(media: [["type": "photo", "media_url_https": "https://pbs.twimg.com/profile_images/123/avatar.jpg"]])
+        XCTAssertThrowsError(try XPostDiscovery.candidates(in: disguisedAvatar, for: post))
+    }
+
+    func testMissingMovieCannotSilentlyBeReplacedByAnotherPhotoInThePost() throws {
+        let data = try response(media: [
+            ["type": "photo", "media_url_https": "https://pbs.twimg.com/media/RealPhoto.jpg"],
+            movie(variants: [["content_type": "application/x-mpegURL", "url": "https://video.twimg.com/master.m3u8"]])
+        ])
+        XCTAssertThrowsError(try XPostDiscovery.candidates(in: data, for: post))
+    }
+
+    func testMissingOrDifferentPostIdentityCannotReturnAnotherPostsMedia() throws {
+        let media = [movie(type: "animated_gif", variants: [mp4("https://video.twimg.com/tweet_video/Fixture.mp4", bitrate: 0)])]
+        let invalidIDs: [Any] = ["2114152161034600805", NSNull(), NSNumber(value: UInt64(2_114_152_161_034_600_804))]
+        for idValue in invalidIDs {
+            let data = try JSONSerialization.data(withJSONObject: ["id_str": idValue, "mediaDetails": media])
+            XCTAssertThrowsError(try XPostDiscovery.candidates(in: data, for: post))
+        }
+        let missing = try JSONSerialization.data(withJSONObject: ["mediaDetails": media])
+        XCTAssertThrowsError(try XPostDiscovery.candidates(in: missing, for: post))
+    }
+
+    func testUnavailableMalformedAndOversizedResponsesFailClearly() throws {
+        let invalid = [
+            Data("<html>Sign in</html>".utf8),
+            Data("{}".utf8),
+            Data("[]".utf8),
+            Data("{\"__typename\":\"TweetTombstone\"}".utf8),
+            try response(media: [], extra: ["error": "unavailable"]),
+            Data(repeating: 0x20, count: DownloadPolicy.maximumHTMLBytes + 1)
+        ]
+        for data in invalid {
+            XCTAssertThrowsError(try XPostDiscovery.candidates(in: data, for: post)) { error in
+                XCTAssertFalse(error.localizedDescription.isEmpty)
+            }
+        }
+    }
+
+    func testStreamingOrUntrustedVariantsNeverBecomeAnOriginalDownload() throws {
+        let invalidVariants: [[String: Any]] = [
+            ["content_type": "application/x-mpegURL", "url": "https://video.twimg.com/a.m3u8"],
+            mp4("https://video.twimg.com/a.m3u8?filename=clip.mp4", bitrate: 1000),
+            mp4("https://video.twimg.com.evil.example/clip.mp4", bitrate: 1000),
+            mp4("https://example.com/clip.mp4", bitrate: 1000),
+            mp4("http://video.twimg.com/tweet_video/clip.mp4", bitrate: 1000),
+            mp4("https://name:secret@video.twimg.com/tweet_video/clip.mp4", bitrate: 1000),
+            mp4("https://video.twimg.com:8443/tweet_video/clip.mp4", bitrate: 1000),
+            mp4("blob:https://x.com/id", bitrate: 1000)
+        ]
+        for variant in invalidVariants {
+            let data = try response(media: [movie(variants: [variant])])
+            XCTAssertThrowsError(try XPostDiscovery.candidates(in: data, for: post), String(describing: variant["url"]))
+        }
+    }
+
+    func testCompleteGIFMP4RecognitionExcludesImagesAndUnrelatedHosts() {
+        for value in ["https://video.twimg.com/tweet_video/Fixture_1-2.mp4", "https://video-s.twimg.com/tweet_video/Fixture.mp4?tag=12"] {
+            XCTAssertTrue(XPostDiscovery.isGIFVideoURL(URL(string: value)!), value)
+        }
+        for value in ["https://pbs.twimg.com/tweet_video_thumb/Fixture.jpg", "https://video.twimg.com.evil.example/tweet_video/Fixture.mp4", "https://video.twimg.com/tweet_video/Fixture.m3u8", "https://video.twimg.com/tweet_video/segments/0.mp4", "https://video.twimg.com/amplify_video/1/segment.mp4", "http://video.twimg.com/tweet_video/Fixture.mp4"] {
+            XCTAssertFalse(XPostDiscovery.isGIFVideoURL(URL(string: value)!), value)
+        }
+    }
+
+    func testKnownXGIFPosterMapsToTheCompleteMP4() {
+        let poster = URL(string: "https://pbs.twimg.com/tweet_video_thumb/HVb6I3lWMAAjmW6.jpg?format=jpg&name=small")!
+        XCTAssertEqual(XPostDiscovery.gifURL(fromPoster: poster)?.absoluteString,
+                       "https://video.twimg.com/tweet_video/HVb6I3lWMAAjmW6.mp4")
+        let plainPoster = URL(string: "https://pbs.twimg.com/tweet_video_thumb/HVb-botWcAE5oiz.png")!
+        XCTAssertEqual(XPostDiscovery.gifURL(fromPoster: plainPoster)?.absoluteString,
+                       "https://video.twimg.com/tweet_video/HVb-botWcAE5oiz.mp4")
+    }
+
+    func testGIFPosterMappingCannotRewriteAvatarsOrSignedForeignURLs() {
+        let rejected = [
+            "https://pbs.twimg.com/profile_images/123/avatar.jpg",
+            "https://pbs.twimg.com.evil.example/tweet_video_thumb/Fixture.jpg",
+            "https://name:secret@pbs.twimg.com/tweet_video_thumb/Fixture.jpg",
+            "http://pbs.twimg.com/tweet_video_thumb/Fixture.jpg",
+            "https://pbs.twimg.com:8443/tweet_video_thumb/Fixture.jpg",
+            "https://pbs.twimg.com/tweet_video_thumb/../profile_images/avatar.jpg",
+            "https://pbs.twimg.com/tweet_video_thumb/folder/Fixture.jpg",
+            "https://pbs.twimg.com/tweet_video_thumb/Fixture.jpg/extra",
+            "https://pbs.twimg.com/tweet_video_thumb/Fixture%2Fother.jpg",
+            "https://pbs.twimg.com/tweet_video_thumb/Fixture.svg",
+            "https://pbs.twimg.com/tweet_video_thumb/Fixture.jpg?token=private&name=small",
+            "https://pbs.twimg.com/tweet_video_thumb/Ｆixture.jpg"
+        ]
+        for value in rejected {
+            XCTAssertNil(XPostDiscovery.gifURL(fromPoster: URL(string: value)!), value)
+        }
+    }
+
+    #if canImport(JavaScriptCore)
+    func testPublicSyndicationTokenMatchesJavaScriptForLargeIDs() throws {
+        // Fixed public algorithm vectors, checked against JavaScript's own
+        // number/base-36 behavior. These are not account credentials.
+        let vectors = [
+            "2114152161034600804": "54hsz5bm7f",
+            "665052190608723968": "1m1bmpg2m2t",
+            "1": "bhi2ay3f28n",
+            "9999999999999999999": "o8nxcsgioad"
+        ]
+        for (id, expected) in vectors {
+            XCTAssertEqual(try XPostDiscovery.syndicationToken(for: id), expected)
+        }
+        for invalid in ["", "-1", "1.0", "1;throw new Error()", "１２３", "123456789012345678901"] {
+            XCTAssertThrowsError(try XPostDiscovery.syndicationToken(for: invalid))
+        }
+    }
+    #endif
+
+    private func response(media: [[String: Any]], extra: [String: Any] = [:]) throws -> Data {
+        var object: [String: Any] = ["id_str": postID, "mediaDetails": media]
+        for (key, value) in extra { object[key] = value }
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+
+    private func movie(type: String = "video", variants: [[String: Any]]) -> [String: Any] {
+        ["type": type,
+         "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/Preview.jpg",
+         "video_info": ["variants": variants]]
+    }
+
+    private func mp4(_ url: String, bitrate: Int) -> [String: Any] {
+        ["content_type": "video/mp4", "url": url, "bitrate": bitrate]
+    }
+}

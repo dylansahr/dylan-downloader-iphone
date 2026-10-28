@@ -33,6 +33,13 @@
 			"path" = "DylanDownloader/Core/Models.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"FBE49544A63B25BE9CB029D1" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "XPostDiscovery.swift";
+			"path" = "DylanDownloader/Core/XPostDiscovery.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"F1CCE9A2FD0811816D598DE4" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -110,6 +117,7 @@
 				"7A7AD1F67E86D5A996FDFD51",
 				"3EC80E05CF4921DF892B770B",
 				"02B106EC21F1D9C0A659E500",
+				"FBE49544A63B25BE9CB029D1",
 			);
 			"name" = "Core";
 			"sourceTree" = "<group>";
@@ -171,6 +179,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "02B106EC21F1D9C0A659E500";
 		};
+		"A3F81EF6CD0E8734ECE41D94" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "FBE49544A63B25BE9CB029D1";
+		};
 		"F129AE877106D56F9B493DB4" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "F1CCE9A2FD0811816D598DE4";
@@ -211,6 +223,7 @@
 				"36CB9D7D2C6B98B4AA44E033",
 				"41FB3783E4689B26C68A68A7",
 				"B8088BD3AA9475A7CD753779",
+				"A3F81EF6CD0E8734ECE41D94",
 				"F129AE877106D56F9B493DB4",
 				"F3FD13786023C99802C598AD",
 				"358F19BA0900DDE8FCB1C36D",
@@ -265,7 +278,7 @@
 				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
 				"ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME" = "AccentColor";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "1";
+				"CURRENT_PROJECT_VERSION" = "2";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloader/Info.plist";
@@ -273,7 +286,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"MARKETING_VERSION" = "0.1.0";
+				"MARKETING_VERSION" = "0.1.1";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "app.dylan.downloader";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -315,7 +328,7 @@
 				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
 				"ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME" = "AccentColor";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "1";
+				"CURRENT_PROJECT_VERSION" = "2";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloader/Info.plist";
@@ -323,7 +336,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"MARKETING_VERSION" = "0.1.0";
+				"MARKETING_VERSION" = "0.1.1";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "app.dylan.downloader";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";

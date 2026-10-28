@@ -113,11 +113,11 @@ def project_contents():
         target_settings = {
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
-            "CODE_SIGN_STYLE": "Automatic", "CURRENT_PROJECT_VERSION": "1",
+            "CODE_SIGN_STYLE": "Automatic", "CURRENT_PROJECT_VERSION": "2",
             "ENABLE_USER_SCRIPT_SANDBOXING": "YES", "GENERATE_INFOPLIST_FILE": "NO",
             "INFOPLIST_FILE": "DylanDownloader/Info.plist",
             "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
-            "MARKETING_VERSION": "0.1.0", "PRODUCT_BUNDLE_IDENTIFIER": "app.dylan.downloader",
+            "MARKETING_VERSION": "0.1.1", "PRODUCT_BUNDLE_IDENTIFIER": "app.dylan.downloader",
             "PRODUCT_NAME": "$(TARGET_NAME)", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
             "SUPPORTS_MACCATALYST": "NO", "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD": "NO",
             "SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD": "NO", "SWIFT_EMIT_LOC_STRINGS": "NO",

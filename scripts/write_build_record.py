@@ -18,7 +18,7 @@ def main():
     root = Path(__file__).resolve().parent.parent
     digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
     record = {
-        "app": "Dylan Downloader", "version": "0.1.0", "signed": False,
+        "app": "Dylan Downloader", "version": "0.1.1", "signed": False,
         "createdUTC": datetime.now(timezone.utc).isoformat(),
         "artifact": ipa.name, "sha256": digest,
         "sourceCommit": os.environ.get("GITHUB_SHA") or None,

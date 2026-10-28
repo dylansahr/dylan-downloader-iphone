@@ -4,7 +4,13 @@ This is a native iPhone source project targeting iOS 17 or later. It uses Swift 
 
 **The source ZIP is not an installable app.** The included scripts have now completed an actual macOS/Xcode build and produced a verified **unsigned IPA**. It still needs signing for your device. Simulator launch/rendering, physical-iPhone runtime behavior, signing and installation have not yet been tested; see `VERIFICATION.md` for the completed and remaining checks.
 
-## Verified build available
+## Updating the installed app to 0.1.1
+
+Use `DylanDownloader-0.1.1-unsigned.ipa` from a successful build of this source. Save the IPA to Files on your iPhone, then import it through **AltStore Classic → My Apps → add/import**, using the same Apple account as the installed app. Keep AltServer reachable for signing. Update the existing installation; do not delete the app to update it, because deletion can remove its downloaded files.
+
+The app keeps the same bundle identifier and storage layout. Once installed, open **Browser**, open the individual X post, play the animation, then tap **Find media**. Browsing a profile remains supported; finding media requires opening the individual post.
+
+## Previous verified build: 0.1.0
 
 [Private build #2](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444) succeeded on **October 26, 2026**, for source commit [`ef16a88c9c58a02dd5437d661a2187108d72fba0`](https://github.com/Fureason/dylan-downloader-iphone/commit/ef16a88c9c58a02dd5437d661a2187108d72fba0). It ran on macOS 15 ARM64 with Xcode 26.3 and Apple Swift 6.2.4 in Swift 5 language mode. All **13 Core XCTest cases passed with zero failures**, the complete app compiled for simulator and iPhone, and IPA structural validation passed.
 
@@ -47,7 +53,7 @@ The script validates the project and assets, runs the portable core tests, compi
 
 On success, `dist/` contains:
 
-- `DylanDownloader-0.1.0-unsigned.ipa` — the arm64 iPhone app, ready for your signing tool.
+- `DylanDownloader-0.1.1-unsigned.ipa` — the arm64 iPhone app, ready for your signing tool.
 - `SHA256SUMS` — the IPA's SHA-256 checksum.
 - `build-record.json` — the Xcode/Swift/SDK versions, source hashes, and checks that ran. It explicitly records that installation and iPhone behavior are still untested.
 
@@ -92,7 +98,7 @@ Use **AltStore Classic with AltServer** for a personal IPA. This is separate fro
 
 1. Follow AltStore's official [Windows setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) or [Mac setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos) instructions. Those instructions cover the current Apple software dependencies, device trust, and installing AltStore on the phone.
 2. Keep AltServer available on your computer, connect the iPhone as directed, and enable Developer Mode when iOS requests it.
-3. Transfer `DylanDownloader-0.1.0-unsigned.ipa` into Files on your iPhone. In AltStore Classic's **My Apps** tab, use the add/import control to select the IPA. AltStore/AltServer signs it using the Apple account you supply to that software.
+3. Transfer `DylanDownloader-0.1.1-unsigned.ipa` into Files on your iPhone. In AltStore Classic's **My Apps** tab, use the add/import control to select the IPA. AltStore/AltServer signs it using the Apple account you supply to that software.
 4. Open Dylan Downloader and run the device checks below. Your downloads run on the iPhone; AltServer is needed for signing and refreshing the installation, not for fetching media.
 
 With a free Apple account, AltStore documents a seven-day app expiration and a three-active-app limit. Refresh before expiry using AltStore/AltServer; otherwise the app will stop opening until refreshed. See [AltStore's Getting Started guide](https://faq.altstore.io/altstore-classic/your-altstore) and [active-app limits](https://faq.altstore.io/altstore-classic/activating-apps). Account limits and installation steps can change; follow the current official instructions.

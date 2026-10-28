@@ -138,6 +138,7 @@ extension MediaCandidate {
     }
 
     var ddTypeLabel: String {
+        if XPostDiscovery.isGIFVideoURL(url) { return "X GIF · MP4 original" }
         if url.pathExtension.lowercased() == "gif" || mimeType?.lowercased() == "image/gif" { return "GIF image" }
         let ext = url.pathExtension.uppercased()
         if !ext.isEmpty && ext.count <= 8 && kind != .stream { return "\(kind.ddLabel) · \(ext)" }

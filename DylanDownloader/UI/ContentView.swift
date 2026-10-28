@@ -148,7 +148,7 @@ private struct AddLinkView: View {
             Text("Save the source.")
                 .font(.system(.largeTitle, design: .rounded, weight: .bold))
                 .minimumScaleFactor(0.75)
-            Text("Video, GIFs, audio and images. Start with a link to a file or a page you can access.")
+            Text("Paste a post or file link. Tap Inspect link, then download the file you want.")
                 .font(.subheadline)
                 .foregroundStyle(DDTheme.muted)
                 .lineSpacing(4)
@@ -190,7 +190,7 @@ private struct AddLinkView: View {
                 }
                 .buttonStyle(DDPrimaryButtonStyle())
                 .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isInspecting)
-                Text("Direct HTTPS files and discoverable page media are supported. Availability depends on the site.")
+                Text("X posts are checked for their attached media. Support for other pages depends on the site.")
                     .font(.caption)
                     .foregroundStyle(DDTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -206,11 +206,18 @@ private struct AddLinkView: View {
                     .foregroundStyle(DDTheme.muted)
             }
             CandidateSelectionList(candidates: candidates, selectedIDs: $selectedIDs)
+            if candidates.contains(where: { XPostDiscovery.isGIFVideoURL($0.url) }) {
+                DDInfoNote(
+                    icon: "play.rectangle",
+                    title: "Your X GIF is an MP4",
+                    message: "X serves this animation as a video. Downloading the MP4 keeps its source quality and frames."
+                )
+            }
             Button {
                 for candidate in selectedCandidates { downloads.enqueue(candidate) }
                 onQueued()
             } label: {
-                Label(selectedCandidates.count == 1 ? "Download selected file" : "Download \(selectedCandidates.count) files", systemImage: "arrow.down.to.line")
+                Label(selectedCandidates.isEmpty ? "Choose a file above" : (selectedCandidates.count == 1 ? "Download selected file" : "Download \(selectedCandidates.count) files"), systemImage: "arrow.down.to.line")
             }
             .buttonStyle(DDPrimaryButtonStyle())
             .disabled(selectedCandidates.isEmpty)
@@ -239,11 +246,16 @@ private struct AddLinkView: View {
             VStack(alignment: .leading, spacing: 17) {
                 DDInfoNote(
                     icon: "globe",
-                    title: "Find media while you browse",
-                    message: "Open the page and use your own account when needed. The browser can inspect media that appears after a page loads."
+                    title: "Need to open the page first?",
+                    message: "Open Browser, sign in if needed, and play the animation. Then tap Find media."
                 )
                 Button {
-                    openBrowser(try? MediaDiscovery.validatedURL(link))
+                    if link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        openBrowser(nil)
+                    } else {
+                        do { openBrowser(try MediaDiscovery.inputURL(link)) }
+                        catch { errorMessage = error.localizedDescription }
+                    }
                 } label: {
                     HStack {
                         Text("Open Browser")
@@ -260,7 +272,7 @@ private struct AddLinkView: View {
         guard !isInspecting else { return }
         linkFocused = false
         let url: URL
-        do { url = try MediaDiscovery.validatedURL(link) }
+        do { url = try MediaDiscovery.inputURL(link) }
         catch {
             errorMessage = error.localizedDescription
             return

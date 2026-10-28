@@ -2,9 +2,20 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Build status:** version **0.1.0** passed its actual macOS/Xcode build on **October 26, 2026**, in [private build #2](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444), using source commit [`ef16a88c9c58a02dd5437d661a2187108d72fba0`](https://github.com/Fureason/dylan-downloader-iphone/commit/ef16a88c9c58a02dd5437d661a2187108d72fba0). All 13 Core XCTest cases passed, both simulator and iPhone compilations succeeded, and the unsigned IPA passed structural checks. The app has not yet been launched or rendered in the simulator, signed, installed, or tested on a physical iPhone.
+**Current source: 0.1.1.** This update fixes X/Twitter media discovery and browser navigation. The new Apple build is pending; see `VERIFICATION.md` for checks already completed and the previous 0.1.0 build. The unsigned IPA must be signed for your device before it can launch.
 
-The [build #2 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444/artifacts/12696775854) contains `DylanDownloader-0.1.0-unsigned.ipa`, its checksum, and its build record. The IPA must be signed for your device before it can launch. See `BUILDING.md` for installation and `VERIFICATION.md` for the exact artifact identity and remaining checks.
+## X/Twitter GIFs: quick steps
+
+1. Open **Browser** and paste the X post link. A profile link is also fine for browsing; open the individual post containing the animation before downloading.
+2. Sign in inside this browser if X asks, then play the animation.
+3. Tap **Find media**, choose **X GIF · MP4 original**, and tap **Download selected file**.
+4. In **Downloads**, tap **Share file → Save to Files**.
+
+X serves these GIF animations as MP4 files. This app saves that original without converting colors, dimensions, or frames. It does not convert the MP4 into a `.gif` file.
+
+Version 0.1.1 looks up attachments belonging to the exact post, with a browser fallback restricted to that post's own player. Profile pictures, replies, quoted posts and unrelated page images are excluded. If X provides no usable file, the app says so. A profile or timeline is not treated as a single media post.
+
+You can enter `x.com/username` without typing `https://`. An automatic X app handoff is canceled while the HTTPS webpage stays open. The app still rejects insecure HTTP and other unsupported addresses.
 
 ## What this first version is for
 
@@ -37,13 +48,14 @@ There is no video-to-GIF converter in this first iPhone version. Keeping a sourc
 ## Which links need more support
 
 - **Direct HTTPS file:** the intended primary download path.
+- **X/Twitter post:** public attachment lookup selects the highest-bitrate complete MP4 exposed for each video or GIF. If unavailable, the browser inspects only the selected post's player. A normal video's browser fallback may expose a playback-quality MP4; the app warns when original variant details are unavailable. GIFs can use the verified complete-file mapping from the selected player's GIF poster.
 - **Ordinary webpage:** the app looks for actual media links in video/audio/source elements, media metadata, supported structured metadata, and images exposed by the page.
 - **Page requiring login:** use the app's own browser. Its sign-in session is separate from Safari, X, and other iPhone apps. A website can still reject embedded browsers or require an unsupported authentication flow.
 - **Streaming-only player:** HLS `.m3u8`, DASH `.mpd`, and browser-only `blob:` addresses are not ordinary media files and are not supported by this version.
 - **Protected content:** there is no payment, account-permission, or DRM bypass.
 - **Expired link:** reopen the source page to obtain a fresh link.
 
-Images found on a page can include thumbnails, icons, and advertisements. Review the source and media type before saving. Page discovery is a best-effort convenience, not a guarantee of full-site coverage.
+Images found on ordinary pages can include thumbnails, icons, and advertisements. X pages use the separate post-only logic above. Page discovery remains a best-effort convenience, not a guarantee of full-site coverage.
 
 HTML inspection is limited to 2 MiB. The ordinary-page inspector returns up to 150 sources; the browser inspector returns up to 250. The queue keeps up to 300 records and runs up to three transfers at a time. There is no fixed 4 GiB media limit: actual download size is constrained by available phone storage and the source. Clearing finished history makes room for new queue records without deleting downloaded files.
 
@@ -82,4 +94,4 @@ See `BUILDING.md` for exact build steps and `VERIFICATION.md` for the distinctio
 
 ## Development
 
-SwiftUI, Foundation, WebKit, and UIKit; no third-party runtime packages. Requires iOS 17 or newer. The download core is separate from the iPhone interface so its URL, discovery, file-validation, and storage logic can be tested independently. The complete native app compiled against the real Apple SDK in build #2; future code changes should pass the same build gate. Successful compilation does not replace signing, installation, or real-device behavior checks.
+SwiftUI, Foundation, WebKit, UIKit, and Apple's JavaScriptCore; no third-party runtime packages. Requires iOS 17 or newer. JavaScriptCore runs a fixed public embed-token calculation, never website-provided code. The download core is separate from the iPhone interface so its URL, discovery, file-validation, and storage logic can be tested independently. Code changes must pass the Apple build gate. Successful compilation does not replace signing, installation, or real-device behavior checks.
