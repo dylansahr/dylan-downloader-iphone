@@ -1,20 +1,32 @@
 # Build and privately install Dylan Downloader for iPhone
 
-This is a native iPhone source project targeting iOS 17 or later. It uses Swift 5 language mode and Apple's SwiftUI, WebKit and Foundation frameworks. The downloader runs on the phone after installation; the build computer is not a downloader server.
+This is a native iPhone source project targeting iOS 17 or later. It uses Swift 5 language mode and Apple's SwiftUI, WebKit, Foundation and JavaScriptCore frameworks. The downloader runs on the phone after installation; the build computer is not a downloader server.
 
-**The source ZIP is not an installable app.** The included scripts have now completed an actual macOS/Xcode build and produced a verified **unsigned IPA**. It still needs signing for your device. Simulator launch/rendering, physical-iPhone runtime behavior, signing and installation have not yet been tested; see `VERIFICATION.md` for the completed and remaining checks.
+**The source ZIP is not an installable app.** The included scripts have completed an actual macOS/Xcode build of **0.1.1, app build 2**, and produced an **unsigned IPA**. It still needs signing for your device. This update's simulator launch/rendering, physical-iPhone runtime behavior, signing and installation have not yet been tested here; see `VERIFICATION.md` for the completed and remaining checks.
 
 ## Updating the installed app to 0.1.1
 
-Use `DylanDownloader-0.1.1-unsigned.ipa` from a successful build of this source. Save the IPA to Files on your iPhone, then import it through **AltStore Classic → My Apps → add/import**, using the same Apple account as the installed app. Keep AltServer reachable for signing. Update the existing installation; do not delete the app to update it, because deletion can remove its downloaded files.
+1. Save `DylanDownloader-0.1.1-unsigned.ipa` from the successful [Actions build #4](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40770047862) to **Files** on your iPhone.
+2. Open **AltStore Classic → My Apps**, use its add/import control, and select the IPA. Use the **same Apple account** as the installed app and keep AltServer reachable for signing.
+3. Open **Dylan Downloader** when the update finishes.
 
-The app keeps the same bundle identifier and storage layout. Once installed, open **Browser**, open the individual X post, play the animation, then tap **Find media**. Browsing a profile remains supported; finding media requires opening the individual post.
+**Do not delete the app to update it.** Deletion can remove its downloaded files. You do not need to repeat GitHub setup or compile the app yourself.
+
+The app keeps the same bundle identifier and storage layout. Once installed, open **Browser → the individual X post**, play the animation, then tap **Find media → X GIF · MP4 original → Download selected file**. In **Downloads**, use **Share file → Save to Files**. Browsing a profile remains supported; finding media requires opening the individual post.
+
+## Current verified build: 0.1.1
+
+[Private Actions build #4](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40770047862) succeeded on **October 28, 2026**, for source commit [`6d61decd083facff6eebec390fad73bb6e234ce5`](https://github.com/Fureason/dylan-downloader-iphone/commit/6d61decd083facff6eebec390fad73bb6e234ce5). All **32 XCTest cases passed with zero failures**. The complete app compiled for the iOS simulator and for an iPhone Release build; IPA packaging and structural validation passed.
+
+The release is **0.1.1, app build 2**. That app build number is separate from GitHub's workflow run number, **#4**. Download the [DylanDownloader-iPhone-unsigned-4 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40770047862/artifacts/12852446483) to obtain `DylanDownloader-0.1.1-unsigned.ipa`, `SHA256SUMS` and `build-record.json`. Its IPA is **522,148 bytes**, and its checksum, build record, all 11 native source hashes and local IPA structure have been verified. Exact checksums and validation evidence are recorded in `VERIFICATION.md`.
+
+This successful build does not verify installation or runtime behavior on a physical iPhone. Install the update through the same personal signing setup and check the individual-post workflow above.
 
 ## Previous verified build: 0.1.0
 
 [Private build #2](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444) succeeded on **October 26, 2026**, for source commit [`ef16a88c9c58a02dd5437d661a2187108d72fba0`](https://github.com/Fureason/dylan-downloader-iphone/commit/ef16a88c9c58a02dd5437d661a2187108d72fba0). It ran on macOS 15 ARM64 with Xcode 26.3 and Apple Swift 6.2.4 in Swift 5 language mode. All **13 Core XCTest cases passed with zero failures**, the complete app compiled for simulator and iPhone, and IPA structural validation passed.
 
-Download the [DylanDownloader-iPhone-unsigned-2 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444/artifacts/12696775854) while signed into an account with access to the [private repository](https://github.com/Fureason/dylan-downloader-iphone). Extract it and use `DylanDownloader-0.1.0-unsigned.ipa` with the AltStore Classic instructions below. You do not need another build to install this source revision. The GitHub artifact expires on November 2, 2026, at 23:15:33 UTC; keep your downloaded copy.
+The historical [DylanDownloader-iPhone-unsigned-2 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444/artifacts/12696775854) contained `DylanDownloader-0.1.0-unsigned.ipa`. Its recorded expiration is November 2, 2026, at 23:15:33 UTC. This earlier release does **not** contain the X discovery/navigation fixes; use the current 0.1.1 artifact to update.
 
 The **IPA itself** is **484,385 bytes**, with SHA-256:
 
@@ -107,7 +119,7 @@ For refresh with your Windows PC off, current AltStore Classic offers [Remote Al
 
 Keep an exported copy of important downloads in Files. Removing an iOS app can remove its private data. Refreshing an existing installation and deleting/reinstalling it are different operations.
 
-## Device verification after the first successful build
+## Device checks after updating
 
 Compilation is a necessary check, but it does not verify the download lifecycle on a real phone. Before relying on this preview, check these behaviors with small files you own or have permission to download:
 

@@ -1,8 +1,47 @@
 # Verification record — iPhone preview 0.1.1
 
-## 0.1.1 verification in progress — October 28, 2026
+## Current release: 0.1.1, app build 2 — October 28, 2026
 
-The update adds exact-post X attachment lookup, a scoped browser GIF fallback, rejection of profile/avatar discovery on X, user-address HTTPS normalization, and handling of X app handoffs. The Apple compilation gate is pending for this revision.
+The update adds exact-post X attachment lookup, a scoped browser GIF fallback, rejection of profile/avatar discovery on X, user-address HTTPS normalization, and handling of X app handoffs. **The Apple build gate passed, and the downloaded unsigned IPA has been independently validated.** Signing, installation, simulator app launch/rendering, and physical-iPhone runtime behavior of this update remain unverified here.
+
+[Private Actions build #4](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40770047862), job `123104486385`, built source commit [`6d61decd083facff6eebec390fad73bb6e234ce5`](https://github.com/Fureason/dylan-downloader-iphone/commit/6d61decd083facff6eebec390fad73bb6e234ce5). The build used macOS 15, Xcode 26.3 (`17C529`), Apple Swift 6.2.4 in Swift 5 language mode, and iPhone SDK 26.2. The app's deployment target remains iOS 17.
+
+| Check | Result |
+| --- | --- |
+| Deterministic project, all 11 native Swift source references, shared scheme, plist files, privacy manifest and assets | Passed |
+| Core package compilation and linking through SwiftPM on macOS | Passed |
+| Normal `swift test` execution on macOS | **32 XCTest cases, zero failures**: 13 existing Core tests and 19 new X/input tests |
+| Complete app compilation against the real iOS simulator SDK | **BUILD SUCCEEDED** |
+| Release app compilation against the real iPhone SDK | **BUILD SUCCEEDED** |
+| Unsigned IPA structure, arm64 Mach-O binary, bundle metadata and compiled assets | Passed |
+| Private build artifact upload | Passed |
+| Downloaded outer artifact ZIP matched GitHub's artifact digest | Passed |
+| Downloaded IPA matched `SHA256SUMS` and `build-record.json` | Passed |
+| All 11 current native Swift source hashes matched the build record | Passed |
+| Revalidation of the downloaded IPA with `scripts/inspect_ipa.py` | Passed |
+
+The new tests cover GIF MP4s with zero bitrate; the best complete MP4 per attachment; exact large post IDs and signed queries; exclusion of avatars, quotes and replies; photo attachments; missing movies and profile links; malformed or bounded responses; trusted media hosts; exact GIF-poster mapping; typed website addresses; and X app-handoff origin restrictions. A profile inspection returns the explicit `choosePost` error before any network request.
+
+### Current artifact
+
+The [build #4 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40770047862/artifacts/12852446483), named `DylanDownloader-iPhone-unsigned-4`, contains the IPA, `build-record.json` and `SHA256SUMS`. It expires on **November 4, 2026, at 21:15:27 UTC**. Artifact access requires permission to read the private repository; retain a downloaded copy.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `DylanDownloader-0.1.1-unsigned.ipa` | 522,148 | `5bbab81ad8c44474d54d6aa61ec931d7a285376edd7f6fee33081ba21f54dcc8` |
+| GitHub's outer artifact ZIP | 524,721 | `37373316852e019c99b79b20cc75502b0d665ee5965b0e028d285c1f32a8b844` |
+
+The bundle identifier is `app.dylan.downloader`, the version is `0.1.1`, and the app build number is `2`. The build record was created at `2026-10-28T21:15:20.894099Z`. GitHub's workflow run number, **#4**, is separate from the app build number. The IPA remains unsigned and needs the user's personal signing setup.
+
+### Correction to the first 0.1.1 test run
+
+The preceding build attempt passed 31 tests but failed one token-format expectation for the synthetic post ID `1`: JavaScriptCore and V8 produced different trailing digits when formatting a very small floating-point value in base 36. The test had incorrectly required V8's exact representation. The correction removed that synthetic expectation and kept the exact vectors for actual large post IDs, a large-ID boundary, and all invalid-input checks. The production JavaScriptCore algorithm was unchanged. Build #4 passed all 32 tests.
+
+### Current nonblocking build messages
+
+The existing warning at `DownloadStore.swift:76:40`, `reference to captured var 'self' in concurrently-executing code`, remains a warning in the configured Swift 5 language mode. It did not prevent either app compilation. Xcode also skipped AppIntents metadata extraction because the app has no `AppIntents.framework` dependency. These messages do not establish background-transfer behavior; that still needs device testing.
+
+### Browser and live-source checks
 
 The current discovery JavaScript passed 18 DOM fixtures. A live authenticated Chrome check on the previously supplied post `2114152161034600804` returned exactly its original `https://video.twimg.com/tweet_video/HVb6I3lWMAAjmW6.mp4`, with no avatar or reply media. Both previously supplied GIFs' poster-to-MP4 mappings were verified against actual X CDN responses and their earlier source-file sizes. This is not a WKWebView or physical-iPhone runtime test.
 
@@ -12,9 +51,9 @@ The exact browser error the user reported was emitted by the unsupported-navigat
 
 ## Previous release: 0.1.0
 
-Updated **October 26, 2026**. An actual macOS/Xcode build has succeeded and produced an unsigned iPhone IPA. **Signing, installation, simulator app launch/rendering, and physical-iPhone runtime behavior remain untested.**
+At the original delivery on **October 26, 2026**, an actual macOS/Xcode build had succeeded and produced an unsigned iPhone IPA. Signing, installation, simulator app launch/rendering, and physical-iPhone runtime behavior had not been exercised in that verification workflow. The records below describe that earlier release.
 
-## Successful Apple-platform build
+## Historical 0.1.0 Apple-platform build
 
 [Private GitHub Actions build #2](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444) built source commit [`ef16a88c9c58a02dd5437d661a2187108d72fba0`](https://github.com/Fureason/dylan-downloader-iphone/commit/ef16a88c9c58a02dd5437d661a2187108d72fba0) from the [private repository](https://github.com/Fureason/dylan-downloader-iphone). The job used macOS 15 ARM64, Xcode 26.3 (`17C529`), and Apple Swift 6.2.4 in Swift 5 language mode.
 
@@ -32,7 +71,7 @@ Updated **October 26, 2026**. An actual macOS/Xcode build has succeeded and prod
 
 The simulator and device builds type-checked the native SwiftUI/UIKit/WebKit interface and iOS-only `DownloadStore` against Apple's SDK. They did not launch the app or exercise its UI, browser sessions or background transfers.
 
-### Exact artifact
+### Historical 0.1.0 artifact
 
 The [build #2 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40418241444/artifacts/12696775854), named `DylanDownloader-iPhone-unsigned-2`, contains the unsigned IPA, `build-record.json`, and `SHA256SUMS`. GitHub artifact access requires permission to read the private repository. Its recorded expiration is November 2, 2026, at 23:15:33 UTC.
 
@@ -51,7 +90,7 @@ The build record identifies the source commit, source-file hashes, Xcode/Swift/S
 
 The compiler reported `reference to captured var 'self' in concurrently-executing code` at `DownloadStore.swift:76:40`, in the nested main-queue callback used to reconcile background tasks. This was a warning in the configured Swift 5 language mode and did not prevent either build. Background-task behavior still needs the device checks below. Xcode also skipped AppIntents metadata extraction because this app has no `AppIntents.framework` dependency.
 
-## Earlier source-delivery checks
+## Historical 0.1.0 source-delivery checks
 
 Before the first Mac build, the original source delivery was checked in a Linux environment:
 
@@ -84,14 +123,16 @@ The app-owned JavaScript was checked for video/audio/GIF sources, poster separat
 
 ## Checks still required
 
-The app has not yet been launched or rendered in the iOS Simulator, personally signed, installed, or run on a physical iPhone. Background download/relaunch behavior, in-app browser authentication, file export, accessibility and visual presentation therefore remain unverified at runtime. The macOS Core tests do not execute the native UI or iOS-only background-session implementation.
+Version 0.1.1 has not yet been launched or rendered in the iOS Simulator, personally signed, installed, or run on a physical iPhone in this verification workflow. The user reported using the previous app version; that does not verify the new update. Background download/relaunch behavior, in-app browser authentication, file export, accessibility and visual presentation therefore still need runtime checks. The macOS Core tests do not execute the native UI or iOS-only background-session implementation.
 
-`scripts/verify.sh` and `scripts/build-unsigned-ipa.sh` completed successfully in build #2. Future code changes should pass the same test, compilation and packaging gates. The next installation step is to sign the verified IPA for the user's device through their chosen personal installation tool.
+`scripts/verify.sh` and `scripts/build-unsigned-ipa.sh` completed successfully for the current release in Actions build #4. Future code changes should pass the same test, compilation and packaging gates. The next installation step is to import the verified 0.1.1 IPA through the same AltStore Classic/Apple-account setup as the existing app. Update it without deleting the existing installation, because deletion can remove downloaded files.
 
-After installation, complete the real-device checks in `BUILDING.md`: original-file download/export, browser login, HTTP errors, interrupted/cancelled transfers, background relaunch, storage persistence, and the iPhone interface. This remains an initial native preview; no claim of universal website support or coverage equivalent to the desktop engine is made.
+After updating, check **Browser → individual X post → play → Find media → X GIF · MP4 original → Download selected file**, then **Downloads → Share file → Save to Files**. Also complete the real-device checks in `BUILDING.md`: original-file download/export, browser login, HTTP errors, interrupted/cancelled transfers, background relaunch, storage persistence, and the iPhone interface. This remains an initial native preview; no claim of universal website support or coverage equivalent to the desktop engine is made.
 
 ## Network and data boundaries reviewed
 
 The app keeps default App Transport Security, rejects production HTTP URLs, does not bypass certificate errors, and does not set manual Cookie or Authorization headers on background requests. Browser cookies are scoped to eligible hosts, paths and applicable ports; history does not contain cookie values or request headers. Queue metadata is stored in Application Support; completed originals are stored in Documents/Downloads. The app preserves normal device-backup behavior. Its history-clearing actions do not delete downloaded files.
 
-The build workflow is manual and private-repository-only. It contains no Apple account credentials or signing secrets and does not publish releases. It was run in the user's authorized private GitHub repository on October 26, 2026; build #2 produced the verified unsigned artifact described above.
+The X public metadata lookup is bounded to 2 MiB and uses an ephemeral session without account cookies, credential storage or a response cache. It rejects redirects, validates the exact requested post ID, and accepts media only from the expected X media hosts. The browser fallback examines the selected post's own player; it does not inspect account credentials or send the browser's session to a separate downloader service.
+
+The build workflow is manual and private-repository-only. It contains no Apple account credentials or signing secrets and does not publish releases. It was run in the user's authorized private GitHub repository on October 28, 2026; Actions build #4 produced the verified 0.1.1 unsigned artifact described above. The October 26 build #2 and its 0.1.0 artifact are retained above as historical records.
