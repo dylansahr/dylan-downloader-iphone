@@ -22,8 +22,28 @@ final class BrowserRuntimeRegressionTests: XCTestCase {
         XCTAssertTrue(agent.contains("Mobile/"))
         XCTAssertTrue(agent.contains("Safari/604.1"))
         XCTAssertTrue(agent.contains("DylanDownloader/"))
-        XCTAssertNil(browser.webView.customUserAgent, "Keep WebKit's own platform identity; only add the compatibility product.")
-        attach(browser.report(label: "production-layout", dom: ["userAgent": agent]), name: "production-layout")
+        RuntimeReport.stage("production-layout", "reading-native-user-agent-reference")
+        let nativeOverride: String?
+        let nativeAgent: String
+        do {
+            let reference = try await RuntimeBrowser.make(mode: .legacyTransport)
+            defer { reference.close() }
+            nativeOverride = reference.webView.customUserAgent
+            nativeAgent = try await reference.evaluate("navigator.userAgent") as? String ?? ""
+        }
+        // WebKit's getter converts its null internal string to an empty NSString
+        // on some runtimes. Compare with an untouched view on this same runtime
+        // and verify the actual native UA, rather than requiring a nil sentinel.
+        XCTAssertEqual(browser.webView.customUserAgent, nativeOverride,
+                       "The custom-UA override must remain identical to an untouched WKWebView.")
+        XCTAssertFalse(nativeAgent.isEmpty)
+        let appVersion = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        XCTAssertEqual(agent, nativeAgent + " Safari/604.1 DylanDownloader/" + appVersion,
+                       "Preserve WebKit's complete native identity and append only the compatibility and app products.")
+        attach(browser.report(label: "production-layout", dom: [
+            "userAgent": agent, "nativeReferenceUserAgent": nativeAgent,
+            "customUserAgentMatchesDefault": browser.webView.customUserAgent == nativeOverride
+        ]), name: "production-layout")
     }
 
     @MainActor
@@ -113,7 +133,10 @@ final class BrowserLiveProbeTests: XCTestCase {
                       "The committed live page must remain on a recognized HTTPS X/Twitter origin.")
         XCTAssertTrue((200...299).contains(browser.recorder.lastMainResponseStatus ?? -1),
                       "A proxy, rate-limit or server HTTP error is not a successful X page load.")
-        XCTAssertEqual(dom["hasReactRoot"] as? Bool, true, "The response must contain X's application root.")
+        let ownPostReady = dom["hasExpectedXArticle"] as? Bool == true
+        let restrictedPostReady = dom["hasExpectedXSSRSignInPage"] as? Bool == true
+        XCTAssertTrue(ownPostReady || restrictedPostReady,
+                      "The page must render the exact X post or that post's own X sign-in/restricted view.")
         XCTAssertGreaterThanOrEqual(dom["bodyCharacters"] as? Int ?? 0, 20,
                                     "A one-character/loading-only page is not sufficient readiness evidence.")
         // A visible sign-in or unavailable-post page is distinct from the app's
@@ -269,6 +292,71 @@ private final class RuntimeBrowser {
           const text = body ? (body.innerText || '').trim() : '';
           const rect = body ? body.getBoundingClientRect() : {width:0,height:0};
           const style = body ? getComputedStyle(body) : null;
+          const expectedPostID = '2115090090796228984';
+          const xHosts = ['x.com','www.x.com','mobile.x.com','twitter.com','www.twitter.com','mobile.twitter.com'];
+          const secureXURL = raw => {
+            if (typeof raw !== 'string' || !raw || raw.length > 8192) return null;
+            try {
+              const url = new URL(raw, document.baseURI || document.location.href);
+              if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+                  !xHosts.includes(url.hostname.toLowerCase())) return null;
+              return url;
+            } catch (_) { return null; }
+          };
+          const postID = raw => {
+            const url = secureXURL(raw);
+            if (!url) return null;
+            const match = url.pathname.match(/^\/(?:[A-Za-z0-9_]{1,30}\/status|i\/web\/status|statuses)\/([1-9][0-9]{0,19})(?:\/(?:photo|video)\/[1-9][0-9]?)?\/?$/);
+            return match ? match[1] : null;
+          };
+          const visible = element => {
+            if (!element || !element.isConnected) return false;
+            const bounds = element.getBoundingClientRect();
+            if (bounds.width <= 0 || bounds.height <= 0) return false;
+            for (let node = element; node; node = node.parentElement) {
+              const css = getComputedStyle(node);
+              if (css.display === 'none' || css.visibility === 'hidden' ||
+                  css.visibility === 'collapse' || Number(css.opacity) === 0) return false;
+            }
+            return true;
+          };
+          const ownTimestamp = (time, article) => {
+            if (article.parentElement?.closest('article,[data-testid="quoteTweet"],[role="link"]')) return false;
+            for (let node = time; node && node !== article; node = node.parentElement) {
+              if (node.tagName === 'ARTICLE' || node.getAttribute('data-testid') === 'quoteTweet') return false;
+              if (node.tagName !== 'A' && node.getAttribute('role') === 'link') return false;
+              if (node.tagName === 'A') {
+                const linkedID = postID(node.getAttribute('href'));
+                if (linkedID && linkedID !== expectedPostID) return false;
+              }
+              if (node.parentElement === article) return true;
+            }
+            return false;
+          };
+          const hasExpectedXArticle = Array.from(document.querySelectorAll('article time')).slice(0,500).some(time => {
+            const link = time.closest('a[href]');
+            const article = time.closest('article');
+            return !!link && !!article && postID(link.getAttribute('href')) === expectedPostID &&
+              visible(article) && visible(time) && ownTimestamp(time, article);
+          });
+          const meta = property => document.querySelector('meta[property="' + property + '"]')?.getAttribute('content') || '';
+          const hasExpectedXCanonical = postID(document.querySelector('link[rel~="canonical"]')?.getAttribute('href')) === expectedPostID;
+          const hasExpectedXOpenGraphURL = postID(meta('og:url')) === expectedPostID;
+          const hasXSiteIdentity = ['x','twitter','x (formerly twitter)'].includes(meta('og:site_name').trim().toLowerCase()) &&
+            meta('og:type').trim().toLowerCase() === 'article';
+          const visibleMains = Array.from(document.querySelectorAll('main,[role="main"]')).slice(0,20).filter(visible);
+          const hasRenderedMain = visibleMains.length > 0;
+          const hasVisibleXLoginLink = visibleMains.some(main =>
+            Array.from(main.querySelectorAll('a[href]')).slice(0,100).some(link => {
+              const url = secureXURL(link.getAttribute('href'));
+              return !!url && url.origin === document.location.origin &&
+                /^\/(?:i\/flow\/login|login)\/?$/.test(url.pathname) && visible(link);
+            }));
+          const hasExpectedXSSRSignInPage = hasExpectedXCanonical && hasExpectedXOpenGraphURL &&
+            hasXSiteIdentity && hasRenderedMain && hasVisibleXLoginLink;
+          const hasExpectedSSRConversationID = Array.from(document.querySelectorAll('[id*="conversation:"]')).slice(0,100).some(element =>
+            Array.from(element.id.matchAll(/conversation:([0-9]+)/g))
+              .some(match => match[1] === expectedPostID));
           return {
             readyState: document.readyState,
             title: ['X','Twitter','Example Domain','Log in to X / X','Log in to Twitter / Twitter'].includes(document.title) ? document.title : '[nonstandard title omitted]',
@@ -281,6 +369,9 @@ private final class RuntimeBrowser {
             structuralSnippet: body ? Array.from(body.children).slice(0,12).map(e => '<' + e.tagName.toLowerCase() + '>').join(' ') : '',
             videoCount: document.querySelectorAll('video').length,
             hasReactRoot: !!document.getElementById('react-root'),
+            hasExpectedXArticle, hasExpectedXCanonical, hasExpectedXOpenGraphURL,
+            hasXSiteIdentity, hasRenderedMain, hasVisibleXLoginLink,
+            hasExpectedXSSRSignInPage, hasExpectedSSRConversationID,
             mentionsSignIn: /sign in|log in/i.test(text),
             mentionsUnavailable: /not available|doesn.t exist|something went wrong/i.test(text),
             mentionsRateLimit: /rate limit|too many requests/i.test(text)
