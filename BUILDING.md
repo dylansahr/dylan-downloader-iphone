@@ -2,7 +2,7 @@
 
 This native iPhone project targets iOS 17 or later and uses Swift 5 language mode with Apple's SwiftUI, UIKit, WebKit, Foundation and JavaScriptCore. The downloader runs on the phone; the build computer is not a download server.
 
-**Version 0.1.5, app build 6** extends **Save with Dylan** to URL-only shares from Chrome and other browsers. An unsigned IPA requires personal signing. Apple compilation and the required tests must pass before delivery; physical Chrome/Safari activation and the user's live download/export remain device checks.
+**Version 0.1.5, app build 6** extends **Save with Dylan** to URL-only shares from Chrome and other browsers. An unsigned IPA requires personal signing. Apple compilation and all required tests passed in build #10; physical Chrome/Safari activation and the user's live download/export remain device checks.
 
 ## Updating the installed app to 0.1.5
 
@@ -22,6 +22,16 @@ This native iPhone project targets iOS 17 or later and uses Swift 5 language mod
 The existing Safari scanner still reads only bounded media metadata from the open page. The action's foreground transfer validates the actual response, rejects pictures masquerading as videos, preserves bytes, and exports through Files. The extension stays under `PlugIns/` with identifier `app.dylan.downloader.safari-action`, `APPLICATION_EXTENSION_API_ONLY=YES`, and no App Groups or private app-launch trick.
 
 The required gate includes all earlier parser/file-validation and native WebKit/browser tests plus shared-link core tests and five native input/policy tests. The latter exercise URL representations, preferred page payloads, invalid/ambiguous input, timeout/cancellation, and video discovery after many pictures. Both app and action must compile for simulator and iPhone, and the IPA must pass strict checks of metadata, executables and shared resources. Matching Chrome's input shape does not prove physical Chrome Share dispatch or the user's authenticated media access.
+
+## Verified build: 0.1.5
+
+[Build #10](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40950599988) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Share action compiled for simulator and iPhone. The downloaded IPA passed checks for its metadata, executable bundles, shared resources and checksums; all **17 production Swift files plus the shared JavaScript** matched the build record.
+
+Built source: [`fe56a456408f9781807f354b42516aa7be013394`](https://github.com/Fureason/dylan-downloader-iphone/commit/fe56a456408f9781807f354b42516aa7be013394). Build #10 completed on **October 29, 2026 at 3:47 PM CDT**, in **10m12s**, using Xcode 26.3 (`17C529`), Swift 6.2.4 in Swift 5 language mode and the iOS 26.2 SDK. Hosted tests ran on an iPhone Air simulator with iOS 26.2. It was one build attempt; no gates were removed or weakened.
+
+The [unsigned IPA artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40950599988/artifacts/12932405819) includes the IPA, `SHA256SUMS` and `build-record.json`. The IPA is **789,526 bytes**, SHA-256 `1024ca0a2793469a67c830525b91ecdb8385029a215f8cf17424a35038aab659`. The GitHub artifact expires **November 5, 2026 at 2:46:59 PM CST**. Both bundles are version0.1.5/build6. The workflow run number10 is separate from the app build number6.
+
+The five new native fixtures use actual item providers and deterministic media input. They prove URL reception, preservation of signed URLs, page-payload precedence, input rejection, timeout/cancellation and cover filtering; they do not launch Chrome, share its authenticated session, or prove an end-to-end download on the physical phone.
 
 ## Previous verified build: 0.1.4
 

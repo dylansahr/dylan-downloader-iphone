@@ -4,9 +4,34 @@
 
 The user requested saving videos through Chrome's iPhone Share menu. The action now accepts the public URL attachment shape used by Chromium's iOS sharing code, while keeping valid Safari-style preprocessing payloads as the preferred input. URL-only shares use bounded public discovery; browser login is not transferred. A direct file or publicly exposed video may work, but no universal-player, streaming-assembly, DRM or authenticated-Chrome claim is made.
 
-Prepared verification includes 12 shared-link core tests and five native input/policy tests in addition to every earlier gate. Project configuration validation passes for 17 production Swift files, shared JavaScript and both app targets. Apple SDK compilation, execution and the final artifact are pending at this source checkpoint. Actual Chrome/Safari Share activation, personal signing and live download/export require device verification.
+[Build #10](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40950599988) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Share action compiled for simulator and iPhone. The downloaded IPA passed checks for its metadata, executable bundles, shared resources and checksums; all **17 production Swift files plus the shared JavaScript** matched the build record. Build #10 completed successfully on **October 29, 2026 at 3:47 PM CDT**. The first attempt passed; there were no reruns or weakened checks.
 
-The native input fixtures exercise URL and NSString representations, page-payload precedence, unsafe/ambiguous/malformed input, provider timeout/cancellation, and filtering many page pictures before finding the original video URL. They do not launch Chrome or access an authenticated account. Existing native WebKit and live public navigation probes remain required.
+### Actual build and test evidence
+
+- Source commit: `fe56a456408f9781807f354b42516aa7be013394`; run `40950599988`, job `123717393951`.
+- **66 package tests:** 25 core/file tests,8 page-scanner parser tests,12 shared-link tests and21 X/input tests; zero failures.
+- **15 hosted native tests:** 3 live public-navigation probes and12 deterministic browser/scanner/shared-input tests; zero failures. All15 required evidence reports were present.
+- New native reports: `shared-url-input` (NSURL and NSString representations, signed URL preserved), `shared-page-precedence` (one page candidate preferred over a different URL), `shared-input-invalid` (six rejected cases), `shared-input-cancel` (cancellation and timeout), and `shared-link-video-policy` (one video found after300 ignored pictures).
+- Simulator and iPhone app/action builds both reported `BUILD SUCCEEDED`; native tests reported `TEST SUCCEEDED`.
+- Xcode26.3 (`17C529`), Apple Swift6.2.4 in Swift5 language mode, iPhone SDK26.2, iPhone Air simulator on iOS26.2.
+- Total workflow10m12s; job10m8s. The simulator's startup migration message did not prevent successful native execution. Existing Swift5 concurrency and AppIntents metadata warnings were nonfatal; no new shared-input compiler error occurred.
+
+The native input fixtures exercise actual `NSItemProvider` loading, but do not launch Chrome or use an authenticated account. Existing native WebKit and public X navigation probes remained required; the public X probe's visible sign-in page is not evidence of media access.
+
+### Downloaded artifact validation
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `DylanDownloader-0.1.5-unsigned.ipa` | 789,526 | `1024ca0a2793469a67c830525b91ecdb8385029a215f8cf17424a35038aab659` |
+| `DylanDownloader-iPhone-build-10.zip` | 793,794 | `b5b3d8fa8383a0d88c3c5c3d2257c79d73d093c0a6fd0dd6d95ed1629f32f028` |
+
+The outer archive's GitHub digest/size, CRCs, safe member paths, inner IPA checksum, `SHA256SUMS`, release version and source-commit record all agree. Both executable bundles are unsigned arm64 with the unchanged IDs, matching0.1.5/build6 metadata, matching JavaScript/privacy resources, no unexpected bundle, no provisioning profile and no XCTest bundle. All18 production source hashes match the local built source.
+
+The [IPA artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40950599988/artifacts/12932405819), ID12932405819, expires **November 5, 2026 at 2:46:59 PM CST**. Runtime artifact12930594762 is162,435 bytes with SHA-256 `e48c547fdb57d850ad3797c1ddc1943529752d0d13396e75a1e81bfc5d51e6f4` and one-day retention. Build record timestamp: `2026-10-29T20:46:57.004337+00:00`.
+
+### Remaining device checks
+
+Personal AltStore signing with the extension retained, Chrome/Safari Share-menu activation, any Chrome preprocessing delivery, actual authenticated media downloading and Files export on the user's phone remain unverified. The extension does not inherit either browser's login, repair embedded X login, assemble playback streams, or claim live Instagram Reel success. It remains a foreground download flow. The final documentation update changes only README, BUILDING and VERIFICATION; the shipped source is the commit above.
 
 ## 0.1.4, app build 5 — Safari Share download action
 

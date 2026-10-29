@@ -6,11 +6,11 @@ A personal native iPhone downloader. Download processing happens on the iPhone; 
 
 The action first uses an exposed webpage payload when a browser supplies one. When it receives only a URL, it looks for publicly available media or a directly linked file. This does not transfer Chrome's login or guarantee that every video player exposes a downloadable file. The Safari page-scanner route remains available. Preview images, avatars and Reel covers are not substituted for videos.
 
-The source and required tests are prepared for the Apple build. Native compilation and the release artifact must pass before this version is delivered. Physical Chrome/Safari Share activation and the user's actual download/export remain unverified. See `VERIFICATION.md` for the release evidence and its limits.
+[Build #10](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40950599988) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Share action compiled for simulator and iPhone. The downloaded IPA passed checks for its metadata, executable bundles, shared resources and checksums; all **17 production Swift files plus the shared JavaScript** matched the build record. Physical Chrome/Safari Share activation, personal signing and the user's actual download/export remain unverified. See `VERIFICATION.md` for the full release evidence and its limits.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.5-unsigned.ipa` to **Files** on your iPhone.
+1. Save `DylanDownloader-0.1.5-unsigned.ipa` to **Files** on your iPhone. It is also inside the [verified build #10 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40950599988/artifacts/12932405819).
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open **Dylan Downloader** once, then use the Chrome or Safari steps below.
