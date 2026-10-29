@@ -2,25 +2,33 @@
 
 This is a native iPhone source project targeting iOS 17 or later. It uses Swift 5 language mode and Apple's SwiftUI, WebKit, Foundation and JavaScriptCore frameworks. The downloader runs on the phone after installation; the build computer is not a downloader server.
 
-**The source ZIP is not an installable app.** Version **0.1.2, app build 3** passed its Apple build, Core tests and actual iOS Simulator browser gate in build #7 and produced a verified **unsigned IPA**. The IPA still needs signing for your device. Physical-iPhone installation, authenticated browsing and media download/export with 0.1.2 remain unverified. The exact results and limits are recorded in `VERIFICATION.md`.
+**The source ZIP is not an installable app.** Version **0.1.3, app build 4** is being prepared; its required Apple build and native checks are pending. Do not treat this source draft as a verified IPA. The completed 0.1.2 build is preserved below as history. An unsigned IPA needs personal signing for your device.
 
-## Updating the installed app to 0.1.2
+## Updating the installed app to 0.1.3
 
-1. Save `DylanDownloader-0.1.2-unsigned.ipa` from the successful build listed in `VERIFICATION.md` to **Files** on your iPhone.
-2. Open **AltStore Classic → My Apps**, use its add/import control, and select the IPA. Use the **same Apple account** as the installed app and keep AltServer reachable for signing.
+1. Once its successful build is listed in `VERIFICATION.md`, save `DylanDownloader-0.1.3-unsigned.ipa` to **Files** on your iPhone.
+2. Open **AltStore Classic → My Apps**, use its add/import control, and select the IPA. Use the **same Apple account** and configured signing method: Remote AltServer with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. Open **Dylan Downloader** when the update finishes.
 
 **Do not delete the app to update it.** Deletion can remove its downloaded files. You do not need to repeat GitHub setup or compile the app yourself.
 
-The app keeps the same bundle identifier and storage layout. Once installed, paste the individual post in **Add link → Inspect link**. If public lookup fails, the **Open post in Browser** button appears directly below the error. Sign in there if X asks, play the animation, then tap **Find media → X GIF · MP4 original → Download selected file**. In **Downloads**, use **Share file → Save to Files**. Browsing a profile remains supported; finding media requires opening the individual post.
+The app keeps the same bundle identifier and storage layout. Paste the individual post in **Add link → Download**. A single verified direct file or exact-post public X attachment goes straight to **Downloads**; other results stay available for review. If public lookup fails, **Open post in Browser** remains available. When X permits viewing, play the animation and use **Find media → X GIF · MP4 original → Download selected file**. Then use **Downloads → Share file → Save to Files**.
 
-## Verified build: 0.1.2
+## 0.1.3 scope and release gate
+
+The change simplifies the main download action and adds **Sign-in help** for X login pages. Generic webpages, multiple files and unsupported streams do not auto-queue. An empty browser scan retains a useful public-lookup failure, including a rate limit, and HTTP 429 receives clearer guidance. The anonymous public lookup, authentication, cookie scope, WebKit configuration and retry behavior are unchanged.
+
+The screenshot shows X's own temporary-login warning on a loaded page. It does not establish a new app authentication defect or a guaranteed recovery time. Updating the downloader cannot lift that restriction. Follow [X's login help](https://help.x.com/en/managing-your-account/locked-out-after-too-many-login-attempts); logged-out access to [age-restricted content](https://help.x.com/en/rules-and-policies/notices-on-x) is not guaranteed.
+
+The native browser gate below, Core tests, simulator/device builds and IPA validation must pass for 0.1.3. Final counts and artifact metadata belong in `VERIFICATION.md`; they are pending in this draft.
+
+## Historical verified build: 0.1.2
 
 [Private Actions build #7](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40778207728), job `123132893566`, succeeded on **October 28, 2026**, for source commit [`ed38de60970dcdea17752661605b11a75de5710a`](https://github.com/Fureason/dylan-downloader-iphone/commit/ed38de60970dcdea17752661605b11a75de5710a). All **32 Core tests** and **5 hosted native browser tests** passed with zero failures. The browser tests ran on an **iPhone Air simulator with iOS 26.2**, using **Xcode 26.3**. The complete simulator and iPhone Release builds and IPA structural validation also passed.
 
 The exact reported X post returned **HTTP 200**, committed once and rendered X's genuine sign-in page identifying that post, with no navigation cancellations or failures. There was no video in the logged-out response. This confirms the reproduced blank-page regression is fixed in the tested simulator; it does not verify authenticated downloading on the user's phone.
 
-Download the [DylanDownloader-iPhone-unsigned-7 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40778207728/artifacts/12855099968) and extract `DylanDownloader-0.1.2-unsigned.ipa`, `SHA256SUMS` and `build-record.json`. The artifact expires on **November 4, 2026, at 22:23:58 UTC**. The IPA is **527,323 bytes**; its checksums, downloaded structure, build record and all **11 production Swift source hashes** were verified. See `VERIFICATION.md` for the exact values. GitHub's workflow number **#7** is separate from the app build number **3**.
+The historical [DylanDownloader-iPhone-unsigned-7 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40778207728/artifacts/12855099968) contains `DylanDownloader-0.1.2-unsigned.ipa`, `SHA256SUMS` and `build-record.json`. It expires on **November 4, 2026, at 22:23:58 UTC**. The IPA is **527,323 bytes**; its checksums, downloaded structure, build record and all **11 production Swift source hashes** were verified. See `VERIFICATION.md` for the exact values. GitHub's workflow number **#7** is separate from the app build number **3**.
 
 ## 0.1.2 browser fix and required runtime gate
 
@@ -91,7 +99,7 @@ The script validates the project and assets, runs the portable core tests, compi
 
 On success, `dist/` contains:
 
-- `DylanDownloader-0.1.2-unsigned.ipa` — the arm64 iPhone app, ready for your signing tool.
+- `DylanDownloader-0.1.3-unsigned.ipa` — the arm64 iPhone app, ready for your signing tool.
 - `SHA256SUMS` — the IPA's SHA-256 checksum.
 - `build-record.json` — the Xcode/Swift/SDK versions, source hashes, and checks that ran. It explicitly records that installation and iPhone behavior are still untested.
 
@@ -130,18 +138,18 @@ The two official actions are pinned to complete commit hashes verified against t
 
 GitHub's runner image can change over time. If the selected Xcode path is removed, use the official [macOS runner inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md) to update `DEVELOPER_DIR` to an installed compatible Xcode version, then review the build log and build record. Never silently replace the Apple SDK with a third-party download.
 
-## Sign and install with AltStore Classic
+## Sign and update with AltStore Classic
 
-Use **AltStore Classic with AltServer** for a personal IPA. This is separate from AltStore PAL's marketplace distribution process.
+Use **AltStore Classic** to sign a personal IPA. Keep the existing Dylan Downloader installation and Apple account. Choose the signing route you use:
 
-1. Follow AltStore's official [Windows setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) or [Mac setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos) instructions. Those instructions cover the current Apple software dependencies, device trust, and installing AltStore on the phone.
-2. Keep AltServer available on your computer, connect the iPhone as directed, and enable Developer Mode when iOS requests it.
-3. Transfer `DylanDownloader-0.1.2-unsigned.ipa` into Files on your iPhone. In AltStore Classic's **My Apps** tab, use the add/import control to select the IPA. AltStore/AltServer signs it using the Apple account you supply to that software.
-4. Open Dylan Downloader and run the device checks below. Your downloads run on the iPhone; AltServer is needed for signing and refreshing the installation, not for fetching media.
+- **Remote AltServer:** [Classic 2.3 and later](https://faq.altstore.io/release-notes/altstore) supports installation and refresh without your home computer running. In AltStore Settings, follow **Set up Remote AltServer**, then connect to **Wi-Fi and LocalDevVPN** as its [official guide](https://faq.altstore.io/altstore-classic/remote-altservers) directs. AltStore's [iOS 27 announcement](https://bsky.app/profile/altstore.io/post/3mviuyldlt22q) confirms fully on-device setup; older systems may require the guide's computer-pairing step.
+- **Your configured home AltServer:** keep it reachable while signing or refreshing. This remains an alternative if you already use it; no Mac is required for the Windows route.
+
+Once the 0.1.3 IPA is verified, save it in Files and select it with the add/import control in **AltStore Classic → My Apps**. Open Dylan Downloader after the update. Your media downloads run on the iPhone independently of either signing route.
 
 With a free Apple account, AltStore documents a seven-day app expiration and a three-active-app limit. Refresh before expiry using AltStore/AltServer; otherwise the app will stop opening until refreshed. See [AltStore's Getting Started guide](https://faq.altstore.io/altstore-classic/your-altstore) and [active-app limits](https://faq.altstore.io/altstore-classic/activating-apps). Account limits and installation steps can change; follow the current official instructions.
 
-For refresh with your Windows PC off, current AltStore Classic offers [Remote AltServers](https://faq.altstore.io/altstore-classic/remote-altservers). Its setup pairs the phone with a computer once and installs LocalDevVPN; subsequent remote signing/refresh requires Wi-Fi and LocalDevVPN. This Wi-Fi requirement applies to remote refresh, not to the downloader's ordinary media transfers. [Current AltStore Classic releases](https://faq.altstore.io/release-notes/altstore) require iOS 17.4 or later, although Dylan Downloader's own deployment target is iOS 17.
+The Remote AltServer Wi-Fi requirement concerns signing and refresh, not ordinary media transfers. [Current AltStore Classic releases](https://faq.altstore.io/release-notes/altstore) require iOS 17.4 or later; Dylan Downloader itself targets iOS 17.
 
 Keep an exported copy of important downloads in Files. Removing an iOS app can remove its private data. Refreshing an existing installation and deleting/reinstalling it are different operations.
 
@@ -193,6 +201,7 @@ The portable Swift package excludes the iOS-only download store and all UI. On a
 | No Run workflow button | Put the workflow file on the repository's default branch and confirm that Actions is enabled for the repository. |
 | GitHub cannot find the configured Xcode version | Consult its official runner inventory, update the explicit Xcode path, and rerun. |
 | AltStore says the app cannot be opened or has expired | Follow its official refresh/signing instructions; a successful compile does not refresh an expired signature. |
+| X says it has temporarily limited login | Pause repeated attempts and follow X's login help. This app update cannot clear X's restriction or promise a recovery time. |
 | A site finds no downloadable media | This native preview discovers accessible direct media; it does not contain desktop yt-dlp, HLS/DASH reconstruction, or paywall/DRM circumvention. |
 
 Official references: [Apple command-line build documentation](https://developer.apple.com/library/archive/technotes/tn2339/_index.html), [Apple signing workflow](https://help.apple.com/xcode/mac/current/en.lproj/dev60b6fbbc7.html), [manual GitHub workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-running-a-workflow), and the AltStore and runner links above.

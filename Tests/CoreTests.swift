@@ -24,6 +24,67 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(MediaDiscovery.kind(for: URL(string: "https://example.com/get")!, mimeType: "IMAGE/GIF"), .image)
     }
 
+    func testAutomaticDownloadPreservesOneDirectFileAndItsSignedURL() {
+        let url = URL(string: "https://cdn.example.com/original.gif?sig=a%2Bb%26c&name=original")!
+        let candidate = MediaCandidate(url: url, title: "Original GIF", kind: .image, mimeType: "image/gif")
+        XCTAssertEqual(MediaDiscovery.automaticDownloadCandidate(in: [candidate], requestedURL: url), candidate)
+        // An extensionless link may resolve to a direct file on another host.
+        XCTAssertEqual(MediaDiscovery.automaticDownloadCandidate(in: [candidate], requestedURL: URL(string: "https://example.com/download/one")!), candidate)
+        XCTAssertEqual(candidate.url.absoluteString, "https://cdn.example.com/original.gif?sig=a%2Bb%26c&name=original")
+    }
+
+    func testAutomaticDownloadRequiresExactlyOneSafeCompleteResult() {
+        let photo = MediaCandidate(url: URL(string: "https://example.com/photo.jpg")!, title: "Photo", kind: .image)
+        let movie = MediaCandidate(url: URL(string: "https://example.com/movie.mp4")!, title: "Movie", kind: .video)
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: [], requestedURL: page))
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: [photo, movie], requestedURL: page))
+        let rejected = [
+            MediaCandidate(url: movie.url, title: "Unsupported", kind: .stream),
+            MediaCandidate(url: URL(string: "https://example.com/movie.m3u8")!, title: "Playlist", kind: .video, mimeType: "video/mp4"),
+            MediaCandidate(url: movie.url, title: "DASH", kind: .video, mimeType: "application/dash+xml"),
+            MediaCandidate(url: URL(string: "blob:https://example.com/player")!, title: "Player", kind: .video),
+            MediaCandidate(url: URL(string: "http://example.com/movie.mp4")!, title: "Unsecured", kind: .video),
+            MediaCandidate(url: URL(string: "https://name:secret@example.com/movie.mp4")!, title: "Credentials", kind: .video)
+        ]
+        for candidate in rejected {
+            XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: [candidate], requestedURL: page), candidate.title)
+            // Count all results: a photo cannot substitute for a missing movie.
+            XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: [photo, candidate], requestedURL: page), candidate.title)
+        }
+    }
+
+    func testAutomaticDownloadLeavesALoneWebpagePreviewForReview() {
+        let found = MediaDiscovery.candidates(in: #"<meta property="og:image" content="/logo.jpg">"#, pageURL: page)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: page))
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: URL(string: "https://example.com/short")!))
+    }
+
+    func testAutomaticDownloadRequiresMetadataForTheRequestedXPost() throws {
+        let post = URL(string: "https://x.com/example/status/1234567890123456789")!
+        let signedURL = "https://video.twimg.com/tweet_video/FixtureGIF.mp4?sig=a%2Bb%26c"
+        let payload: [String: Any] = [
+            "id_str": "1234567890123456789",
+            "mediaDetails": [["type": "animated_gif", "video_info": ["variants": [[
+                "content_type": "video/mp4", "url": signedURL
+            ]]]]]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let found = try XPostDiscovery.candidates(in: data, for: post)
+        let selected = try XCTUnwrap(MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: post))
+        XCTAssertEqual(selected.url.absoluteString, signedURL)
+        XCTAssertEqual(selected.sourcePageURL, post)
+        XCTAssertEqual(MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: URL(string: "https://twitter.com/example/status/1234567890123456789/video/1")!), selected)
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: URL(string: "https://x.com/example/status/9876543210987654321")!))
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: URL(string: "https://example.com/short")!))
+
+        var unscoped = selected
+        unscoped.sourcePageURL = nil
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: [unscoped], requestedURL: post))
+        unscoped.sourcePageURL = URL(string: "https://x.com.example.org/example/status/1234567890123456789")!
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: [unscoped], requestedURL: post))
+    }
+
     func testPageDiscoveryHandlesActualMediaRelativeURLsAndJSONLD() throws {
         let html = #"""
         <html><head><title>My &amp; clip</title>

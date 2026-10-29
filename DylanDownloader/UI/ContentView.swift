@@ -70,6 +70,7 @@ private struct AddLinkView: View {
     @State private var isInspecting = false
     @State private var didInspect = false
     @State private var inspectionTask: Task<Void, Never>?
+    @State private var inspectionGeneration = UUID()
     @FocusState private var linkFocused: Bool
 
     private var selectedCandidates: [MediaCandidate] {
@@ -102,8 +103,8 @@ private struct AddLinkView: View {
                         HStack(spacing: 14) {
                             ProgressView().tint(DDTheme.mint)
                             VStack(alignment: .leading, spacing: 5) {
-                                Text("Looking for source files…").font(.subheadline.weight(.semibold))
-                                Text("Reading the link you supplied.").font(.footnote).foregroundStyle(DDTheme.muted)
+                                Text("Finding your download…").font(.subheadline.weight(.semibold))
+                                Text("Checking the link you supplied.").font(.footnote).foregroundStyle(DDTheme.muted)
                             }
                             Spacer()
                             Button("Cancel") { cancelInspection() }
@@ -118,15 +119,14 @@ private struct AddLinkView: View {
                 }
 
                 if candidates.isEmpty && !isInspecting && failedXPostURL == nil {
-                    browserCard
+                    browserButton
                 }
 
-                DDInfoNote(
-                    icon: "checkmark.seal",
-                    title: "Keep the file as it is",
-                    message: "Downloads keep the source bytes. GIFs keep their animation; videos stay videos. This version doesn’t convert or re-encode media."
-                )
-                .padding(.horizontal, 3)
+                Text("Files keep their source quality. GIF files keep their animation; X GIFs are saved as MP4 videos.")
+                    .font(.footnote)
+                    .foregroundStyle(DDTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 3)
             }
             .padding(20)
             .padding(.bottom, 22)
@@ -142,12 +142,9 @@ private struct AddLinkView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .onChange(of: link) { oldValue, newValue in
             guard oldValue != newValue, !isInspecting else { return }
-            candidates = []
-            selectedIDs = []
-            inspectedURL = nil
-            errorMessage = nil
-            didInspect = false
+            resetResults()
         }
+        .onDisappear { cancelInspection() }
     }
 
     private var heading: some View {
@@ -162,7 +159,7 @@ private struct AddLinkView: View {
             Text("Save the source.")
                 .font(.system(.largeTitle, design: .rounded, weight: .bold))
                 .minimumScaleFactor(0.75)
-            Text("Paste a post or file link. Tap Inspect link, then download the file you want.")
+            Text("Paste a post or file link, then tap Download.")
                 .font(.subheadline)
                 .foregroundStyle(DDTheme.muted)
                 .lineSpacing(4)
@@ -198,13 +195,15 @@ private struct AddLinkView: View {
                     .background(DDTheme.inset, in: RoundedRectangle(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(DDTheme.line) }
                     .accessibilityLabel("Media or webpage HTTPS link")
-                    .onSubmit { inspectLink() }
-                Button(action: inspectLink) {
-                    Label("Inspect link", systemImage: "magnifyingglass")
+                    .onSubmit { downloadLink() }
+                if candidates.isEmpty {
+                    Button(action: downloadLink) {
+                        Label("Download", systemImage: "arrow.down.to.line")
+                    }
+                    .buttonStyle(DDPrimaryButtonStyle())
+                    .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isInspecting)
                 }
-                .buttonStyle(DDPrimaryButtonStyle())
-                .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isInspecting)
-                Text("X posts are checked for their attached media. Support for other pages depends on the site.")
+                Text("If there’s a choice, pick the files you want. Some pages need Browser.")
                     .font(.caption)
                     .foregroundStyle(DDTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -228,10 +227,9 @@ private struct AddLinkView: View {
                 )
             }
             Button {
-                for candidate in selectedCandidates { downloads.enqueue(candidate) }
-                onQueued()
+                queueCandidates(selectedCandidates)
             } label: {
-                Label(selectedCandidates.isEmpty ? "Choose a file above" : (selectedCandidates.count == 1 ? "Download selected file" : "Download \(selectedCandidates.count) files"), systemImage: "arrow.down.to.line")
+                Label(selectedCandidates.isEmpty ? "Choose a file above" : (selectedCandidates.count == 1 ? "Download file" : "Download \(selectedCandidates.count) files"), systemImage: "arrow.down.to.line")
             }
             .buttonStyle(DDPrimaryButtonStyle())
             .disabled(selectedCandidates.isEmpty)
@@ -249,40 +247,28 @@ private struct AddLinkView: View {
         DDPanel {
             DDInfoNote(
                 icon: "doc.text.magnifyingglass",
-                title: "No direct files found yet",
-                message: "Open the page in Browser, sign in if needed, then play or reveal the media and tap Find media. Some pages expose only streaming players or protected content."
+                title: "No downloadable file found",
+                message: "Open the page in Browser, play its media, then tap Find media. Some sites only provide unsupported streams or protected content."
             )
         }
     }
 
-    private var browserCard: some View {
-        DDPanel {
-            VStack(alignment: .leading, spacing: 17) {
-                DDInfoNote(
-                    icon: "globe",
-                    title: "Need to open the page first?",
-                    message: "Open Browser, sign in if needed, and play the animation. Then tap Find media."
-                )
-                Button {
-                    if link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        openBrowser(nil)
-                    } else {
-                        do { openBrowser(try MediaDiscovery.inputURL(link)) }
-                        catch { errorMessage = error.localizedDescription }
-                    }
-                } label: {
-                    HStack {
-                        Text("Open Browser")
-                        Spacer()
-                        Image(systemName: "arrow.up.right")
-                    }
-                }
-                .buttonStyle(DDSecondaryButtonStyle())
+    private var browserButton: some View {
+        Button {
+            if link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                openBrowser(nil)
+            } else {
+                do { openBrowser(try MediaDiscovery.inputURL(link)) }
+                catch { errorMessage = error.localizedDescription }
             }
+        } label: {
+            Label("Open Browser", systemImage: "globe")
+                .frame(maxWidth: .infinity)
         }
+        .buttonStyle(DDSecondaryButtonStyle())
     }
 
-    private func inspectLink() {
+    private func downloadLink() {
         guard !isInspecting else { return }
         linkFocused = false
         let url: URL
@@ -298,25 +284,61 @@ private struct AddLinkView: View {
         inspectedURL = url
         didInspect = false
         isInspecting = true
+        let generation = UUID()
+        let submittedLink = link
+        inspectionGeneration = generation
         inspectionTask = Task { @MainActor in
+            defer {
+                if inspectionGeneration == generation {
+                    isInspecting = false
+                    inspectionTask = nil
+                }
+            }
             do {
                 let found = try await MediaDiscovery.inspect(url)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, inspectionGeneration == generation,
+                      inspectedURL == url, link == submittedLink else { return }
                 candidates = found
                 if let first = found.first(where: { $0.kind != .stream }) { selectedIDs = [first.id] }
                 didInspect = true
+                if let single = MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: url) {
+                    queueCandidates([single])
+                }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, inspectionGeneration == generation,
+                      inspectedURL == url, link == submittedLink else { return }
                 errorMessage = error.localizedDescription
             }
-            isInspecting = false
-            inspectionTask = nil
         }
     }
 
     private func cancelInspection() {
+        inspectionGeneration = UUID()
         inspectionTask?.cancel()
         inspectionTask = nil
         isInspecting = false
+    }
+
+    private func resetResults() {
+        candidates = []
+        selectedIDs = []
+        inspectedURL = nil
+        errorMessage = nil
+        didInspect = false
+    }
+
+    private func queueCandidates(_ chosen: [MediaCandidate]) {
+        guard !chosen.isEmpty else { return }
+        cancelInspection()
+        let previousIDs = Set(downloads.items.map(\.id))
+        for candidate in chosen { downloads.enqueue(candidate) }
+        // Keep the link and choices if the queue refused every file. Its
+        // existing notice explains a duplicate, storage error or queue limit.
+        guard downloads.items.contains(where: {
+            !previousIDs.contains($0.id) && ($0.status == .queued || $0.status == .downloading)
+        }) else { return }
+        link = ""
+        resetResults()
+        onQueued()
     }
 }

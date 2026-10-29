@@ -41,7 +41,7 @@ jobs:
         with:
           name: DylanDownloader-iPhone-unsigned-${{ github.run_number }}
           path: |
-            dist/DylanDownloader-0.1.2-unsigned.ipa
+            dist/DylanDownloader-0.1.3-unsigned.ipa
             dist/build-record.json
             dist/SHA256SUMS
           if-no-files-found: error
@@ -62,6 +62,6 @@ jobs:
         run: |
           {
             printf '%s\n' '### Unsigned IPA ready for your signing tool' ''
-            printf '%s\n' 'Download the artifact, extract it, and import the IPA into AltStore Classic using your own AltServer and Apple account.' ''
+            printf '%s\n' 'Download the artifact, extract it, and import the IPA into your existing AltStore Classic setup. Use your configured Remote AltServer, or a reachable AltServer on your computer, with your own Apple account.' ''
             printf '%s\n' 'Browser runtime tests, the live X page probe, core tests, and simulator/device compilation passed. Personal signing, installation, and physical-iPhone behavior still need to be checked.'
           } >> "$GITHUB_STEP_SUMMARY"

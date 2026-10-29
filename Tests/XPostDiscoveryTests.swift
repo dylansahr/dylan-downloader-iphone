@@ -65,6 +65,43 @@ final class XPostDiscoveryTests: XCTestCase {
         }
     }
 
+    func testSignInHelpRecognizesOnlyTrustedXLoginPages() {
+        let accepted = [
+            "https://x.com/login",
+            "https://www.x.com/login/",
+            "https://x.com:443/i/flow/login?redirect_after_login=%2Fhome",
+            "https://mobile.twitter.com/i/flow/login",
+            "https://x.com/i/jf/onboarding/web?mode=login",
+            "https://x.com/i/jf/onboarding/web/?mode=login&redirect_after_login=%2Fhome"
+        ]
+        for value in accepted {
+            XCTAssertTrue(XPostDiscovery.isLoginURL(URL(string: value)!), value)
+        }
+
+        let rejected = [
+            "http://x.com/login",
+            "https://x.com.evil.example/login",
+            "https://evil-x.com/login",
+            "https://x.com@evil.example/login",
+            "https://name:secret@x.com/login",
+            "https://x.com:8443/login",
+            "https://help.x.com/login",
+            "https://x.com/%6Cogin",
+            "https://x.com/login/extra",
+            "https://x.com/home?next=/login",
+            "https://x.com/example/status/\(postID)",
+            "https://x.com/i/jf/onboarding/web",
+            "https://x.com/i/jf/onboarding/web?mode=signup",
+            "https://x.com/i/jf/onboarding/web?mode=login&mode=signup",
+            "https://x.com/i/jf/onboarding/web?mode=login&mode=login",
+            "https://x.com/i/jf/onboarding/web?mode=loginExtra",
+            "https://x.com/i/jf/onboarding/web/extra?mode=login"
+        ]
+        for value in rejected {
+            XCTAssertFalse(XPostDiscovery.isLoginURL(URL(string: value)!), value)
+        }
+    }
+
     func testTypedWebsiteAddressesOpenAsHTTPSWithoutLosingTheirQuery() throws {
         let cases = [
             "x.com/example": "https://x.com/example",
@@ -208,6 +245,24 @@ final class XPostDiscoveryTests: XCTestCase {
         for data in invalid {
             XCTAssertThrowsError(try XPostDiscovery.candidates(in: data, for: post)) { error in
                 XCTAssertFalse(error.localizedDescription.isEmpty)
+            }
+        }
+    }
+
+    func testPublicDiscoveryFailuresKeepTheirSpecificErrorTypes() throws {
+        let streamingOnly = movie(variants: [[
+            "content_type": "application/x-mpegURL",
+            "url": "https://video.twimg.com/master.m3u8"
+        ]])
+        let cases: [(Data, XPostDiscoveryError)] = [
+            (Data("{}".utf8), .unavailable),
+            (try response(media: []), .noAttachments),
+            (try response(media: [streamingOnly]), .noDirectVideo),
+            (Data(repeating: 0x20, count: XPostDiscovery.maximumResponseBytes + 1), .responseTooLarge)
+        ]
+        for (data, expected) in cases {
+            XCTAssertThrowsError(try XPostDiscovery.candidates(in: data, for: post)) { error in
+                XCTAssertEqual(error as? XPostDiscoveryError, expected)
             }
         }
     }

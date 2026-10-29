@@ -113,6 +113,24 @@ enum MediaDiscovery {
         return found
     }
 
+    /// Use only after a successful `inspect` call, never for browser DOM rows.
+    /// A page's lone image may be a logo or preview. Only direct-file results
+    /// and metadata belonging to the exact requested X post can skip review.
+    static func automaticDownloadCandidate(in candidates: [MediaCandidate], requestedURL: URL) -> MediaCandidate? {
+        guard candidates.count == 1, let candidate = candidates.first,
+              let requestedURL = try? validatedURL(requestedURL.absoluteString),
+              let fileURL = try? validatedURL(candidate.url.absoluteString),
+              fileURL.scheme == "https", fileURL == candidate.url,
+              candidate.kind != .stream, kind(for: fileURL, mimeType: candidate.mimeType) != .stream else { return nil }
+        if let requestedPostID = XPostDiscovery.postID(for: requestedURL) {
+            guard let sourcePageURL = candidate.sourcePageURL,
+                  XPostDiscovery.postID(for: sourcePageURL) == requestedPostID else { return nil }
+            return candidate
+        }
+        guard !XPostDiscovery.isWebsiteURL(requestedURL), candidate.sourcePageURL == nil else { return nil }
+        return candidate
+    }
+
     static func candidates(in html: String, pageURL: URL) -> [MediaCandidate] {
         guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes,
               let safePageURL = try? validatedURL(pageURL.absoluteString) else { return [] }

@@ -1,8 +1,26 @@
-# Verification record — iPhone preview 0.1.2
+# Verification record — iPhone preview 0.1.3
 
-## 0.1.2, app build 3 — browser regression and release gate
+## 0.1.3, app build 4 — simpler downloads and X login guidance
 
-**Actions build #7 passed on October 28, 2026:** 32 Core tests, 5 hosted native browser tests, complete simulator/device compilation and IPA validation. The downloaded IPA and all 11 production Swift source hashes were independently checked. The exact reported X URL loaded its genuine post-specific sign-in page in the iPhone Simulator. Physical-iPhone installation, authenticated media access, downloading/exporting and background behavior remain unverified.
+**Pending the required Apple build and native checks.** This source update is not yet a verified release IPA. The completed 0.1.2 evidence is retained below.
+
+The user's latest screenshot, `IMG_0208`, shows a loaded X webpage reporting: “We've temporarily limited your login. Please try again later.” It establishes that X displayed a restriction, not its exact cause, duration or a new app authentication defect. [X documents an approximately one-hour failed-attempt lock](https://help.x.com/en/managing-your-account/locked-out-after-too-many-login-attempts); that timing is not a guaranteed recovery period for this screenshot's message. X also documents [account and age conditions for viewing adult content](https://help.x.com/en/rules-and-policies/notices-on-x). The app cannot lift those restrictions or guarantee anonymous access to affected posts.
+
+### Changes prepared
+
+- **Add link → Download** automatically queues only one eligible validated direct file or one attachment verified for the exact requested public X post, then opens Downloads. Generic webpage results, multiple candidates, shortened links that do not identify the post, and unsupported streams remain subject to review. A rejected queue insertion keeps the link and choices; canceling or leaving the tab invalidates the pending inspection.
+- **Sign-in help** opens the **X sign-in help** sheet on recognized, trusted X login URLs. This is contextual guidance, not automatic detection of a particular website error. Empty DOM fallback retains useful public-discovery errors, including rate limits, and HTTP 429 has clearer wording. No account restriction is bypassed.
+- The public discovery route remains anonymous. No authentication flow, user-agent strategy, cookie handling, network endpoint or automatic retry behavior is changed.
+- Update instructions now include AltStore Classic's supported Remote AltServer route instead of requiring the user's PC for every update. The official [Remote AltServer guide](https://faq.altstore.io/altstore-classic/remote-altservers), [2.3 release notes](https://faq.altstore.io/release-notes/altstore) and [iOS 27 on-device setup announcement](https://bsky.app/profile/altstore.io/post/3mviuyldlt22q) support the revised guidance. The user's configured home AltServer remains an option.
+
+### Final 0.1.3 Apple build details
+
+<!-- FINAL_0_1_3_BUILD_DETAILS -->
+**Pending.** Replace this paragraph only after the required native gate and build succeed and the downloaded artifact is validated. Record the run/job, exact source commit, actual Core/runtime test results, Apple toolchain and simulator, device compilation, artifact identity and expiration, IPA/ZIP sizes and checksums, and build-record/source-hash verification. Do not infer successful authentication or media access from a loaded sign-in page. Personal signing, physical-iPhone download/export, background behavior and recovery from X's restriction remain unverified.
+
+## Historical release: 0.1.2, app build 3 — browser regression and release gate
+
+**Actions build #7 passed on October 28, 2026:** 32 Core tests, 5 hosted native browser tests, complete simulator/device compilation and IPA validation. The downloaded IPA and all 11 production Swift source hashes were independently checked. The exact reported X URL loaded its genuine post-specific sign-in page in the iPhone Simulator. Physical-iPhone installation, authenticated media access, downloading/exporting and background behavior had not been verified at that release.
 
 This update addresses a reproduced failure in the installed 0.1.1 browser. The user supplied the exact post `https://x.com/gummitonic/status/2115090090796228984` and screenshots showing both an unavailable public-media lookup and a blank browser with the unsupported-navigation warning. These are distinct stages: a public lookup may legitimately provide no media, but the browser must still load an accessible webpage so the user can sign in and play it.
 
@@ -213,11 +231,11 @@ The app-owned JavaScript was checked for video/audio/GIF sources, poster separat
 
 ## Checks still required
 
-Version 0.1.2 has not yet been personally signed, installed, or exercised on the user's physical iPhone. The release gate above records the completed iOS Simulator browser checks. Background download/relaunch behavior, in-app browser authentication, original-file download/export, accessibility and broader visual presentation still need device checks. Core package tests do not execute the iOS-only background-session implementation.
+Version 0.1.3 has not yet passed its required Apple gate or been personally signed and exercised on the user's physical iPhone. Background download/relaunch behavior, in-app browser authentication, original-file download/export, accessibility and broader visual presentation still need device checks. Core package tests do not execute the iOS-only background-session implementation. The latest screenshot confirms a loaded X page with a restriction, not a successful sign-in or download.
 
-The actual browser runtime gate, `scripts/verify.sh` and `scripts/build-unsigned-ipa.sh` completed successfully for 0.1.2 in Actions build #7. Import the verified `DylanDownloader-0.1.2-unsigned.ipa` through the same AltStore Classic/Apple-account setup as the existing app. Update it without deleting the existing installation, because deletion can remove downloaded files.
+After the 0.1.3 gate succeeds and its artifact is verified, import `DylanDownloader-0.1.3-unsigned.ipa` through the same AltStore Classic account and supported signing setup as the existing app. Update without deleting the installation, because deletion can remove downloaded files. The Remote AltServer and configured home-AltServer options are described in `BUILDING.md`.
 
-After updating, paste the individual post in **Add link → Inspect link**; if lookup fails, tap **Open post in Browser**. Check that the webpage actually loads, sign in if needed, then use **play → Find media → X GIF · MP4 original → Download selected file** and **Downloads → Share file → Save to Files**. Also complete the real-device checks in `BUILDING.md`: original-file download/export, browser login, HTTP errors, interrupted/cancelled transfers, background relaunch, storage persistence, and the iPhone interface. This remains an initial native preview; no claim of universal website support or coverage equivalent to the desktop engine is made.
+After updating, paste the individual post in **Add link → Download**. Check automatic queuing only for one eligible file and manual review for other results. If lookup fails, use **Open post in Browser**; when X permits viewing, use **play → Find media → X GIF · MP4 original → Download selected file**, then **Downloads → Share file → Save to Files**. If X limits login, follow its guidance rather than repeatedly retrying. The real-device checks in `BUILDING.md` still cover download/export, browser sessions, HTTP errors, interrupted transfers, background relaunch, storage and presentation. Universal website support is not claimed.
 
 ## Network and data boundaries reviewed
 

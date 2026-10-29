@@ -28,6 +28,22 @@ enum XPostDiscovery {
         return true
     }
 
+    /// This only selects contextual help for a known sign-in page. It does
+    /// not inspect the sign-in form or infer an account's login/error state.
+    static func isLoginURL(_ url: URL) -> Bool {
+        guard isWebsiteURL(url), let parts = secureParts(url),
+              parts.percentEncodedPath == parts.path else { return false }
+        switch parts.path {
+        case "/login", "/login/", "/i/flow/login", "/i/flow/login/":
+            return true
+        case "/i/jf/onboarding/web", "/i/jf/onboarding/web/":
+            let modes = (parts.queryItems ?? []).filter { $0.name == "mode" }
+            return modes.count == 1 && modes.first?.value == "login"
+        default:
+            return false
+        }
+    }
+
     /// Recognize an X website's attempt to hand navigation to its native app.
     /// Callers cancel this navigation; they must never open or rewrite it.
     static func isAppHandoff(_ appURL: URL, from sourceURL: URL?) -> Bool {
@@ -189,25 +205,25 @@ enum XPostDiscovery {
     }
 }
 
-enum XPostDiscoveryError: LocalizedError {
+enum XPostDiscoveryError: LocalizedError, Equatable {
     case unavailable, noAttachments, noDirectVideo, responseTooLarge, rateLimited, tokenUnavailable, choosePost
 
     var errorDescription: String? {
         switch self {
         case .unavailable:
-            return "X did not provide this post's media. Open this page in Browser, sign in if needed, play the animation, then tap Find media. A private, removed, or unavailable post may still prevent downloading."
+            return "X did not return usable media for this post. It may require sign-in or age verification, or be unavailable."
         case .noAttachments:
-            return "No downloadable attachment was found for this X post. Open this page in Browser, play its video or GIF, then tap Find media. Profile pictures are not offered as the post's media."
+            return "No downloadable media was exposed for this X post. If you can view it in Browser, play it and use Find media."
         case .noDirectVideo:
-            return "X did not provide a complete MP4 for this post. Open it in Browser, play the video or GIF, then tap Find media. Streaming-only playback cannot be saved by this version."
+            return "X did not expose a complete MP4 for this post. This version cannot save streaming-only playback."
         case .responseTooLarge:
-            return "X returned too much page data. Open this page in Browser, play the media, then tap Find media."
+            return "X returned more media information than this app can inspect."
         case .rateLimited:
-            return "X is limiting requests. Wait before trying again, or open this page in Browser and use Find media after playing it."
+            return "X is limiting requests. Pause attempts and wait before trying again. The app cannot shorten this limit."
         case .tokenUnavailable:
             return "X post discovery requires the iPhone or Mac build of this app. A direct media-file link can still be used."
         case .choosePost:
-            return "Open this page in Browser, open the individual post containing your video or GIF, then tap Find media."
+            return "Use the link to the individual X post containing your media."
         }
     }
 }

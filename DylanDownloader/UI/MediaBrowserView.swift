@@ -7,6 +7,7 @@ struct MediaBrowserView: View {
     @ObservedObject var model: MediaBrowserModel
     let onQueued: () -> Void
     @State private var address = ""
+    @State private var showXSignInHelp = false
     @FocusState private var addressFocused: Bool
 
     var body: some View {
@@ -41,6 +42,16 @@ struct MediaBrowserView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(DDTheme.background, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar {
+            if let url = model.currentURL, XPostDiscovery.isLoginURL(url) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showXSignInHelp = true } label: {
+                        Label("Sign-in help", systemImage: "questionmark.circle")
+                    }
+                    .accessibilityLabel("X sign-in help")
+                }
+            }
+        }
         .onAppear {
             if let url = model.currentURL { address = url.absoluteString }
         }
@@ -49,6 +60,9 @@ struct MediaBrowserView: View {
         }
         .sheet(isPresented: $model.showCandidates) {
             BrowserMediaResults(model: model, onQueued: onQueued)
+        }
+        .sheet(isPresented: $showXSignInHelp) {
+            XSignInHelp()
         }
     }
 
@@ -164,6 +178,58 @@ struct MediaBrowserView: View {
 }
 
 @MainActor
+private struct XSignInHelp: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    DDInfoNote(
+                        icon: "clock",
+                        title: "If X temporarily limits sign-in",
+                        message: "That limit comes from X. Pause sign-in attempts and try later. This app cannot remove the limit or predict when it will clear."
+                    )
+                    DDInfoNote(
+                        icon: "arrow.down.circle",
+                        title: "Public media can work without sign-in",
+                        message: "Paste a post link first. A download can work without an account when X exposes the media publicly. Some posts require an eligible account or age verification on X."
+                    )
+                    DDInfoNote(
+                        icon: "safari",
+                        title: "Safari has a separate session",
+                        message: "Signing in through Safari does not sign you in to this browser."
+                    )
+                    Link(destination: URL(string: "https://help.x.com/en/using-x/log-in-issues")!) {
+                        Label("X’s official sign-in troubleshooting", systemImage: "arrow.up.right.square")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: 650, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .background(DDTheme.background)
+            .foregroundStyle(DDTheme.text)
+            .navigationTitle("X sign-in help")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(DDTheme.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .tint(DDTheme.mint)
+        .preferredColorScheme(.dark)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+@MainActor
 private struct BrowserMediaResults: View {
     @EnvironmentObject private var downloads: DownloadStore
     @Environment(\.dismiss) private var dismiss
@@ -189,7 +255,7 @@ private struct BrowserMediaResults: View {
                                 icon: "doc.text.magnifyingglass",
                                 title: model.isXScan ? "The post’s media wasn’t found" : "No source files found",
                                 message: model.isXScan
-                                    ? "Close this panel, make sure the animation plays on this page, then tap Find media again. If it still isn’t listed, this post isn’t supported yet."
+                                    ? "X didn’t expose a downloadable file for this post. Some media needs an eligible signed-in account or age verification, and some players are unsupported."
                                     : "Return to the page, play or reveal the media, and try Find media again. Embedded players on another site may need to be opened directly. Some sites offer only unsupported streams or protected content."
                             )
                         }
@@ -417,7 +483,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
                     self.scanTask = nil
                     // Some playable posts have no public embed metadata. Use
                     // only this exact post's visible player in that case.
-                    self.inspectPage(pageURL, generation: generation, xPost: true)
+                    self.inspectPage(pageURL, generation: generation, xPost: true, publicDiscoveryError: error)
                 }
             }
             return
@@ -425,7 +491,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         inspectPage(pageURL, generation: generation, xPost: false)
     }
 
-    private func inspectPage(_ pageURL: URL, generation: UUID, xPost: Bool) {
+    private func inspectPage(_ pageURL: URL, generation: UUID, xPost: Bool, publicDiscoveryError: Error? = nil) {
         // A client content world prevents page scripts from changing this
         // script's JavaScript globals. DOM values remain untrusted data.
         let script = xPost ? Self.xPostDiscoveryScript : Self.discoveryScript
@@ -435,16 +501,26 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
                 self.isScanning = false
                 switch result {
                 case .failure:
-                    self.errorMessage = "This page could not be inspected. Let it finish loading, then try Find media again. A direct file link may also work."
+                    self.errorMessage = publicDiscoveryError?.localizedDescription
+                        ?? "This page could not be inspected. Let it finish loading, then try Find media again. A direct file link may also work."
                 case .success(let value):
                     guard let payload = value as? [String: Any] else {
-                        self.errorMessage = "The page did not return any readable media information."
+                        self.errorMessage = publicDiscoveryError?.localizedDescription
+                            ?? "The page did not return any readable media information."
                         return
                     }
                     self.candidates = xPost
                         ? Self.parseXPostCandidates(payload, pageURL: pageURL)
                         : Self.parseCandidates(payload, pageURL: pageURL)
                     let count = self.candidates.count
+                    if !self.candidates.contains(where: { $0.kind != .stream }), let publicDiscoveryError {
+                        // The DOM fallback makes no new request. If it has no
+                        // media, preserve the public lookup's original error,
+                        // particularly a rate limit, instead of suggesting a rescan.
+                        self.errorMessage = publicDiscoveryError.localizedDescription
+                        self.showCandidates = false
+                        return
+                    }
                     let pageName = pageURL.host ?? "this page"
                     if xPost {
                         if count == 0 {
@@ -558,7 +634,9 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         let response = navigationResponse.response
         let mime = response.mimeType?.lowercased() ?? ""
         if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-            errorMessage = "The website returned HTTP \(http.statusCode). Check the address or sign in if this page requires your account."
+            errorMessage = http.statusCode == 429
+                ? "This website is limiting requests (HTTP 429). Pause attempts and wait before trying again."
+                : "The website returned HTTP \(http.statusCode). Check the address or sign in if this page requires your account."
             decisionHandler(.allow)
             return
         }
