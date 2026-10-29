@@ -18,6 +18,8 @@ The app keeps the same bundle identifier and storage layout. Paste the individua
 
 The change simplifies the main download action and adds **Sign-in help** for X login pages. Generic webpages, multiple files and unsupported streams do not auto-queue. An empty browser scan retains a useful public-lookup failure, including a rate limit, and HTTP 429 receives clearer guidance. The anonymous public lookup, authentication, cookie scope, WebKit configuration and retry behavior are unchanged.
 
+Recognized Instagram Reel routes now exclude images, audio and generic-file results, retaining videos and unsupported-stream guidance. If only a cover or profile picture is exposed, the app explains that no video was found and offers **Open Reel in Browser**. Reel video results still require review. This is a guard against saving a picture as a Reel, not a complete Instagram extractor or an account-access bypass. The reported `DfDWT6axByl` Reel could not be inspected through web search; downloading that exact Reel remains unverified.
+
 The screenshot shows X's own temporary-login warning on a loaded page. It does not establish a new app authentication defect or a guaranteed recovery time. Updating the downloader cannot lift that restriction. Follow [X's login help](https://help.x.com/en/managing-your-account/locked-out-after-too-many-login-attempts); logged-out access to [age-restricted content](https://help.x.com/en/rules-and-policies/notices-on-x) is not guaranteed.
 
 The native browser gate below, Core tests, simulator/device builds and IPA validation must pass for 0.1.3. Final counts and artifact metadata belong in `VERIFICATION.md`; they are pending in this draft.

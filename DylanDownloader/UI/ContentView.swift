@@ -82,6 +82,18 @@ private struct AddLinkView: View {
         return inspectedURL
     }
 
+    private var failedReelURL: URL? {
+        guard errorMessage != nil, let inspectedURL, MediaDiscovery.isInstagramReelURL(inspectedURL) else { return nil }
+        return inspectedURL
+    }
+
+    private var isReelResult: Bool {
+        if let inspectedURL, MediaDiscovery.isInstagramReelURL(inspectedURL) { return true }
+        return candidates.contains { candidate in
+            candidate.sourcePageURL.map { MediaDiscovery.isInstagramReelURL($0) } ?? false
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
@@ -89,9 +101,9 @@ private struct AddLinkView: View {
                 linkForm
                 if let errorMessage {
                     DDNotice(message: errorMessage)
-                    if let postURL = failedXPostURL {
+                    if let postURL = failedXPostURL ?? failedReelURL {
                         Button { openBrowser(postURL) } label: {
-                            Label("Open post in Browser", systemImage: "globe")
+                            Label(failedReelURL != nil ? "Open Reel in Browser" : "Open post in Browser", systemImage: "globe")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(DDPrimaryButtonStyle())
@@ -118,7 +130,7 @@ private struct AddLinkView: View {
                     noSources
                 }
 
-                if candidates.isEmpty && !isInspecting && failedXPostURL == nil {
+                if candidates.isEmpty && !isInspecting && failedXPostURL == nil && failedReelURL == nil {
                     browserButton
                 }
 
@@ -219,6 +231,15 @@ private struct AddLinkView: View {
                     .foregroundStyle(DDTheme.muted)
             }
             CandidateSelectionList(candidates: candidates, selectedIDs: $selectedIDs)
+            if isReelResult {
+                DDInfoNote(
+                    icon: "play.rectangle",
+                    title: candidates.contains(where: { $0.kind == .video }) ? "Choose your Reel video" : "Unsupported playback stream",
+                    message: candidates.contains(where: { $0.kind == .video })
+                        ? "Video sources on this page may include other videos. Check your choice before downloading."
+                        : "The page exposed only a playback stream. This version cannot save it as a Reel video."
+                )
+            }
             if candidates.contains(where: { XPostDiscovery.isGIFVideoURL($0.url) }) {
                 DDInfoNote(
                     icon: "play.rectangle",
@@ -236,7 +257,7 @@ private struct AddLinkView: View {
             Button {
                 openBrowser(inspectedURL)
             } label: {
-                Label("Open this page in Browser", systemImage: "globe")
+                Label(isReelResult ? "Open Reel in Browser" : "Open this page in Browser", systemImage: "globe")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(DDSecondaryButtonStyle())
@@ -247,8 +268,10 @@ private struct AddLinkView: View {
         DDPanel {
             DDInfoNote(
                 icon: "doc.text.magnifyingglass",
-                title: "No downloadable file found",
-                message: "Open the page in Browser, play its media, then tap Find media. Some sites only provide unsupported streams or protected content."
+                title: isReelResult ? "No downloadable Reel video found" : "No downloadable file found",
+                message: isReelResult
+                    ? InstagramReelDiscoveryError.noVideo.localizedDescription
+                    : "Open the page in Browser, play its media, then tap Find media. Some sites only provide unsupported streams or protected content."
             )
         }
     }
@@ -299,7 +322,9 @@ private struct AddLinkView: View {
                 guard !Task.isCancelled, inspectionGeneration == generation,
                       inspectedURL == url, link == submittedLink else { return }
                 candidates = found
-                if let first = found.first(where: { $0.kind != .stream }) { selectedIDs = [first.id] }
+                // Reel pages can contain other videos. Keep those choices
+                // unselected rather than assuming the first belongs to the Reel.
+                if !isReelResult, let first = found.first(where: { $0.kind != .stream }) { selectedIDs = [first.id] }
                 didInspect = true
                 if let single = MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: url) {
                     queueCandidates([single])

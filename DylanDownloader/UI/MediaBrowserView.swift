@@ -242,6 +242,18 @@ private struct BrowserMediaResults: View {
         model.candidates.filter { selectedIDs.contains($0.id) && $0.kind != .stream }
     }
 
+    private var emptyResultTitle: String {
+        if model.isReelScan { return "No downloadable Reel video found" }
+        return model.isXScan ? "The post’s media wasn’t found" : "No source files found"
+    }
+
+    private var emptyResultMessage: String {
+        if model.isReelScan { return InstagramReelDiscoveryError.noVideo.localizedDescription }
+        return model.isXScan
+            ? "X didn’t expose a downloadable file for this post. Some media needs an eligible signed-in account or age verification, and some players are unsupported."
+            : "Return to the page, play or reveal the media, and try Find media again. Embedded players on another site may need to be opened directly. Some sites offer only unsupported streams or protected content."
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -253,10 +265,8 @@ private struct BrowserMediaResults: View {
                         DDPanel {
                             DDInfoNote(
                                 icon: "doc.text.magnifyingglass",
-                                title: model.isXScan ? "The post’s media wasn’t found" : "No source files found",
-                                message: model.isXScan
-                                    ? "X didn’t expose a downloadable file for this post. Some media needs an eligible signed-in account or age verification, and some players are unsupported."
-                                    : "Return to the page, play or reveal the media, and try Find media again. Embedded players on another site may need to be opened directly. Some sites offer only unsupported streams or protected content."
+                                title: emptyResultTitle,
+                                message: emptyResultMessage
                             )
                         }
                     } else {
@@ -291,7 +301,7 @@ private struct BrowserMediaResults: View {
             }
             .background(DDTheme.background)
             .foregroundStyle(DDTheme.text)
-            .navigationTitle(model.isXScan ? "Media from this post" : "Media on this page")
+            .navigationTitle(model.isReelScan ? "Video sources" : (model.isXScan ? "Media from this post" : "Media on this page"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(DDTheme.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -310,6 +320,9 @@ private struct BrowserMediaResults: View {
 
     private func selectFirst() {
         selectedIDs = []
+        // A Reel page may also contain recommendation videos. No exact
+        // ownership is established by this DOM scan, so require a choice.
+        if model.isReelScan { return }
         if model.isXScan {
             if let video = model.candidates.first(where: { $0.kind == .video || $0.kind == .audio }) {
                 selectedIDs = [video.id]
@@ -361,6 +374,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     @Published private(set) var candidates: [MediaCandidate] = []
     @Published private(set) var scanDescription = ""
     @Published private(set) var isXScan = false
+    @Published private(set) var isReelScan = false
     @Published var errorMessage: String?
     @Published var showCandidates = false
 
@@ -452,17 +466,28 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
 
     func findMedia() {
         guard let pageURL = currentURL, !isScanning else { return }
+        if Self.isInstagramSignInURL(pageURL) {
+            candidates = []
+            scanDescription = ""
+            showCandidates = false
+            isXScan = false
+            isReelScan = false
+            errorMessage = "Finish Instagram’s sign-in steps, open the Reel’s page, then tap Find media. This app can use only media that your session can access."
+            return
+        }
         if XPostDiscovery.isWebsiteURL(pageURL), !XPostDiscovery.isPostURL(pageURL) {
             candidates = []
             scanDescription = ""
             showCandidates = false
             isXScan = false
+            isReelScan = false
             errorMessage = "Open the individual post containing your video or GIF, then tap Find media."
             return
         }
         errorMessage = nil
         candidates = []
         isXScan = XPostDiscovery.isPostURL(pageURL)
+        isReelScan = MediaDiscovery.isInstagramReelURL(pageURL)
         isScanning = true
         let generation = UUID()
         scanGeneration = generation
@@ -494,7 +519,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     private func inspectPage(_ pageURL: URL, generation: UUID, xPost: Bool, publicDiscoveryError: Error? = nil) {
         // A client content world prevents page scripts from changing this
         // script's JavaScript globals. DOM values remain untrusted data.
-        let script = xPost ? Self.xPostDiscoveryScript : Self.discoveryScript
+        let script = xPost ? Self.xPostDiscoveryScript : Self.discoveryScript(reelOnly: MediaDiscovery.isInstagramReelURL(pageURL))
         webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
             Task { @MainActor in
                 guard let self, self.scanGeneration == generation, self.currentURL == pageURL else { return }
@@ -529,6 +554,14 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
                             self.scanDescription = "Found this post’s player file. X didn’t provide its original media details, so a higher-quality version may exist."
                         } else {
                             self.scanDescription = "Found media in this post’s player. Profile pictures and other posts were ignored."
+                        }
+                    } else if MediaDiscovery.isInstagramReelURL(pageURL) {
+                        if count == 0 {
+                            self.scanDescription = "The app found no downloadable Reel video on this page."
+                        } else if self.candidates.contains(where: { $0.kind == .video }) {
+                            self.scanDescription = "Video sources found on this page. Other videos may appear; choose the Reel’s video before downloading."
+                        } else {
+                            self.scanDescription = "Only unsupported playback streams were exposed. This version cannot save them as a Reel video."
                         }
                     } else {
                         self.scanDescription = count == 0 ? "Nothing downloadable was exposed by \(pageName) in this scan." : "\(count) source\(count == 1 ? "" : "s") found on \(pageName)."
@@ -713,15 +746,20 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         )
         candidates = [candidate]
         isXScan = false
+        isReelScan = false
         scanDescription = "This link points to a \(candidate.kind == .stream ? "playback stream" : "source file") on \(url.host ?? "this page")."
         showCandidates = true
     }
 
     private static func parseCandidates(_ payload: [String: Any], pageURL: URL) -> [MediaCandidate] {
         guard let rows = payload["items"] as? [[String: Any]] else { return [] }
+        let reelOnly = MediaDiscovery.isInstagramReelURL(pageURL)
         var seen: Set<String> = []
         var result: [MediaCandidate] = []
         for row in rows.prefix(250) {
+            // An image or audio source cannot become a Reel video just
+            // because its URL or a nearby MIME hint looks like a movie.
+            if reelOnly, let hint = row["kind"] as? String, ["image", "audio"].contains(hint) { continue }
             guard let rawURL = row["url"] as? String, rawURL.count <= 16_384,
                   let url = URL(string: rawURL), seen.insert(url.absoluteString).inserted else { continue }
             let isBlob = url.scheme?.lowercased() == "blob"
@@ -736,7 +774,18 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
             let source = (row["sourceURL"] as? String).flatMap { try? MediaDiscovery.validatedURL($0) } ?? pageURL
             result.append(MediaCandidate(url: url, title: title, kind: kind, sourcePageURL: source, mimeType: mime))
         }
-        return result
+        return MediaDiscovery.reelCandidates(in: result, pageURL: pageURL)
+    }
+
+    private static func isInstagramSignInURL(_ url: URL) -> Bool {
+        guard url.absoluteString.utf8.count <= 8_192,
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443,
+              let host = parts.host?.lowercased(),
+              ["instagram.com", "www.instagram.com", "m.instagram.com"].contains(host),
+              parts.percentEncodedPath == parts.path else { return false }
+        return parts.path == "/accounts/login" || parts.path == "/accounts/login/"
     }
 
     private static func parseXPostCandidates(_ payload: [String: Any], pageURL: URL) -> [MediaCandidate] {
@@ -866,8 +915,13 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
 
     // Static app-owned code. This reads DOM attributes and JSON data; it never
     // evaluates website-provided scripts, strings, or player configuration.
-    private static let discoveryScript = #"""
-    (() => {
+    private static func discoveryScript(reelOnly: Bool) -> String {
+        // Only an app-owned Boolean is supplied; no page values become code.
+        "(" + discoveryFunction + ")(\(reelOnly ? "true" : "false"));"
+    }
+
+    private static let discoveryFunction = #"""
+    (reelOnly) => {
       'use strict';
       const items = [], seen = new Set();
       const limit = 250;
@@ -875,9 +929,20 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
       const filePattern = /\.(mp4|m4v|mov|webm|mkv|avi|gif|png|jpe?g|webp|avif|heic|svg|mp3|m4a|aac|wav|ogg|flac|opus|pdf|zip|m3u8|mpd)(?:$|[?#])/i;
       const add = (raw, kind, title, mime, doc) => {
         if (!raw || typeof raw !== 'string' || raw.length > 16384) return;
+        // Discard image-origin rows before inference, deduplication and the
+        // result cap. A Reel cover can never stand in for the movie.
+        if (reelOnly && (kind === 'image' || kind === 'audio')) return;
         let url;
         try { url = new URL(raw, doc.baseURI); } catch (_) { return; }
         if (!['https:', 'http:', 'blob:'].includes(url.protocol)) return;
+        if (reelOnly) {
+          const type = typeof mime === 'string' ? mime.split(';')[0].trim().toLowerCase() : '';
+          const stream = url.protocol === 'blob:' || /\.(m3u8?|mpd)$/i.test(url.pathname) || /mpegurl|dash\+xml/.test(type);
+          if (/^image\//.test(type) || (!stream && /^audio\//.test(type)) || ['text/html', 'application/xhtml+xml'].includes(type)) return;
+          if (/\.(gif|png|jpe?g|webp|avif|heic|heif|svg|bmp|tiff?|mp3|m4a|aac|wav|ogg|flac|opus|html?)$/i.test(url.pathname)) return;
+          const video = kind === 'video' || /^video\//.test(type) || /\.(mp4|m4v|mov|webm|mkv|avi|mpeg|mpg|3gp)$/i.test(url.pathname);
+          if (!stream && !video) return;
+        }
         if (seen.has(url.href)) return;
         if (items.length >= limit) { capped = true; return; }
         seen.add(url.href);
@@ -907,9 +972,11 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         for (const entry of entries) add(entry.raw, 'image', title + (entry.descriptor ? ' · ' + entry.descriptor : ''), mime, doc);
       };
       const docs = [document];
-      for (let i = 0; i < docs.length && i < 10; i++) {
-        for (const frame of Array.from(docs[i].querySelectorAll('iframe')).slice(0, 20)) {
-          try { if (frame.contentDocument && !docs.includes(frame.contentDocument)) docs.push(frame.contentDocument); } catch (_) {}
+      if (!reelOnly) {
+        for (let i = 0; i < docs.length && i < 10; i++) {
+          for (const frame of Array.from(docs[i].querySelectorAll('iframe')).slice(0, 20)) {
+            try { if (frame.contentDocument && !docs.includes(frame.contentDocument)) docs.push(frame.contentDocument); } catch (_) {}
+          }
         }
       }
       for (const doc of docs.slice(0, 10)) {
@@ -979,6 +1046,6 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         if (filePattern.test(doc.location.href)) add(doc.location.href, 'file', pageTitle, doc.contentType, doc);
       }
       return {items, capped};
-    })();
+    }
     """#
 }

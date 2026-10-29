@@ -1,14 +1,17 @@
 # Verification record — iPhone preview 0.1.3
 
-## 0.1.3, app build 4 — simpler downloads and X login guidance
+## 0.1.3, app build 4 — simpler downloads, Reel image filtering and X login guidance
 
 **Pending the required Apple build and native checks.** This source update is not yet a verified release IPA. The completed 0.1.2 evidence is retained below.
 
 The user's latest screenshot, `IMG_0208`, shows a loaded X webpage reporting: “We've temporarily limited your login. Please try again later.” It establishes that X displayed a restriction, not its exact cause, duration or a new app authentication defect. [X documents an approximately one-hour failed-attempt lock](https://help.x.com/en/managing-your-account/locked-out-after-too-many-login-attempts); that timing is not a guaranteed recovery period for this screenshot's message. X also documents [account and age conditions for viewing adult content](https://help.x.com/en/rules-and-policies/notices-on-x). The app cannot lift those restrictions or guarantee anonymous access to affected posts.
 
+Before CI dispatch, the user also reported that `https://www.instagram.com/reel/DfDWT6axByl/` saved a picture. The pending workflow dialog was canceled before dispatch; no build of that earlier 0.1.3 draft started. Web search could not inspect the live Reel, so its actual exposed media and successful download are not established. The draft now includes a narrow filter to prevent picture results from being presented as a Reel video.
+
 ### Changes prepared
 
 - **Add link → Download** automatically queues only one eligible validated direct file or one attachment verified for the exact requested public X post, then opens Downloads. Generic webpage results, multiple candidates, shortened links that do not identify the post, and unsupported streams remain subject to review. A rejected queue insertion keeps the link and choices; canceling or leaving the tab invalidates the pending inspection.
+- Recognized HTTPS Instagram `/reel/<code>` and `/reels/<code>` routes retain video and unsupported-stream candidates while excluding images, audio and generic files. The requested Reel intent survives redirects; cover-only or login imagery produces a no-video explanation and **Open Reel in Browser**. Reel-derived video stays reviewable. This does not add a full Instagram extractor, alter photo/mixed-carousel `/p/` discovery or bypass account restrictions. Downloading the exact reported Reel remains unverified.
 - **Sign-in help** opens the **X sign-in help** sheet on recognized, trusted X login URLs. This is contextual guidance, not automatic detection of a particular website error. Empty DOM fallback retains useful public-discovery errors, including rate limits, and HTTP 429 has clearer wording. No account restriction is bypassed.
 - The public discovery route remains anonymous. No authentication flow, user-agent strategy, cookie handling, network endpoint or automatic retry behavior is changed.
 - Update instructions now include AltStore Classic's supported Remote AltServer route instead of requiring the user's PC for every update. The official [Remote AltServer guide](https://faq.altstore.io/altstore-classic/remote-altservers), [2.3 release notes](https://faq.altstore.io/release-notes/altstore) and [iOS 27 on-device setup announcement](https://bsky.app/profile/altstore.io/post/3mviuyldlt22q) support the revised guidance. The user's configured home AltServer remains an option.
@@ -16,7 +19,7 @@ The user's latest screenshot, `IMG_0208`, shows a loaded X webpage reporting: �
 ### Final 0.1.3 Apple build details
 
 <!-- FINAL_0_1_3_BUILD_DETAILS -->
-**Pending.** Replace this paragraph only after the required native gate and build succeed and the downloaded artifact is validated. Record the run/job, exact source commit, actual Core/runtime test results, Apple toolchain and simulator, device compilation, artifact identity and expiration, IPA/ZIP sizes and checksums, and build-record/source-hash verification. Do not infer successful authentication or media access from a loaded sign-in page. Personal signing, physical-iPhone download/export, background behavior and recovery from X's restriction remain unverified.
+**Pending.** Replace this paragraph only after the required native gate and build succeed and the downloaded artifact is validated. Record the run/job, exact source commit, actual Core/runtime test results, Apple toolchain and simulator, device compilation, artifact identity and expiration, IPA/ZIP sizes and checksums, and build-record/source-hash verification. Do not infer successful authentication or media access from a loaded sign-in page, or a working Reel download from image-filter tests. Personal signing, physical-iPhone download/export, the exact reported Reel, background behavior and recovery from X's restriction remain unverified.
 
 ## Historical release: 0.1.2, app build 3 — browser regression and release gate
 

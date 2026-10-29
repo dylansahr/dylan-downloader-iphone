@@ -76,8 +76,52 @@ enum MediaDiscovery {
         return .file
     }
 
+    static func isInstagramReelURL(_ url: URL) -> Bool { instagramReelID(for: url) != nil }
+
+    private static func instagramReelID(for url: URL) -> String? {
+        guard url.absoluteString.utf8.count <= 8_192,
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443,
+              let host = parts.host?.lowercased(), ["instagram.com", "www.instagram.com", "m.instagram.com"].contains(host),
+              parts.percentEncodedPath == parts.path else { return nil }
+        return firstCapture(pattern: #"^/(?:reel|reels)/([A-Za-z0-9_-]{1,100})/?$"#, in: parts.path)
+    }
+
+    /// A known Reel page must never offer its cover, avatars or other images
+    /// as the requested video. Other pages, including photo carousels, retain
+    /// their complete result list. The original signed media URLs are kept.
+    static func reelCandidates(in candidates: [MediaCandidate], pageURL: URL) -> [MediaCandidate] {
+        guard isInstagramReelURL(pageURL) else { return candidates }
+        return candidates.compactMap { reelCandidate($0) }
+    }
+
+    private static func reelCandidate(_ candidate: MediaCandidate) -> MediaCandidate? {
+        guard candidate.kind == .video || candidate.kind == .stream else { return nil }
+        let urlKind = kind(for: candidate.url)
+        let mime = DownloadPolicy.mime(candidate.mimeType)
+        let isPlaybackStream = kind(for: candidate.url, mimeType: candidate.mimeType) == .stream
+        guard urlKind != .image, urlKind != .audio,
+              !mime.hasPrefix("image/"), !mime.hasPrefix("audio/") || isPlaybackStream,
+              !["text/html", "application/xhtml+xml"].contains(mime) else { return nil }
+        if candidate.url.scheme?.lowercased() == "blob" {
+            var stream = candidate
+            stream.kind = .stream
+            return stream
+        }
+        guard let url = try? validatedURL(candidate.url.absoluteString),
+              url.scheme == "https", url == candidate.url else { return nil }
+        if isPlaybackStream {
+            var stream = candidate
+            stream.kind = .stream
+            return stream
+        }
+        return candidate
+    }
+
     static func inspect(_ url: URL) async throws -> [MediaCandidate] {
         let safeURL = try validatedURL(url.absoluteString)
+        let requestedReelURL = isInstagramReelURL(safeURL) ? safeURL : nil
         // An X post needs its own attachment lookup. Generic page images can
         // be avatars or previews and must never stand in for the post's GIF.
         if XPostDiscovery.isWebsiteURL(safeURL) && !XPostDiscovery.isPostURL(safeURL) {
@@ -96,20 +140,31 @@ enum MediaDiscovery {
         guard let finalURL = fetched.response.url else { throw DownloaderError.invalidResponse }
         // Apply the same rule after a short link redirects onto X.
         if XPostDiscovery.isWebsiteURL(finalURL) {
+            guard requestedReelURL == nil else { throw InstagramReelDiscoveryError.noVideo }
             guard XPostDiscovery.isPostURL(finalURL) else { throw XPostDiscoveryError.choosePost }
             return try await XPostDiscovery.inspect(finalURL)
         }
         if fetched.isDirectFile {
             let detectedKind = kind(for: finalURL, mimeType: fetched.response.mimeType)
             let resolvedKind = detectedKind == .file ? (DownloadDiskStore.sniffKind(fetched.data) ?? .file) : detectedKind
-            return [MediaCandidate(url: finalURL,
-                                   title: DownloadPolicy.cleanTitle(fetched.response.suggestedFilename ?? title(for: finalURL)),
-                                   kind: resolvedKind, mimeType: fetched.response.mimeType)]
+            let reelPageURL = requestedReelURL ?? (isInstagramReelURL(finalURL) ? finalURL : nil)
+            let candidate = MediaCandidate(url: finalURL,
+                                           title: DownloadPolicy.cleanTitle(fetched.response.suggestedFilename ?? title(for: finalURL)),
+                                           kind: resolvedKind, sourcePageURL: reelPageURL, mimeType: fetched.response.mimeType)
+            if let reelPageURL {
+                let found = reelCandidates(in: [candidate], pageURL: reelPageURL)
+                guard !found.isEmpty else { throw InstagramReelDiscoveryError.noVideo }
+                return found
+            }
+            return [candidate]
         }
         let encoding: String.Encoding = fetched.response.textEncodingName?.lowercased() == "iso-8859-1" ? .isoLatin1 : .utf8
         let html = String(data: fetched.data, encoding: encoding) ?? String(decoding: fetched.data, as: UTF8.self)
-        let found = candidates(in: html, pageURL: finalURL)
-        if found.isEmpty { throw DownloaderError.noMedia }
+        let found = candidates(in: html, pageURL: finalURL, requestedURL: safeURL)
+        if found.isEmpty {
+            if requestedReelURL != nil || isInstagramReelURL(finalURL) { throw InstagramReelDiscoveryError.noVideo }
+            throw DownloaderError.noMedia
+        }
         return found
     }
 
@@ -127,13 +182,19 @@ enum MediaDiscovery {
                   XPostDiscovery.postID(for: sourcePageURL) == requestedPostID else { return nil }
             return candidate
         }
-        guard !XPostDiscovery.isWebsiteURL(requestedURL), candidate.sourcePageURL == nil else { return nil }
+        guard !XPostDiscovery.isWebsiteURL(requestedURL), !isInstagramReelURL(requestedURL),
+              candidate.sourcePageURL == nil else { return nil }
         return candidate
     }
 
-    static func candidates(in html: String, pageURL: URL) -> [MediaCandidate] {
+    static func candidates(in html: String, pageURL: URL, requestedURL: URL? = nil) -> [MediaCandidate] {
         guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes,
               let safePageURL = try? validatedURL(pageURL.absoluteString) else { return [] }
+        // A login wall or another post reached by redirect is not the supplied
+        // Reel. Do not inspect its avatars or unrelated players as a success.
+        if let requestedURL, let requestedID = instagramReelID(for: requestedURL),
+           instagramReelID(for: safePageURL) != requestedID { return [] }
+        let isReelPage = isInstagramReelURL(safePageURL)
         let rawMarkup = replacing(pattern: "(?is)<!--.*?-->", in: html, with: "")
         let markup = replacing(pattern: "(?is)<(script|style)\\b[^>]*>.*?</\\1\\s*>", in: rawMarkup, with: "")
         let pageTitle = firstCapture(pattern: "(?is)<title\\b[^>]*>(.*?)</title\\s*>", in: markup)
@@ -147,13 +208,20 @@ enum MediaDiscovery {
         var output: [MediaCandidate] = []
         var seen: [String: Int] = [:]
         func append(_ raw: String?, kind suggestedKind: MediaKind?, mime: String? = nil, title candidateTitle: String? = nil) {
+            if isReelPage, suggestedKind == .image || suggestedKind == .audio { return }
             guard output.count < DownloadPolicy.maximumCandidates, let raw = raw,
                   let resolved = resolve(raw, relativeTo: baseURL) else { return }
             let inferred = kind(for: resolved, mimeType: mime)
             let resolvedKind = inferred == .stream ? MediaKind.stream : (suggestedKind ?? inferred)
-            let candidate = MediaCandidate(url: resolved,
+            var candidate = MediaCandidate(url: resolved,
                                            title: DownloadPolicy.cleanTitle(candidateTitle ?? pageTitle, fallback: title(for: resolved)),
                                            kind: resolvedKind, sourcePageURL: safePageURL, mimeType: mime)
+            if isReelPage {
+                // Filter before inserting or counting a row. Covers and page
+                // images cannot exhaust the cap before the video is reached.
+                guard let accepted = reelCandidate(candidate) else { return }
+                candidate = accepted
+            }
             if let index = seen[candidate.id] {
                 if output[index].kind == .file && candidate.kind != .file { output[index] = candidate }
                 return
@@ -321,6 +389,14 @@ enum MediaDiscovery {
     private static func replacing(pattern: String, in source: String, with replacement: String) -> String {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return source }
         return regex.stringByReplacingMatches(in: source, range: NSRange(source.startIndex..., in: source), withTemplate: replacement)
+    }
+}
+
+enum InstagramReelDiscoveryError: LocalizedError {
+    case noVideo
+
+    var errorDescription: String? {
+        "Instagram did not expose a downloadable video for this Reel. Open it in Browser, play it, then tap Find media. Sign-in or the site's player may still prevent downloading."
     }
 }
 

@@ -26,7 +26,7 @@ def main():
         "swift": output("xcrun", "swift", "--version"),
         "iPhoneSDK": output("xcrun", "--sdk", "iphoneos", "--show-sdk-version"),
         "checksPassed": ["project metadata", "portable core tests", "iOS simulator compile", "unsigned iOS device compile", "IPA structural validation"],
-        "checksNotPerformed": ["physical iPhone runtime behavior", "personal signing and installation", "X account sign-in success", "authenticated X download on the user's iPhone"],
+        "checksNotPerformed": ["physical iPhone runtime behavior", "personal signing and installation", "X account sign-in success", "authenticated X download on the user's iPhone", "live Instagram Reel download"],
         "sourceSHA256": {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                          for p in sorted((root / "DylanDownloader").rglob("*.swift"))},
     }

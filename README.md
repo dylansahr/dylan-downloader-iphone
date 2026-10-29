@@ -4,7 +4,7 @@ A personal native iPhone downloader. Download processing happens on the iPhone; 
 
 **Version 0.1.3, app build 4 — awaiting its Apple build.** Paste a link and tap **Download**. If the app finds exactly one supported direct file or one verified attachment for that exact X post, it adds the file to **Downloads** automatically. Other webpages and multiple results still let you choose the file.
 
-This update also adds help for X login restrictions and keeps useful lookup errors visible. It cannot lift X's restrictions. The 0.1.3 IPA and native checks are not yet verified; the latest completed release is recorded as 0.1.2 in `VERIFICATION.md`. Every unsigned IPA still needs your personal signing setup.
+This update also adds help for X login restrictions, keeps useful lookup errors visible, and excludes pictures from recognized Instagram Reel results. It cannot lift a website's restrictions. The 0.1.3 IPA and native checks are not yet verified; the latest completed release is recorded as 0.1.2 in `VERIFICATION.md`. Every unsigned IPA still needs your personal signing setup.
 
 ## Update your installed app
 
@@ -64,13 +64,14 @@ There is no video-to-GIF converter in this first iPhone version. Keeping a sourc
 
 - **Direct HTTPS file:** the intended primary download path.
 - **X/Twitter post:** public attachment lookup selects the highest-bitrate complete MP4 exposed for each video or GIF. If unavailable, the browser inspects only the selected post's player. A normal video's browser fallback may expose a playback-quality MP4; the app warns when original variant details are unavailable. GIFs can use the verified complete-file mapping from the selected player's GIF poster.
+- **Instagram Reel:** recognized Reel links exclude cover/profile pictures and retain video or unsupported-stream results. If no video file is found, use **Open Reel in Browser**, play the Reel if Instagram permits it, then tap **Find media**. Review any video result before downloading. This guard prevents a picture being offered as the Reel; it does not provide full Instagram extraction or guarantee that the reported Reel can be downloaded.
 - **Ordinary webpage:** the app looks for actual media links in video/audio/source elements, media metadata, supported structured metadata, and images exposed by the page.
 - **Page requiring login:** use the app's own browser. Its sign-in session is separate from Safari, X, and other iPhone apps. A website can still reject embedded browsers or require an unsupported authentication flow.
 - **Streaming-only player:** HLS `.m3u8`, DASH `.mpd`, and browser-only `blob:` addresses are not ordinary media files and are not supported by this version.
 - **Protected content:** there is no payment, account-permission, or DRM bypass.
 - **Expired link:** reopen the source page to obtain a fresh link.
 
-Images found on ordinary pages can include thumbnails, icons, and advertisements. X pages use the separate post-only logic above. Page discovery remains a best-effort convenience, not a guarantee of full-site coverage.
+Images found on ordinary pages can include thumbnails, icons, and advertisements. X pages use the separate post-only logic, and recognized Instagram Reel links use the video-only filter described above. Page discovery remains a best-effort convenience, not a guarantee of full-site coverage.
 
 HTML inspection is limited to 2 MiB. The ordinary-page inspector returns up to 150 sources; the browser inspector returns up to 250. The queue keeps up to 300 records and runs up to three transfers at a time. There is no fixed 4 GiB media limit: actual download size is constrained by available phone storage and the source. Clearing finished history makes room for new queue records without deleting downloaded files.
 

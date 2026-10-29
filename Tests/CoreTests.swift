@@ -85,6 +85,108 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: [unscoped], requestedURL: post))
     }
 
+    func testInstagramReelRoutesRequireTrustedCanonicalVideoLinks() {
+        let accepted = [
+            "https://www.instagram.com/reel/DfDWT6axByl/?psln=MTRldjZzbGpzbDV5MA==",
+            "https://instagram.com/reel/AbC_123-xyz",
+            "https://m.instagram.com/reels/AbC_123-xyz/",
+            "https://www.instagram.com:443/reel/AbC123/"
+        ]
+        for value in accepted { XCTAssertTrue(MediaDiscovery.isInstagramReelURL(URL(string: value)!), value) }
+        let rejected = [
+            "http://www.instagram.com/reel/AbC123/",
+            "https://instagram.com.evil.example/reel/AbC123/",
+            "https://name:secret@instagram.com/reel/AbC123/",
+            "https://instagram.com:8443/reel/AbC123/",
+            "https://www.instagram.com/%72eel/AbC123/",
+            "https://www.instagram.com/reel/AbC%31/",
+            "https://www.instagram.com/reel/AbC123/embed/",
+            "https://www.instagram.com/reels/",
+            "https://www.instagram.com/p/AbC123/",
+            "https://www.instagram.com/accounts/login/?next=/reel/AbC123/"
+        ]
+        for value in rejected { XCTAssertFalse(MediaDiscovery.isInstagramReelURL(URL(string: value)!), value) }
+    }
+
+    func testInstagramReelCoverOnlyIsNotOfferedAsMedia() {
+        let reel = URL(string: "https://www.instagram.com/reel/AbC123/")!
+        let html = #"""
+        <meta property="og:image" content="https://cdn.example.com/cover.jpg">
+        <meta name="twitter:image" content="https://cdn.example.com/social.jpg">
+        <video poster="https://cdn.example.com/poster.jpg"></video>
+        <img src="https://cdn.example.com/avatar.jpg" srcset="https://cdn.example.com/cover-large.jpg 1600w">
+        <img src="https://cdn.example.com/mislabelled-image.m3u8">
+        <audio src="https://cdn.example.com/soundtrack.m4a"></audio>
+        """#
+        XCTAssertTrue(MediaDiscovery.candidates(in: html, pageURL: reel).isEmpty)
+    }
+
+    func testInstagramReelImagesCannotExhaustTheCapBeforeItsSignedVideo() {
+        let reel = URL(string: "https://www.instagram.com/reel/AbC123/")!
+        let signedURL = "https://cdn.example.com/video.mp4?sig=a%2Bb%26c&tag=original"
+        let covers = (0..<(DownloadPolicy.maximumCandidates + 20)).map { "<img src=\"https://cdn.example.com/cover-\($0).jpg\"><img src=\"https://cdn.example.com/cover-\($0).m3u8\">" }.joined()
+        let html = covers + "<video src=\"https://cdn.example.com/video.mp4?sig=a%2Bb%26c&amp;tag=original\" poster=\"https://cdn.example.com/poster.jpg\"></video>"
+        let found = MediaDiscovery.candidates(in: html, pageURL: reel)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.kind, .video)
+        XCTAssertEqual(found.first?.url.absoluteString, signedURL)
+        XCTAssertEqual(found.first?.sourcePageURL, reel)
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: reel))
+    }
+
+    func testInstagramReelKeepsStreamsWithoutSubstitutingCovers() {
+        let reel = URL(string: "https://www.instagram.com/reel/AbC123/")!
+        let html = #"<meta property="og:image" content="/cover.jpg"><video poster="/poster.jpg"><source src="https://cdn.example.com/master.m3u8?sig=unchanged" type="application/x-mpegURL"></video>"#
+        let found = MediaDiscovery.candidates(in: html, pageURL: reel)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.kind, .stream)
+        XCTAssertEqual(found.first?.url.absoluteString, "https://cdn.example.com/master.m3u8?sig=unchanged")
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: reel))
+        for mime in ["audio/mpegurl", "audio/x-mpegurl"] {
+            let alias = MediaCandidate(url: URL(string: "https://cdn.example.com/playlist")!, title: "HLS", kind: .video, mimeType: mime)
+            XCTAssertEqual(MediaDiscovery.reelCandidates(in: [alias], pageURL: reel).first?.kind, .stream, mime)
+        }
+    }
+
+    func testInstagramReelPolicyRejectsMislabelledImagesAndGenericRows() {
+        let reel = URL(string: "https://www.instagram.com/reel/AbC123/")!
+        let video = MediaCandidate(url: URL(string: "https://cdn.example.com/video.mp4?sig=a%2Bb%26c")!, title: "Video", kind: .video, sourcePageURL: reel, mimeType: "video/mp4")
+        let stream = MediaCandidate(url: URL(string: "blob:https://www.instagram.com/player")!, title: "Player", kind: .stream, sourcePageURL: reel)
+        let rejected = [
+            MediaCandidate(url: URL(string: "https://cdn.example.com/cover.jpg")!, title: "Mislabelled cover", kind: .video, mimeType: "video/mp4"),
+            MediaCandidate(url: video.url, title: "Image response", kind: .video, mimeType: "image/jpeg"),
+            MediaCandidate(url: video.url, title: "Image origin", kind: .image, mimeType: "video/mp4"),
+            MediaCandidate(url: video.url, title: "Generic link", kind: .file, mimeType: "video/mp4"),
+            MediaCandidate(url: URL(string: "https://cdn.example.com/audio.m4a")!, title: "Audio", kind: .video),
+            MediaCandidate(url: video.url, title: "HTML player", kind: .video, mimeType: "text/html")
+        ]
+        XCTAssertEqual(MediaDiscovery.reelCandidates(in: rejected + [video, stream], pageURL: reel), [video, stream])
+        var unscoped = video
+        unscoped.sourcePageURL = nil
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: [unscoped], requestedURL: reel))
+    }
+
+    func testInstagramReelRedirectCannotReturnLoginOrAnotherPostsMedia() {
+        let reel = URL(string: "https://www.instagram.com/reel/AbC123/")!
+        let html = #"<img src="https://cdn.example.com/avatar.jpg"><video src="https://cdn.example.com/unrelated.mp4"></video>"#
+        let login = URL(string: "https://www.instagram.com/accounts/login/?next=/reel/AbC123/")!
+        let otherReel = URL(string: "https://www.instagram.com/reel/Other456/")!
+        XCTAssertTrue(MediaDiscovery.candidates(in: html, pageURL: login, requestedURL: reel).isEmpty)
+        XCTAssertTrue(MediaDiscovery.candidates(in: html, pageURL: otherReel, requestedURL: reel).isEmpty)
+        let canonical = URL(string: "https://instagram.com/reels/AbC123/")!
+        XCTAssertEqual(MediaDiscovery.candidates(in: html, pageURL: canonical, requestedURL: reel).map(\.kind), [.video])
+    }
+
+    func testInstagramPhotoCarouselAndOrdinaryImagesRemainAvailable() {
+        let post = URL(string: "https://www.instagram.com/p/Photo123/?img_index=2")!
+        let html = #"<img src="https://cdn.example.com/one.jpg"><video src="https://cdn.example.com/two.mp4"></video><img src="https://cdn.example.com/three.jpg">"#
+        let found = MediaDiscovery.candidates(in: html, pageURL: post)
+        XCTAssertEqual(found.map(\.kind), [.image, .video, .image])
+        XCTAssertEqual(MediaDiscovery.reelCandidates(in: found, pageURL: post), found)
+        let image = MediaCandidate(url: URL(string: "https://cdn.example.com/one.jpg?sig=original")!, title: "Photo", kind: .image)
+        XCTAssertEqual(MediaDiscovery.automaticDownloadCandidate(in: [image], requestedURL: image.url), image)
+    }
+
     func testPageDiscoveryHandlesActualMediaRelativeURLsAndJSONLD() throws {
         let html = #"""
         <html><head><title>My &amp; clip</title>
@@ -218,6 +320,18 @@ final class CoreTests: XCTestCase {
             XCTAssertThrowsError(try DownloadDiskStore.validate(temporaryURL: temporary(Data(), under: root), response: httpResponse("https://example.com/a.gif", mime: "image/gif", size: 0), expectedKind: .image))
             let textFile = Data("Personal notes".utf8)
             XCTAssertEqual(try DownloadDiskStore.validate(temporaryURL: temporary(textFile, under: root), response: httpResponse("https://example.com/notes.txt", mime: "text/plain", size: textFile.count), expectedKind: .file), Int64(textFile.count))
+        }
+    }
+
+    func testVideoDownloadRejectsActualImageBytesEvenWithVideoMIME() throws {
+        try withStorage { _, root in
+            let file = try temporary(tinyGIF, under: root)
+            for mime in ["image/gif", "video/mp4"] {
+                let response = httpResponse("https://example.com/cover.mp4", mime: mime, size: tinyGIF.count)
+                XCTAssertThrowsError(try DownloadDiskStore.validate(temporaryURL: file, response: response, expectedKind: .video), mime)
+            }
+            let imageResponse = httpResponse("https://example.com/original.gif", mime: "image/gif", size: tinyGIF.count)
+            XCTAssertEqual(try DownloadDiskStore.validate(temporaryURL: file, response: imageResponse, expectedKind: .image), Int64(tinyGIF.count))
         }
     }
 

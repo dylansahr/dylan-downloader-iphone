@@ -157,6 +157,11 @@ struct DownloadDiskStore {
             throw DownloaderError.unsupportedStream
         }
         if expectedKind == .stream { throw DownloaderError.unsupportedStream }
+        // A cover image must never be saved as a successful video, even when
+        // a page or server labels that image with a video URL or MIME type.
+        if expectedKind == .video && (sniffKind(prefix) == .image || DownloadPolicy.mime(response.mimeType).hasPrefix("image/")) {
+            throw DownloaderError.invalidMedia
+        }
         if expectedKind != .file && (text.hasPrefix("{") || text.hasPrefix("[")) && sniffKind(prefix) == nil {
             throw DownloaderError.invalidMedia
         }
