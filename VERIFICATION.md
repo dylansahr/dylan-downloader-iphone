@@ -2,24 +2,50 @@
 
 ## 0.1.3, app build 4 — simpler downloads, Reel image filtering and X login guidance
 
-**Pending the required Apple build and native checks.** This source update is not yet a verified release IPA. The completed 0.1.2 evidence is retained below.
+**Actions build #8 passed on October 29, 2026:** 46 package tests, 5 hosted native browser tests, complete simulator/device compilation and IPA validation. The downloaded IPA, artifact ZIP digest and all 11 production Swift source hashes were verified. Physical-iPhone behavior, successful X authentication and downloading the supplied Instagram Reel remain unverified. Historical 0.1.2 evidence is retained below.
 
 The user's latest screenshot, `IMG_0208`, shows a loaded X webpage reporting: “We've temporarily limited your login. Please try again later.” It establishes that X displayed a restriction, not its exact cause, duration or a new app authentication defect. [X documents an approximately one-hour failed-attempt lock](https://help.x.com/en/managing-your-account/locked-out-after-too-many-login-attempts); that timing is not a guaranteed recovery period for this screenshot's message. X also documents [account and age conditions for viewing adult content](https://help.x.com/en/rules-and-policies/notices-on-x). The app cannot lift those restrictions or guarantee anonymous access to affected posts.
 
-Before CI dispatch, the user also reported that `https://www.instagram.com/reel/DfDWT6axByl/` saved a picture. The pending workflow dialog was canceled before dispatch; no build of that earlier 0.1.3 draft started. Web search could not inspect the live Reel, so its actual exposed media and successful download are not established. The draft now includes a narrow filter to prevent picture results from being presented as a Reel video.
+Before CI dispatch, the user also reported that `https://www.instagram.com/reel/DfDWT6axByl/` saved a picture. The pending workflow dialog was canceled before dispatch; no build of that earlier 0.1.3 draft started. Web search could not inspect the live Reel, so its actual exposed media and successful download are not established. This release includes a narrow filter and file-content guard against pictures being presented or saved as a Reel video; the subsequent source passed build #8.
 
-### Changes prepared
+### Changes included
 
 - **Add link → Download** automatically queues only one eligible validated direct file or one attachment verified for the exact requested public X post, then opens Downloads. Generic webpage results, multiple candidates, shortened links that do not identify the post, and unsupported streams remain subject to review. A rejected queue insertion keeps the link and choices; canceling or leaving the tab invalidates the pending inspection.
-- Recognized HTTPS Instagram `/reel/<code>` and `/reels/<code>` routes retain video and unsupported-stream candidates while excluding images, audio and generic files. The requested Reel intent survives redirects; cover-only or login imagery produces a no-video explanation and **Open Reel in Browser**. Reel-derived video stays reviewable. This does not add a full Instagram extractor, alter photo/mixed-carousel `/p/` discovery or bypass account restrictions. Downloading the exact reported Reel remains unverified.
+- Recognized HTTPS Instagram `/reel/<code>` and `/reels/<code>` routes retain video and unsupported-stream candidates while excluding images, audio and generic files. The requested Reel intent survives redirects; cover-only or login imagery produces a no-video explanation and **Open Reel in Browser**. Video sources start unselected and show their source page because a page can contain other videos; the app does not assert that every result belongs to the requested Reel.
+- File validation rejects recognized image bytes or an image MIME type when a video is expected, even if its URL or declared type suggests a video. Ordinary image downloads and Instagram photo/mixed-carousel `/p/` discovery retain their existing behavior. These guards do not add a full Instagram extractor or bypass account restrictions. Downloading the exact reported Reel remains unverified.
 - **Sign-in help** opens the **X sign-in help** sheet on recognized, trusted X login URLs. This is contextual guidance, not automatic detection of a particular website error. Empty DOM fallback retains useful public-discovery errors, including rate limits, and HTTP 429 has clearer wording. No account restriction is bypassed.
 - The public discovery route remains anonymous. No authentication flow, user-agent strategy, cookie handling, network endpoint or automatic retry behavior is changed.
 - Update instructions now include AltStore Classic's supported Remote AltServer route instead of requiring the user's PC for every update. The official [Remote AltServer guide](https://faq.altstore.io/altstore-classic/remote-altservers), [2.3 release notes](https://faq.altstore.io/release-notes/altstore) and [iOS 27 on-device setup announcement](https://bsky.app/profile/altstore.io/post/3mviuyldlt22q) support the revised guidance. The user's configured home AltServer remains an option.
 
 ### Final 0.1.3 Apple build details
 
-<!-- FINAL_0_1_3_BUILD_DETAILS -->
-**Pending.** Replace this paragraph only after the required native gate and build succeed and the downloaded artifact is validated. Record the run/job, exact source commit, actual Core/runtime test results, Apple toolchain and simulator, device compilation, artifact identity and expiration, IPA/ZIP sizes and checksums, and build-record/source-hash verification. Do not infer successful authentication or media access from a loaded sign-in page, or a working Reel download from image-filter tests. Personal signing, physical-iPhone download/export, the exact reported Reel, background behavior and recovery from X's restriction remain unverified.
+[Actions build #8](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40927587105), job `123637120688`, completed successfully on **October 29, 2026**, for source [`1432f829012657eeb083c09e9e53b804ec6d74d7`](https://github.com/Fureason/dylan-downloader-iphone/commit/1432f829012657eeb083c09e9e53b804ec6d74d7). It used macOS 15 ARM64, **Xcode 26.3 (`17C529`)**, Apple Swift **6.2.4** in Swift 5 language mode and iPhone SDK **26.2**. Hosted native tests ran on an **iPhone Air simulator with iOS 26.2**.
+
+| Check | Result |
+| --- | --- |
+| Core package compilation and normal `swift test` | **46 tests, zero failures:** 25 Core and 21 X/input cases |
+| Hosted native browser tests using the production app | **5 tests, zero failures** |
+| Complete production app compilation for the iOS simulator | **BUILD SUCCEEDED** |
+| Release app compilation for the iPhone SDK | **BUILD SUCCEEDED** |
+| Project metadata and unsigned IPA structural validation | Passed |
+| Downloaded outer IPA artifact ZIP matched GitHub's digest | Passed |
+| Downloaded IPA matched `SHA256SUMS` and `build-record.json` | Passed |
+| All 11 production Swift SHA-256 hashes matched the local source | Passed |
+| Downloaded IPA revalidation: arm64 Mach-O, bundle metadata and compiled assets | Passed |
+
+The five native cases covered the diagnostic legacy transport baseline, ordinary HTTPS control, exact reported X post, production user-agent/layout and unsupported-navigation handling. The HTTPS control and exact X post each returned **HTTP 200**, committed **once**, and recorded **zero** navigation cancellations or failures. The X page displayed **407 visible characters** in a **420-point-wide × 625-point-high** view. Exact canonical/Open Graph URLs, expected conversation ID, X site identity, rendered main content and a visible login link confirmed a genuine **post-specific server-rendered sign-in page**. No post article or video was exposed while logged out. This verifies page loading, not successful login or access to media.
+
+The package regressions cover the restricted automatic-download choice, trusted Reel route/filter behavior, image-versus-video file validation and existing Core/X behavior. Fixture and file-content checks do not establish that Instagram exposes a downloadable video for the supplied Reel. No live Instagram download, account sign-in, physical-iPhone download/export, background behavior or recovery from X's restriction is claimed.
+
+The [IPA artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40927587105/artifacts/12921518502), `DylanDownloader-iPhone-unsigned-8`, contains the IPA, checksum file and build record. It expires on **November 5, 2026, at 18:18:00 UTC**. The [native runtime artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40927587105/artifacts/12921693243), `DylanDownloader-browser-runtime-8`, expires on **October 30, 2026, at 18:18:02 UTC**. Both require access to the private repository.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `DylanDownloader-0.1.3-unsigned.ipa` | 558,785 | `4bfc44e9c1bcf03d99bb7cc7f5bd53ecb0b650833ba5959c4cc09f10408965b4` |
+| GitHub's outer IPA artifact ZIP | 561,614 | `a7c2f8867e0ef141fd22aa6066143233b65d2a8de4fb0e1eebd1319251267c36` |
+| Runtime diagnostics ZIP, as reported by GitHub | 109,987 | `6544858e1a861dabd6f0994c4b66214273bf548d50fd741c81184084b541f7c7` |
+
+The build record was created at `2026-10-29T18:17:57.647935+00:00` and identifies version `0.1.3`, the source commit above and the completed checks. IPA inspection confirmed bundle `app.dylan.downloader` and app build `4`. Workflow run **#8** and app build **4** are separate numbers. The IPA remains unsigned and requires personal signing; no physical-iPhone installation or account-authentication result is inferred from these checks.
 
 ## Historical release: 0.1.2, app build 3 — browser regression and release gate
 
@@ -234,9 +260,9 @@ The app-owned JavaScript was checked for video/audio/GIF sources, poster separat
 
 ## Checks still required
 
-Version 0.1.3 has not yet passed its required Apple gate or been personally signed and exercised on the user's physical iPhone. Background download/relaunch behavior, in-app browser authentication, original-file download/export, accessibility and broader visual presentation still need device checks. Core package tests do not execute the iOS-only background-session implementation. The latest screenshot confirms a loaded X page with a restriction, not a successful sign-in or download.
+Version 0.1.3 passed its required Apple gate and downloaded-artifact validation. Personal signing and physical-iPhone behavior remain unverified. Background download/relaunch behavior, in-app browser authentication, original-file download/export, the reported Instagram Reel, accessibility and broader visual presentation still need device checks. Core package tests do not execute the iOS-only background-session implementation. The user's screenshot confirms a loaded X page with a restriction, not a successful sign-in or download.
 
-After the 0.1.3 gate succeeds and its artifact is verified, import `DylanDownloader-0.1.3-unsigned.ipa` through the same AltStore Classic account and supported signing setup as the existing app. Update without deleting the installation, because deletion can remove downloaded files. The Remote AltServer and configured home-AltServer options are described in `BUILDING.md`.
+Import the verified `DylanDownloader-0.1.3-unsigned.ipa` through the same AltStore Classic account and supported signing setup as the existing app. Update without deleting the installation, because deletion can remove downloaded files. The Remote AltServer and configured home-AltServer options are described in `BUILDING.md`.
 
 After updating, paste the individual post in **Add link → Download**. Check automatic queuing only for one eligible file and manual review for other results. If lookup fails, use **Open post in Browser**; when X permits viewing, use **play → Find media → X GIF · MP4 original → Download selected file**, then **Downloads → Share file → Save to Files**. If X limits login, follow its guidance rather than repeatedly retrying. The real-device checks in `BUILDING.md` still cover download/export, browser sessions, HTTP errors, interrupted transfers, background relaunch, storage and presentation. Universal website support is not claimed.
 
@@ -246,4 +272,4 @@ The app keeps default App Transport Security, rejects production HTTP URLs, does
 
 The X public metadata lookup is bounded to 2 MiB and uses an ephemeral session without account cookies, credential storage or a response cache. It rejects redirects, validates the exact requested post ID, and accepts media only from the expected X media hosts. The browser fallback examines the selected post's own player; it does not inspect account credentials or send the browser's session to a separate downloader service.
 
-The build workflow is manual and private-repository-only. It contains no Apple account credentials or signing secrets and does not publish releases. It was run in the user's authorized private GitHub repository on October 28, 2026; Actions build #7 produced the verified 0.1.2 unsigned artifact and native browser evidence described above. The earlier 0.1.1 build #4 and 0.1.0 build #2 records remain above as history.
+The build workflow is manual and private-repository-only. It contains no Apple account credentials or signing secrets and does not publish releases. It ran in the user's authorized private GitHub repository on October 29, 2026; Actions build #8 produced the verified 0.1.3 unsigned artifact and native browser evidence above. Earlier 0.1.2, 0.1.1 and 0.1.0 records remain as history.

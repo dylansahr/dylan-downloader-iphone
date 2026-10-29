@@ -2,11 +2,11 @@
 
 This is a native iPhone source project targeting iOS 17 or later. It uses Swift 5 language mode and Apple's SwiftUI, WebKit, Foundation and JavaScriptCore frameworks. The downloader runs on the phone after installation; the build computer is not a downloader server.
 
-**The source ZIP is not an installable app.** Version **0.1.3, app build 4** is being prepared; its required Apple build and native checks are pending. Do not treat this source draft as a verified IPA. The completed 0.1.2 build is preserved below as history. An unsigned IPA needs personal signing for your device.
+**The source ZIP is not an installable app.** Version **0.1.3, app build 4** passed its required Apple build and native checks in build #8 and produced a verified unsigned IPA. It still needs personal signing for your device. Physical-iPhone behavior, successful X authentication and downloading the reported Instagram Reel remain unverified.
 
 ## Updating the installed app to 0.1.3
 
-1. Once its successful build is listed in `VERIFICATION.md`, save `DylanDownloader-0.1.3-unsigned.ipa` to **Files** on your iPhone.
+1. Save `DylanDownloader-0.1.3-unsigned.ipa` from the [verified build #8 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40927587105/artifacts/12921518502) to **Files** on your iPhone.
 2. Open **AltStore Classic → My Apps**, use its add/import control, and select the IPA. Use the **same Apple account** and configured signing method: Remote AltServer with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. Open **Dylan Downloader** when the update finishes.
 
@@ -18,11 +18,19 @@ The app keeps the same bundle identifier and storage layout. Paste the individua
 
 The change simplifies the main download action and adds **Sign-in help** for X login pages. Generic webpages, multiple files and unsupported streams do not auto-queue. An empty browser scan retains a useful public-lookup failure, including a rate limit, and HTTP 429 receives clearer guidance. The anonymous public lookup, authentication, cookie scope, WebKit configuration and retry behavior are unchanged.
 
-Recognized Instagram Reel routes now exclude images, audio and generic-file results, retaining videos and unsupported-stream guidance. If only a cover or profile picture is exposed, the app explains that no video was found and offers **Open Reel in Browser**. Reel video results still require review. This is a guard against saving a picture as a Reel, not a complete Instagram extractor or an account-access bypass. The reported `DfDWT6axByl` Reel could not be inspected through web search; downloading that exact Reel remains unverified.
+Recognized Instagram Reel routes exclude images, audio and generic-file results, retaining videos and unsupported-stream guidance. If only a cover or profile picture is exposed, the app explains that no video was found and offers **Open Reel in Browser**. Video sources start unselected and display their page source because the page may contain other videos. File validation also rejects recognized image bytes or an image MIME type when a video is expected. Ordinary image downloads and Instagram `/p/` photo/mixed-carousel discovery are unchanged. This is not a complete Instagram extractor or account-access bypass. The reported `DfDWT6axByl` Reel could not be inspected through web search; downloading it remains unverified.
 
 The screenshot shows X's own temporary-login warning on a loaded page. It does not establish a new app authentication defect or a guaranteed recovery time. Updating the downloader cannot lift that restriction. Follow [X's login help](https://help.x.com/en/managing-your-account/locked-out-after-too-many-login-attempts); logged-out access to [age-restricted content](https://help.x.com/en/rules-and-policies/notices-on-x) is not guaranteed.
 
-The native browser gate below, Core tests, simulator/device builds and IPA validation must pass for 0.1.3. Final counts and artifact metadata belong in `VERIFICATION.md`; they are pending in this draft.
+The native browser gate, Core tests, simulator/device builds and IPA validation passed for 0.1.3. Their scope and artifact validation are recorded in `VERIFICATION.md`.
+
+## Verified build: 0.1.3
+
+[Actions build #8](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40927587105), job `123637120688`, succeeded on **October 29, 2026**, for source [`1432f829012657eeb083c09e9e53b804ec6d74d7`](https://github.com/Fureason/dylan-downloader-iphone/commit/1432f829012657eeb083c09e9e53b804ec6d74d7). All **46 package tests** (25 Core and 21 X/input) and **5 hosted native browser tests** passed with zero failures. The native tests used an **iPhone Air simulator with iOS 26.2**, **Xcode 26.3 (`17C529`)**, Apple Swift **6.2.4** and iPhone SDK **26.2**. Complete simulator/device compilation and IPA validation passed.
+
+The exact reported X post returned **HTTP 200** and rendered its genuine post-specific sign-in page with one document commit and no navigation cancellations or failures. No video was exposed while logged out. These native checks verify page loading; they do not establish a successful X login or media download.
+
+The [DylanDownloader-iPhone-unsigned-8 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40927587105/artifacts/12921518502) contains `DylanDownloader-0.1.3-unsigned.ipa`, `SHA256SUMS` and `build-record.json`, and expires on **November 5, 2026, at 18:18:00 UTC**. The IPA is **558,785 bytes**. Its checksums and downloaded structure, the outer ZIP digest and all **11 production Swift source hashes** were checked. Exact values are in `VERIFICATION.md`. Workflow number **#8** is separate from app build number **4**.
 
 ## Historical verified build: 0.1.2
 
@@ -147,7 +155,7 @@ Use **AltStore Classic** to sign a personal IPA. Keep the existing Dylan Downloa
 - **Remote AltServer:** [Classic 2.3 and later](https://faq.altstore.io/release-notes/altstore) supports installation and refresh without your home computer running. In AltStore Settings, follow **Set up Remote AltServer**, then connect to **Wi-Fi and LocalDevVPN** as its [official guide](https://faq.altstore.io/altstore-classic/remote-altservers) directs. AltStore's [iOS 27 announcement](https://bsky.app/profile/altstore.io/post/3mviuyldlt22q) confirms fully on-device setup; older systems may require the guide's computer-pairing step.
 - **Your configured home AltServer:** keep it reachable while signing or refreshing. This remains an alternative if you already use it; no Mac is required for the Windows route.
 
-Once the 0.1.3 IPA is verified, save it in Files and select it with the add/import control in **AltStore Classic → My Apps**. Open Dylan Downloader after the update. Your media downloads run on the iPhone independently of either signing route.
+Save the verified 0.1.3 IPA in Files and select it with the add/import control in **AltStore Classic → My Apps**. Open Dylan Downloader after the update. Your media downloads run on the iPhone independently of either signing route.
 
 With a free Apple account, AltStore documents a seven-day app expiration and a three-active-app limit. Refresh before expiry using AltStore/AltServer; otherwise the app will stop opening until refreshed. See [AltStore's Getting Started guide](https://faq.altstore.io/altstore-classic/your-altstore) and [active-app limits](https://faq.altstore.io/altstore-classic/activating-apps). Account limits and installation steps can change; follow the current official instructions.
 
