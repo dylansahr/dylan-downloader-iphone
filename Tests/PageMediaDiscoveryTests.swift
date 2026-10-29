@@ -1,0 +1,145 @@
+import XCTest
+import Foundation
+@testable import DylanDownloaderCore
+
+/// Safari and WKWebView share this trust boundary. All inputs are synthetic;
+/// tests neither contact websites nor require an account or Safari cookies.
+final class PageMediaDiscoveryTests: XCTestCase {
+    private let postID = "2114152161034600804"
+    private var post: String { "https://x.com/example/status/\(postID)?s=46" }
+
+    func testExactPostMP4KeepsSignedURLAndRejectsUntrustedRows() throws {
+        let signed = "https://video.twimg.com/ext_tw_video/42/pu/vid/1280x720/movie.mp4?token=a%2Bb%26c&tag=12"
+        let rows: [[String: Any]] = [
+            ["url": signed, "kind": "video"],
+            ["url": signed, "kind": "video"],
+            ["url": "https://video.twimg.com.evil.example/fake.mp4", "kind": "video"],
+            ["url": "https://name:secret@video.twimg.com/fake.mp4", "kind": "video"],
+            ["url": "https://video.twimg.com:8443/fake.mp4", "kind": "video"],
+            ["url": "https://pbs.twimg.com/profile_images/123/avatar.jpg", "kind": "image"],
+            ["url": "https://pbs.twimg.com/media/cover.jpg", "kind": "video"]
+        ]
+        let result = try PageMediaDiscovery.parse(snapshot(page: post, mode: "xPost", rows: rows))
+        XCTAssertEqual(result.mode, .xPost)
+        XCTAssertEqual(result.candidates.count, 1)
+        XCTAssertEqual(result.candidates.first?.url.absoluteString, signed)
+        XCTAssertEqual(result.candidates.first?.sourcePageURL?.absoluteString, post)
+        XCTAssertEqual(result.candidates.first?.kind, .video)
+    }
+
+    func testOnlyMatchedTargetPlayerCanUseGIFPosterMapping() throws {
+        let rows: [[String: Any]] = [[
+            "url": "blob:https://x.com/fixture-player",
+            "kind": "video",
+            "poster": "https://pbs.twimg.com/tweet_video_thumb/FixtureGIF.jpg?format=jpg&name=small"
+        ]]
+        let payload = snapshot(page: post, mode: "xPost", rows: rows)
+        let result = try PageMediaDiscovery.parse(payload)
+        XCTAssertEqual(result.candidates.map(\.url.absoluteString), ["https://video.twimg.com/tweet_video/FixtureGIF.mp4"])
+        XCTAssertEqual(result.candidates.first?.kind, .video)
+
+        var unmatched = payload
+        unmatched["matchedPost"] = false
+        XCTAssertTrue(try PageMediaDiscovery.parse(unmatched).candidates.isEmpty)
+        var differentPost = payload
+        differentPost["postID"] = "999"
+        XCTAssertThrowsError(try PageMediaDiscovery.parse(differentPost))
+        var missingMatch = payload
+        missingMatch.removeValue(forKey: "matchedPost")
+        XCTAssertThrowsError(try PageMediaDiscovery.parse(missingMatch))
+    }
+
+    func testXLoginProfileAndIncorrectModeNeverFallBackToGenericImages() {
+        let avatar: [[String: Any]] = [["url": "https://pbs.twimg.com/profile_images/123/avatar.jpg", "kind": "image"]]
+        let pages = [
+            "https://x.com/i/jf/onboarding/web?mode=login",
+            "https://x.com/example",
+            "https://x.com:8443/example/status/\(postID)"
+        ]
+        for page in pages {
+            XCTAssertThrowsError(try PageMediaDiscovery.parse(snapshot(page: page, mode: "generic", rows: avatar)), page)
+        }
+        XCTAssertThrowsError(try PageMediaDiscovery.parse(snapshot(page: post, mode: "generic", rows: avatar)))
+        XCTAssertThrowsError(try PageMediaDiscovery.parse(snapshot(page: "https://example.com/page", mode: "xPost", rows: avatar)))
+    }
+
+    func testStreamingOnlyXPlayerStaysUnsupported() throws {
+        let rows: [[String: Any]] = [
+            ["url": "blob:https://x.com/fixture", "kind": "video", "poster": "https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/cover.jpg"],
+            ["url": "https://video.twimg.com/ext_tw_video/1/pu/pl/master.m3u8?tag=12", "kind": "video"]
+        ]
+        let result = try PageMediaDiscovery.parse(snapshot(page: post, mode: "xPost", rows: rows))
+        XCTAssertEqual(result.candidates.count, 2)
+        XCTAssertTrue(result.candidates.allSatisfy { $0.kind == .stream })
+        XCTAssertFalse(result.candidates.contains(where: { $0.kind == .image }))
+    }
+
+    func testGenericPagePreservesReviewableSourcesAndRejectsUnsafeURLs() throws {
+        let page = "https://example.com/page"
+        let signed = "https://cdn.example.com/movie.mp4?signature=x%2By%26z"
+        let rows: [[String: Any]] = [
+            ["url": signed, "kind": "video", "title": "A\nmovie", "sourceURL": page],
+            ["url": "https://cdn.example.com/photo.gif", "kind": "image"],
+            ["url": "https://cdn.example.com/download?id=42", "kind": "file"],
+            ["url": "javascript:alert(1)", "kind": "video"],
+            ["url": "http://cdn.example.com/movie.mp4", "kind": "video"],
+            ["url": "https://name:secret@cdn.example.com/movie.mp4", "kind": "video"]
+        ]
+        let result = try PageMediaDiscovery.parse(snapshot(page: page, mode: "generic", rows: rows))
+        XCTAssertEqual(result.mode, .generic)
+        XCTAssertEqual(result.candidates.map(\.kind), [.video, .image, .file])
+        XCTAssertEqual(result.candidates.first?.url.absoluteString, signed)
+        XCTAssertEqual(result.candidates.first?.title, "A movie")
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: result.candidates, requestedURL: URL(string: page)!))
+    }
+
+    func testReelKeepsOnlyVideoAndStreamSources() throws {
+        let page = "https://www.instagram.com/reel/FixtureReel/?share=1"
+        let signed = "https://cdn.example.com/reel.mp4?sig=a%2Bb%26c"
+        let rows: [[String: Any]] = [
+            ["url": "https://cdn.example.com/cover.jpg", "kind": "video", "mime": "video/mp4"],
+            ["url": "https://cdn.example.com/misleading.mp4", "kind": "image", "mime": "video/mp4"],
+            ["url": "https://cdn.example.com/audio.m4a", "kind": "audio"],
+            ["url": signed, "kind": "video", "mime": "video/mp4"],
+            ["url": "https://cdn.example.com/master.m3u8", "kind": "video", "mime": "audio/x-mpegurl"],
+            ["url": "blob:https://www.instagram.com/player", "kind": "stream"]
+        ]
+        let result = try PageMediaDiscovery.parse(snapshot(page: page, mode: "instagramReel", rows: rows))
+        XCTAssertEqual(result.mode, .instagramReel)
+        XCTAssertEqual(result.candidates.map(\.kind), [.video, .stream, .stream])
+        XCTAssertEqual(result.candidates.first?.url.absoluteString, signed)
+        XCTAssertThrowsError(try PageMediaDiscovery.parse(snapshot(page: page, mode: "generic", rows: rows)))
+    }
+
+    func testInstagramLoginIsRejectedButPhotoPostsRemainReviewable() throws {
+        let photo: [[String: Any]] = [["url": "https://cdn.example.com/photo.jpg", "kind": "image"]]
+        XCTAssertThrowsError(try PageMediaDiscovery.parse(snapshot(page: "https://www.instagram.com/accounts/login/?next=/reel/Fixture/", mode: "generic", rows: photo)))
+        let result = try PageMediaDiscovery.parse(snapshot(page: "https://www.instagram.com/p/Fixture/", mode: "generic", rows: photo))
+        XCTAssertEqual(result.candidates.first?.kind, .image)
+    }
+
+    func testMalformedAndOversizedSnapshotsAreRejected() {
+        let good = snapshot(page: post, mode: "xPost", rows: [])
+        let invalidValues: [(String, Any)] = [
+            ("version", 2), ("version", true), ("version", "1"),
+            ("pageURL", "http://x.com/example/status/\(postID)"),
+            ("pageURL", "https://name:secret@x.com/example/status/\(postID)"),
+            ("title", String(repeating: "x", count: 1_201)),
+            ("mode", "unknown"), ("items", "not rows"), ("capped", 1), ("matchedPost", 1),
+            ("items", Array(repeating: ["url": "https://video.twimg.com/a.mp4", "kind": "video"], count: 21))
+        ]
+        for (key, value) in invalidValues {
+            var invalid = good
+            invalid[key] = value
+            XCTAssertThrowsError(try PageMediaDiscovery.parse(invalid), key)
+        }
+        var huge = good
+        huge["extra"] = String(repeating: "x", count: DownloadPolicy.maximumHTMLBytes + 1)
+        XCTAssertThrowsError(try PageMediaDiscovery.parse(huge))
+    }
+
+    private func snapshot(page: String, mode: String, rows: [[String: Any]]) -> [String: Any] {
+        ["version": 1, "pageURL": page, "title": "Fixture", "mode": mode,
+         "postID": postID, "matchedPost": true, "items": rows, "capped": false]
+    }
+}

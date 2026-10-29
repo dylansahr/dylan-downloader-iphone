@@ -180,11 +180,21 @@ struct MediaBrowserView: View {
 @MainActor
 private struct XSignInHelp: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var showSafariHelp = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    DDInfoNote(
+                        icon: "safari",
+                        title: "If sign-in works in Safari",
+                        message: "Open your post in Safari and use Share → Save with Dylan. This update can read available media from that page without a second sign-in here."
+                    )
+                    Button { showSafariHelp = true } label: {
+                        Label("Save from Safari", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(DDPrimaryButtonStyle())
                     DDInfoNote(
                         icon: "clock",
                         title: "If X temporarily limits sign-in",
@@ -226,6 +236,9 @@ private struct XSignInHelp: View {
         .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .sheet(isPresented: $showSafariHelp) {
+            SafariDownloadHelp(pageURL: nil)
+        }
     }
 }
 
@@ -466,7 +479,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
 
     func findMedia() {
         guard let pageURL = currentURL, !isScanning else { return }
-        if Self.isInstagramSignInURL(pageURL) {
+        if PageMediaDiscovery.isInstagramSignInURL(pageURL) {
             candidates = []
             scanDescription = ""
             showCandidates = false
@@ -519,7 +532,13 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     private func inspectPage(_ pageURL: URL, generation: UUID, xPost: Bool, publicDiscoveryError: Error? = nil) {
         // A client content world prevents page scripts from changing this
         // script's JavaScript globals. DOM values remain untrusted data.
-        let script = xPost ? Self.xPostDiscoveryScript : Self.discoveryScript(reelOnly: MediaDiscovery.isInstagramReelURL(pageURL))
+        let script: String
+        do { script = try PageMediaDiscovery.script() }
+        catch {
+            isScanning = false
+            errorMessage = publicDiscoveryError?.localizedDescription ?? error.localizedDescription
+            return
+        }
         webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
             Task { @MainActor in
                 guard let self, self.scanGeneration == generation, self.currentURL == pageURL else { return }
@@ -534,10 +553,18 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
                             ?? "The page did not return any readable media information."
                         return
                     }
-                    self.candidates = xPost
-                        ? Self.parseXPostCandidates(payload, pageURL: pageURL)
-                        : Self.parseCandidates(payload, pageURL: pageURL)
-                    let count = self.candidates.count
+                    let snapshot: PageMediaResult
+                    do {
+                        snapshot = try PageMediaDiscovery.parse(payload)
+                        guard snapshot.pageURL == (try MediaDiscovery.validatedURL(pageURL.absoluteString)) else {
+                            throw PageMediaDiscoveryError.invalidPayload
+                        }
+                    } catch {
+                        self.errorMessage = publicDiscoveryError?.localizedDescription ?? error.localizedDescription
+                        self.showCandidates = false
+                        return
+                    }
+                    self.candidates = snapshot.candidates
                     if !self.candidates.contains(where: { $0.kind != .stream }), let publicDiscoveryError {
                         // The DOM fallback makes no new request. If it has no
                         // media, preserve the public lookup's original error,
@@ -546,29 +573,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
                         self.showCandidates = false
                         return
                     }
-                    let pageName = pageURL.host ?? "this page"
-                    if xPost {
-                        if count == 0 {
-                            self.scanDescription = "X didn’t expose a file for this post. Profile pictures and other posts were ignored."
-                        } else if self.candidates.contains(where: { $0.kind == .video && !XPostDiscovery.isGIFVideoURL($0.url) }) {
-                            self.scanDescription = "Found this post’s player file. X didn’t provide its original media details, so a higher-quality version may exist."
-                        } else {
-                            self.scanDescription = "Found media in this post’s player. Profile pictures and other posts were ignored."
-                        }
-                    } else if MediaDiscovery.isInstagramReelURL(pageURL) {
-                        if count == 0 {
-                            self.scanDescription = "The app found no downloadable Reel video on this page."
-                        } else if self.candidates.contains(where: { $0.kind == .video }) {
-                            self.scanDescription = "Video sources found on this page. Other videos may appear; choose the Reel’s video before downloading."
-                        } else {
-                            self.scanDescription = "Only unsupported playback streams were exposed. This version cannot save them as a Reel video."
-                        }
-                    } else {
-                        self.scanDescription = count == 0 ? "Nothing downloadable was exposed by \(pageName) in this scan." : "\(count) source\(count == 1 ? "" : "s") found on \(pageName)."
-                    }
-                    if !xPost, payload["capped"] as? Bool == true {
-                        self.scanDescription += " Showing the first 250 sources."
-                    }
+                    self.scanDescription = snapshot.explanation
                     self.showCandidates = true
                 }
             }
@@ -751,301 +756,4 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         showCandidates = true
     }
 
-    private static func parseCandidates(_ payload: [String: Any], pageURL: URL) -> [MediaCandidate] {
-        guard let rows = payload["items"] as? [[String: Any]] else { return [] }
-        let reelOnly = MediaDiscovery.isInstagramReelURL(pageURL)
-        var seen: Set<String> = []
-        var result: [MediaCandidate] = []
-        for row in rows.prefix(250) {
-            // An image or audio source cannot become a Reel video just
-            // because its URL or a nearby MIME hint looks like a movie.
-            if reelOnly, let hint = row["kind"] as? String, ["image", "audio"].contains(hint) { continue }
-            guard let rawURL = row["url"] as? String, rawURL.count <= 16_384,
-                  let url = URL(string: rawURL), seen.insert(url.absoluteString).inserted else { continue }
-            let isBlob = url.scheme?.lowercased() == "blob"
-            guard isBlob || (try? MediaDiscovery.validatedURL(rawURL)) != nil else { continue }
-            let mime = row["mime"] as? String
-            var kind = MediaDiscovery.kind(for: url, mimeType: mime)
-            if isBlob { kind = .stream }
-            if kind == .file, let hint = row["kind"] as? String, let hintedKind = MediaKind(rawValue: hint), hintedKind != .stream {
-                kind = hintedKind
-            }
-            let title = String((row["title"] as? String ?? "").prefix(300))
-            let source = (row["sourceURL"] as? String).flatMap { try? MediaDiscovery.validatedURL($0) } ?? pageURL
-            result.append(MediaCandidate(url: url, title: title, kind: kind, sourcePageURL: source, mimeType: mime))
-        }
-        return MediaDiscovery.reelCandidates(in: result, pageURL: pageURL)
-    }
-
-    private static func isInstagramSignInURL(_ url: URL) -> Bool {
-        guard url.absoluteString.utf8.count <= 8_192,
-              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
-              parts.port == nil || parts.port == 443,
-              let host = parts.host?.lowercased(),
-              ["instagram.com", "www.instagram.com", "m.instagram.com"].contains(host),
-              parts.percentEncodedPath == parts.path else { return false }
-        return parts.path == "/accounts/login" || parts.path == "/accounts/login/"
-    }
-
-    private static func parseXPostCandidates(_ payload: [String: Any], pageURL: URL) -> [MediaCandidate] {
-        guard let postID = XPostDiscovery.postID(for: pageURL),
-              payload["postID"] as? String == postID,
-              payload["matchedPost"] as? Bool == true,
-              let rows = payload["items"] as? [[String: Any]] else { return [] }
-        var seen: Set<String> = []
-        var output: [MediaCandidate] = []
-        func append(_ url: URL, kind: MediaKind, title: String, mime: String?) {
-            guard seen.insert(url.absoluteString).inserted else { return }
-            output.append(MediaCandidate(url: url, title: title, kind: kind, sourcePageURL: pageURL, mimeType: mime))
-        }
-        for row in rows.prefix(20) {
-            let raw = row["url"] as? String ?? ""
-            let parsed = raw.utf8.count <= 8_192 ? (try? MediaDiscovery.validatedURL(raw)) : nil
-            let safe = parsed.flatMap { url in
-                url.scheme?.lowercased() == "https" && (url.port == nil || url.port == 443) ? url : nil
-            }
-            let host = safe?.host?.lowercased()
-            let videoHost = host == "video.twimg.com" || host == "video-s.twimg.com"
-            if row["kind"] as? String == "video" {
-                if let url = safe, videoHost, url.pathExtension.lowercased() == "mp4" {
-                    let title = XPostDiscovery.isGIFVideoURL(url) ? "X GIF · \(postID)" : "X video · player file"
-                    append(url, kind: .video, title: title, mime: "video/mp4")
-                    continue
-                }
-                // Only the exact target post's <video poster> reaches here.
-                // X uses this verified thumbnail/file mapping for GIF videos.
-                if let poster = row["poster"] as? String, poster.utf8.count <= 8_192,
-                   let posterURL = URL(string: poster), let gifURL = XPostDiscovery.gifURL(fromPoster: posterURL) {
-                    append(gifURL, kind: .video, title: "X GIF · \(postID)", mime: "video/mp4")
-                    continue
-                }
-                if let url = safe, videoHost, MediaDiscovery.kind(for: url) == .stream {
-                    append(url, kind: .stream, title: "X video · playback stream", mime: nil)
-                } else if raw.utf8.count <= 8_192, let url = URL(string: raw), url.scheme?.lowercased() == "blob" {
-                    append(url, kind: .stream, title: "X video · in-browser player", mime: nil)
-                }
-            } else if row["kind"] as? String == "image", let url = safe,
-                      host == "pbs.twimg.com", url.path.hasPrefix("/media/"),
-                      !XPostDiscovery.isProfileImageURL(url) {
-                append(url, kind: .image, title: "X photo · \(postID)", mime: nil)
-            }
-        }
-        return output
-    }
-
-    // Separate from generic discovery: X post pages also contain avatars,
-    // replies, quotes and recommended posts. A timestamp permalink must identify
-    // exactly one article before anything in its own player is considered.
-    private static let xPostDiscoveryScript = #"""
-    (() => {
-      'use strict';
-      const items = [], seen = new Set();
-      const pageBase = document.baseURI || document.location.href;
-      const statusID = raw => {
-        if (!raw || typeof raw !== 'string' || raw.length > 8192) return null;
-        try {
-          const url = new URL(raw, pageBase);
-          if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
-          if (!['x.com', 'www.x.com', 'mobile.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(url.hostname.toLowerCase())) return null;
-          const match = url.pathname.match(/^\/(?:[A-Za-z0-9_]{1,30}\/status|i\/web\/status|statuses)\/([1-9][0-9]{0,19})(?:\/(?:photo|video)\/[1-9][0-9]?)?\/?$/);
-          return match ? match[1] : null;
-        } catch (_) { return null; }
-      };
-      const postID = statusID(document.location.href);
-      if (!postID) return {items, postID: '', matchedPost: false};
-      const ownedBy = (node, article) => {
-        for (let element = node; element && element !== article; element = element.parentElement) {
-          if (element.tagName === 'ARTICLE') return false;
-          if (element.getAttribute('data-testid') === 'quoteTweet') return false;
-          if (element.tagName !== 'A' && element.getAttribute('role') === 'link') return false;
-          if (element.tagName === 'A') {
-            const linkedID = statusID(element.getAttribute('href') || '');
-            if (linkedID && linkedID !== postID) return false;
-          }
-          if (element.parentElement === article) return true;
-        }
-        return false;
-      };
-      const articles = [];
-      for (const time of Array.from(document.querySelectorAll('article time')).slice(0, 500)) {
-        const link = time.closest('a[href]');
-        const article = time.closest('article');
-        if (!link || !article || statusID(link.getAttribute('href')) !== postID || !ownedBy(time, article)) continue;
-        if (!articles.includes(article)) articles.push(article);
-      }
-      if (articles.length !== 1) return {items, postID, matchedPost: false};
-      const article = articles[0];
-      const absolute = raw => {
-        if (!raw || typeof raw !== 'string' || raw.length > 8192) return '';
-        try { return new URL(raw, pageBase).href; } catch (_) { return ''; }
-      };
-      const add = (raw, kind, poster = '') => {
-        const url = absolute(raw);
-        const posterURL = absolute(poster);
-        const key = kind + ':' + url + ':' + posterURL;
-        if ((!url && !posterURL) || seen.has(key) || items.length >= 20) return;
-        seen.add(key);
-        items.push({url, kind, poster: posterURL});
-      };
-      for (const video of Array.from(article.querySelectorAll('video')).slice(0, 20)) {
-        if (!ownedBy(video, article)) continue;
-        const sources = [video.currentSrc, video.getAttribute('src'),
-          ...Array.from(video.querySelectorAll('source')).slice(0, 10).map(source => source.getAttribute('src'))]
-          .map(absolute).filter(Boolean);
-        // A complete MP4 explicitly attached to this player takes precedence.
-        const mp4 = sources.find(raw => {
-          try {
-            const url = new URL(raw);
-            return url.protocol === 'https:' && !url.port && !url.username && !url.password && ['video.twimg.com', 'video-s.twimg.com'].includes(url.hostname.toLowerCase()) && /\.mp4$/i.test(url.pathname);
-          } catch (_) { return false; }
-        });
-        add(mp4 || sources[0] || '', 'video', video.getAttribute('poster') || '');
-      }
-      for (const link of Array.from(article.querySelectorAll('a[href]')).slice(0, 300)) {
-        const href = link.getAttribute('href') || '';
-        if (statusID(href) !== postID || !/\/photo\/[1-9][0-9]?(?:[/?#]|$)/.test(href) || !ownedBy(link, article)) continue;
-        for (const img of Array.from(link.querySelectorAll('img')).slice(0, 4)) {
-          if (ownedBy(img, article)) add(img.currentSrc || img.getAttribute('src'), 'image');
-        }
-      }
-      return {items, postID, matchedPost: true};
-    })();
-    """#
-
-    // Static app-owned code. This reads DOM attributes and JSON data; it never
-    // evaluates website-provided scripts, strings, or player configuration.
-    private static func discoveryScript(reelOnly: Bool) -> String {
-        // Only an app-owned Boolean is supplied; no page values become code.
-        "(" + discoveryFunction + ")(\(reelOnly ? "true" : "false"));"
-    }
-
-    private static let discoveryFunction = #"""
-    (reelOnly) => {
-      'use strict';
-      const items = [], seen = new Set();
-      const limit = 250;
-      let capped = false;
-      const filePattern = /\.(mp4|m4v|mov|webm|mkv|avi|gif|png|jpe?g|webp|avif|heic|svg|mp3|m4a|aac|wav|ogg|flac|opus|pdf|zip|m3u8|mpd)(?:$|[?#])/i;
-      const add = (raw, kind, title, mime, doc) => {
-        if (!raw || typeof raw !== 'string' || raw.length > 16384) return;
-        // Discard image-origin rows before inference, deduplication and the
-        // result cap. A Reel cover can never stand in for the movie.
-        if (reelOnly && (kind === 'image' || kind === 'audio')) return;
-        let url;
-        try { url = new URL(raw, doc.baseURI); } catch (_) { return; }
-        if (!['https:', 'http:', 'blob:'].includes(url.protocol)) return;
-        if (reelOnly) {
-          const type = typeof mime === 'string' ? mime.split(';')[0].trim().toLowerCase() : '';
-          const stream = url.protocol === 'blob:' || /\.(m3u8?|mpd)$/i.test(url.pathname) || /mpegurl|dash\+xml/.test(type);
-          if (/^image\//.test(type) || (!stream && /^audio\//.test(type)) || ['text/html', 'application/xhtml+xml'].includes(type)) return;
-          if (/\.(gif|png|jpe?g|webp|avif|heic|heif|svg|bmp|tiff?|mp3|m4a|aac|wav|ogg|flac|opus|html?)$/i.test(url.pathname)) return;
-          const video = kind === 'video' || /^video\//.test(type) || /\.(mp4|m4v|mov|webm|mkv|avi|mpeg|mpg|3gp)$/i.test(url.pathname);
-          if (!stream && !video) return;
-        }
-        if (seen.has(url.href)) return;
-        if (items.length >= limit) { capped = true; return; }
-        seen.add(url.href);
-        const shortTitle = typeof title === 'string' ? title.trim().slice(0, 300) : '';
-        items.push({url: url.href, kind: url.protocol === 'blob:' ? 'stream' : kind,
-                    title: shortTitle, mime: typeof mime === 'string' ? mime.slice(0, 150) : '',
-                    sourceURL: doc.location.href});
-      };
-      const addSrcset = (text, title, mime, doc) => {
-        if (!text || typeof text !== 'string' || text.length > 100000) return;
-        const entries = [];
-        let cursor = 0;
-        while (cursor < text.length && entries.length < 100) {
-          while (cursor < text.length && /[\s,]/.test(text[cursor])) cursor++;
-          const start = cursor;
-          while (cursor < text.length && !/\s/.test(text[cursor])) cursor++;
-          let raw = text.slice(start, cursor), descriptor = '';
-          if (raw.endsWith(',')) raw = raw.replace(/,+$/, '');
-          else {
-            const descriptorStart = cursor;
-            while (cursor < text.length && text[cursor] !== ',') cursor++;
-            descriptor = text.slice(descriptorStart, cursor).trim();
-          }
-          if (raw) entries.push({raw, descriptor});
-        }
-        entries.sort((a, b) => (parseFloat(b.descriptor) || 0) - (parseFloat(a.descriptor) || 0));
-        for (const entry of entries) add(entry.raw, 'image', title + (entry.descriptor ? ' · ' + entry.descriptor : ''), mime, doc);
-      };
-      const docs = [document];
-      if (!reelOnly) {
-        for (let i = 0; i < docs.length && i < 10; i++) {
-          for (const frame of Array.from(docs[i].querySelectorAll('iframe')).slice(0, 20)) {
-            try { if (frame.contentDocument && !docs.includes(frame.contentDocument)) docs.push(frame.contentDocument); } catch (_) {}
-          }
-        }
-      }
-      for (const doc of docs.slice(0, 10)) {
-        const pageTitle = doc.title || '';
-        for (const node of Array.from(doc.querySelectorAll('video, audio')).slice(0, 300)) {
-          const kind = node.tagName.toLowerCase() === 'audio' ? 'audio' : 'video';
-          const title = node.getAttribute('title') || node.getAttribute('aria-label') || pageTitle;
-          add(node.currentSrc, kind, title, node.getAttribute('type'), doc);
-          add(node.getAttribute('src'), kind, title, node.getAttribute('type'), doc);
-          for (const source of Array.from(node.querySelectorAll('source')).slice(0, 50)) {
-            add(source.getAttribute('src'), kind, title, source.getAttribute('type'), doc);
-          }
-          if (kind === 'video') add(node.getAttribute('poster'), 'image', title + ' — poster image', 'image/*', doc);
-        }
-        const ogVideoType = doc.querySelector('meta[property="og:video:type"]')?.getAttribute('content') || '';
-        for (const node of Array.from(doc.querySelectorAll('meta[property], meta[name]')).slice(0, 500)) {
-          const key = (node.getAttribute('property') || node.getAttribute('name') || '').toLowerCase();
-          if (/^(og:video(?::url|:secure_url)?|twitter:player:stream)$/.test(key) && !/html/i.test(ogVideoType)) {
-            add(node.getAttribute('content'), 'video', pageTitle, ogVideoType, doc);
-          } else if (/^og:audio(?::url|:secure_url)?$/.test(key)) {
-            add(node.getAttribute('content'), 'audio', pageTitle, '', doc);
-          } else if (/^(og:image(?::url|:secure_url)?|twitter:image(?::src)?)$/.test(key)) {
-            add(node.getAttribute('content'), 'image', pageTitle, '', doc);
-          }
-        }
-        let visited = 0;
-        const walkJSON = (value, depth) => {
-          if (!value || typeof value !== 'object' || depth > 10 || ++visited > 2000) return;
-          if (Array.isArray(value)) { for (const child of value.slice(0, 100)) walkJSON(child, depth + 1); return; }
-          const type = Array.isArray(value['@type']) ? value['@type'].join(' ') : String(value['@type'] || '');
-          const kind = /VideoObject/i.test(type) ? 'video' : /AudioObject/i.test(type) ? 'audio' : /ImageObject/i.test(type) ? 'image' : 'file';
-          const sources = value.contentUrl || value.contentURL;
-          for (const source of (Array.isArray(sources) ? sources : [sources]).slice(0, 100)) {
-            add(source, kind, value.name || pageTitle, value.encodingFormat, doc);
-          }
-          if (kind === 'image') add(value.url, 'image', value.name || pageTitle, value.encodingFormat, doc);
-          for (const key of Object.keys(value).slice(0, 100)) walkJSON(value[key], depth + 1);
-        };
-        for (const node of Array.from(doc.querySelectorAll('script[type="application/ld+json"]')).slice(0, 30)) {
-          const text = node.textContent || '';
-          if (text.length > 1000000) continue;
-          try { walkJSON(JSON.parse(text), 0); } catch (_) {}
-        }
-        for (const node of Array.from(doc.querySelectorAll('a[href]')).slice(0, 3000)) {
-          const raw = node.getAttribute('href') || '';
-          if (node.hasAttribute('download') || filePattern.test(raw)) {
-            add(raw, 'file', node.getAttribute('download') || node.textContent || pageTitle, '', doc);
-          }
-        }
-        for (const node of Array.from(doc.querySelectorAll('link[rel]')).slice(0, 200)) {
-          const rel = (node.getAttribute('rel') || '').toLowerCase().split(/\s+/);
-          if (rel.includes('image_src')) add(node.getAttribute('href'), 'image', pageTitle, node.getAttribute('type'), doc);
-          if (rel.includes('enclosure')) add(node.getAttribute('href'), 'file', pageTitle, node.getAttribute('type'), doc);
-        }
-        for (const node of Array.from(doc.querySelectorAll('picture source[srcset]')).slice(0, 300)) {
-          addSrcset(node.getAttribute('srcset'), pageTitle, node.getAttribute('type'), doc);
-        }
-        for (const node of Array.from(doc.querySelectorAll('img')).slice(0, 600)) {
-          const title = node.getAttribute('alt') || node.getAttribute('title') || pageTitle;
-          add(node.getAttribute('data-original'), 'image', title, '', doc);
-          add(node.getAttribute('data-full'), 'image', title, '', doc);
-          addSrcset(node.getAttribute('srcset') || node.getAttribute('data-srcset'), title, '', doc);
-          add(node.currentSrc, 'image', title, '', doc);
-          add(node.getAttribute('src'), 'image', title, '', doc);
-          add(node.getAttribute('data-src'), 'image', title, '', doc);
-        }
-        if (filePattern.test(doc.location.href)) add(doc.location.href, 'file', pageTitle, doc.contentType, doc);
-      }
-      return {items, capped};
-    }
-    """#
 }

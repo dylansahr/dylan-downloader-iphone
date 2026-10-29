@@ -8,6 +8,9 @@ from pathlib import Path
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True
+import inspect_ipa
+
 
 def output(*args):
     return subprocess.check_output(args, text=True).strip()
@@ -16,19 +19,28 @@ def output(*args):
 def main():
     ipa = Path(sys.argv[1]).resolve()
     root = Path(__file__).resolve().parent.parent
+    info = inspect_ipa.validate(ipa)
     digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
+    production_sources = sorted(
+        list((root / "DylanDownloader").rglob("*.swift"))
+        + list((root / "DylanDownloaderSafari").glob("*.swift"))
+        + list((root / "DylanDownloader/Resources").glob("*.js"))
+    )
     record = {
-        "app": "Dylan Downloader", "version": "0.1.3", "signed": False,
+        "app": "Dylan Downloader", "version": info["CFBundleShortVersionString"],
+        "build": info["CFBundleVersion"], "signed": False,
+        "embeddedAction": {"name": "Save with Dylan", "bundleIdentifier": "app.dylan.downloader.safari-action",
+                           "version": info["CFBundleShortVersionString"], "build": info["CFBundleVersion"]},
         "createdUTC": datetime.now(timezone.utc).isoformat(),
         "artifact": ipa.name, "sha256": digest,
         "sourceCommit": os.environ.get("GITHUB_SHA") or None,
         "xcode": output("xcodebuild", "-version"),
         "swift": output("xcrun", "swift", "--version"),
         "iPhoneSDK": output("xcrun", "--sdk", "iphoneos", "--show-sdk-version"),
-        "checksPassed": ["project metadata", "portable core tests", "iOS simulator compile", "unsigned iOS device compile", "IPA structural validation"],
-        "checksNotPerformed": ["physical iPhone runtime behavior", "personal signing and installation", "X account sign-in success", "authenticated X download on the user's iPhone", "live Instagram Reel download"],
+        "checksPassed": ["project metadata", "portable core tests", "iOS simulator app and Action extension compile", "unsigned iOS device app and Action extension compile", "IPA structural validation", "embedded Action extension and matching shared JavaScript/privacy resources"],
+        "checksNotPerformed": ["physical iPhone runtime behavior", "personal signing and installation with the extension retained", "Safari Share-menu activation on the user's iPhone", "Safari authenticated media download and Files export on the user's iPhone", "X account sign-in success in the embedded browser", "live Instagram Reel download"],
         "sourceSHA256": {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                         for p in sorted((root / "DylanDownloader").rglob("*.swift"))},
+                         for p in production_sources},
     }
     # The workflow sets this only after the separate real simulator test gate
     # exits successfully. Local packaging alone must not claim runtime tests.

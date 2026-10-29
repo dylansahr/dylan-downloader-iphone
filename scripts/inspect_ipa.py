@@ -1,44 +1,88 @@
 #!/usr/bin/env python3
-"""Check the unsigned IPA structure, arm64 Mach-O header and bundle metadata."""
+"""Check unsigned app/Action-extension bundles, arm64 binaries and resources."""
 import argparse
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import plistlib
+import stat
 import struct
 import sys
 import zipfile
 
+ROOT = Path(__file__).resolve().parent.parent
+APP_PREFIX = "Payload/DylanDownloader.app/"
+EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
+VERSION = "0.1.4"
+BUILD = "5"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def validate_bundle(archive, prefix, identifier, executable, package_type):
+    info = plistlib.loads(archive.read(prefix + "Info.plist"))
+    require(info.get("CFBundleIdentifier") == identifier, "Unexpected bundle identifier: " + prefix)
+    require(info.get("CFBundleExecutable") == executable and info.get("CFBundlePackageType") == package_type,
+            "Unexpected executable or bundle type: " + prefix)
+    require(info.get("CFBundleShortVersionString") == VERSION and info.get("CFBundleVersion") == BUILD,
+            "Unexpected bundle version/build: " + prefix)
+    require(info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"], "The bundle is not an iPhone device build: " + prefix)
+    require(info.get("UIDeviceFamily") == [1], "Expected an iPhone bundle: " + prefix)
+    require(info.get("MinimumOSVersion") == "17.0", "Unexpected minimum iOS version: " + prefix)
+    with archive.open(prefix + executable) as stream:
+        header = stream.read(32)
+    require(len(header) == 32 and struct.unpack("<II", header[:8]) == (0xfeedfacf, 0x0100000c),
+            "The executable is not a thin arm64 Mach-O binary: " + prefix)
+    require(struct.unpack("<I", header[12:16])[0] == 2, "Expected a Mach-O executable: " + prefix)
+    return info
+
 
 def validate(path):
-    prefix = "Payload/DylanDownloader.app/"
     with zipfile.ZipFile(path) as archive:
         entries = archive.namelist()
-        if len(entries) != len(set(entries)):
-            raise ValueError("Duplicate ZIP entries")
-        for name in entries:
+        require(len(entries) == len(set(entries)), "Duplicate ZIP entries")
+        for entry in archive.infolist():
+            name = entry.filename
             part = PurePosixPath(name)
-            if part.is_absolute() or ".." in part.parts or "\\" in name:
-                raise ValueError("Unsafe archive path")
-            if not name.startswith("Payload/"):
-                raise ValueError("IPA must contain only Payload/")
-            if name.endswith("embedded.mobileprovision") or "/_CodeSignature/" in name:
-                raise ValueError("Expected an unsigned app without a provisioning profile")
-        info = plistlib.loads(archive.read(prefix + "Info.plist"))
-        if info.get("CFBundleExecutable") != "DylanDownloader" or info.get("CFBundlePackageType") != "APPL":
-            raise ValueError("Unexpected app bundle metadata")
-        if info.get("CFBundleSupportedPlatforms") != ["iPhoneOS"]:
-            raise ValueError("The bundle is not an iPhone device build")
-        if info.get("UIDeviceFamily") != [1]:
-            raise ValueError("Expected an iPhone app")
-        if info.get("MinimumOSVersion") != "17.0":
-            raise ValueError("Unexpected minimum iOS version")
-        with archive.open(prefix + "DylanDownloader") as executable:
-            header = executable.read(32)
-        if len(header) < 32 or struct.unpack("<II", header[:8]) != (0xfeedfacf, 0x0100000c):
-            raise ValueError("The executable is not a thin arm64 Mach-O binary")
-        if not any(name == prefix + "Assets.car" for name in entries):
-            raise ValueError("Compiled asset catalog is missing")
-        if archive.testzip() is not None:
-            raise ValueError("IPA ZIP checksum verification failed")
+            require(not part.is_absolute() and not {".", ".."}.intersection(name.split("/")) and "\\" not in name,
+                    "Unsafe archive path")
+            require(name == "Payload/" or name.startswith(APP_PREFIX), "IPA must contain only the expected app in Payload/")
+            require(not stat.S_ISLNK(entry.external_attr >> 16), "Symlinks are not allowed in this unsigned IPA")
+            require(not name.endswith("embedded.mobileprovision") and "/_CodeSignature/" not in name,
+                    "Expected unsigned bundles without provisioning profiles")
+            require(not any(component.endswith(".xctest") for component in part.parts), "Test bundles must not be packaged in the release IPA")
+            for index, component in enumerate(part.parts):
+                if component.endswith(".appex"):
+                    require(index == 3 and component == "DylanDownloaderSafari.appex" and name.startswith(EXTENSION_PREFIX),
+                            "Unexpected embedded extension")
+                if component.endswith(".app"):
+                    require(index == 1 and component == "DylanDownloader.app", "Unexpected nested app bundle")
+            if name.startswith(APP_PREFIX + "PlugIns/") and name != APP_PREFIX + "PlugIns/":
+                require(name.startswith(EXTENSION_PREFIX), "Unexpected item in PlugIns/")
+
+        info = validate_bundle(archive, APP_PREFIX, "app.dylan.downloader", "DylanDownloader", "APPL")
+        extension_info = validate_bundle(archive, EXTENSION_PREFIX, "app.dylan.downloader.safari-action", "DylanDownloaderSafari", "XPC!")
+        require(extension_info.get("CFBundleDisplayName") == "Save with Dylan", "Unexpected Safari action name")
+        extension = extension_info.get("NSExtension", {})
+        require(extension.get("NSExtensionPointIdentifier") == "com.apple.ui-services", "Incorrect Safari Action extension point")
+        require(extension.get("NSExtensionPrincipalClass") == "DylanDownloaderSafari.ActionViewController", "Incorrect Safari Action principal class")
+        attributes = extension.get("NSExtensionAttributes", {})
+        require(attributes.get("NSExtensionJavaScriptPreprocessingFile") == "SafariMedia", "Incorrect Safari preprocessor filename")
+        activation = attributes.get("NSExtensionActivationRule", {})
+        require(isinstance(activation, dict)
+                and activation.get("NSExtensionActivationSupportsWebPageWithMaxCount") == 1
+                and set(activation) <= {"NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount"}
+                and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount", 1) == 1,
+                "Unexpected Safari action activation scope")
+        require(APP_PREFIX + "Assets.car" in entries, "Compiled app asset catalog is missing")
+        expected_script = (ROOT / "DylanDownloader/Resources/SafariMedia.js").read_bytes()
+        expected_privacy = plistlib.loads((ROOT / "DylanDownloader/PrivacyInfo.xcprivacy").read_bytes())
+        for prefix in (APP_PREFIX, EXTENSION_PREFIX):
+            require(archive.read(prefix + "SafariMedia.js") == expected_script, "Packaged JavaScript does not match the reviewed source: " + prefix)
+            require(plistlib.loads(archive.read(prefix + "PrivacyInfo.xcprivacy")) == expected_privacy,
+                    "Packaged privacy manifest does not match the reviewed source: " + prefix)
+        require(archive.testzip() is None, "IPA ZIP checksum verification failed")
         return info
 
 
@@ -48,9 +92,9 @@ def main():
     args = parser.parse_args()
     try:
         info = validate(args.ipa)
-        print(f"Validated unsigned iPhone IPA: {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']} (arm64, iOS 17+).")
+        print(f"Validated unsigned iPhone IPA: {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']} build {info['CFBundleVersion']}, including Save with Dylan action, matching JavaScript/privacy resources and both arm64 executables (iOS 17+).")
         return 0
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+    except (OSError, ValueError, KeyError, struct.error, plistlib.InvalidFileException, zipfile.BadZipFile) as error:
         print("IPA validation failed: " + str(error), file=sys.stderr)
         return 1
 

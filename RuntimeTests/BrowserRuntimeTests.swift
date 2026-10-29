@@ -83,6 +83,140 @@ final class BrowserRuntimeRegressionTests: XCTestCase {
     private func attach(_ report: [String: Any], name: String) {
         RuntimeReport.attach(report, name: name, to: self)
     }
+
+    @MainActor
+    func testSafariPreprocessorUsesOnlyTheExactPostAndMatchesTheAppScanner() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .fixture)
+        defer { browser.close() }
+        let page = "https://x.com/fixture/status/123456789"
+        let source = "https://video.twimg.com/ext_tw_video/target/pu/vid/720x1280/target.mp4?tag=12&token=fixture%2Bsignature"
+        let body = """
+        <main>LOCAL MEDIA FIXTURE</main>
+        <input type="password" value="FORM_SECRET_MUST_NOT_LEAVE_PAGE">
+        <img src="https://pbs.twimg.com/profile_images/avatar.png">
+        <article>
+          <a href="/fixture/status/123456789"><time>Target time</time></a>
+          <video preload="none" src="\(source.replacingOccurrences(of: "&", with: "&amp;"))"></video>
+          <div data-testid="quoteTweet"><video preload="none" src="https://video.twimg.com/quoted.mp4"></video></div>
+          <div role="link"><video preload="none" src="https://video.twimg.com/linked.mp4"></video></div>
+          <article><a href="/other/status/987654321"><time>Nested time</time></a><video preload="none" src="https://video.twimg.com/nested.mp4"></video></article>
+        </article>
+        <article><a href="/other/status/987654321"><time>Reply time</time></a><video preload="none" src="https://video.twimg.com/reply.mp4"></video></article>
+        """
+        let appPayload = try await mediaFixture(browser, page: page, body: body)
+        let appResult = try PageMediaDiscovery.parse(appPayload)
+        XCTAssertEqual(appResult.pageURL.absoluteString, page)
+        XCTAssertEqual(appResult.candidates.count, 1)
+        XCTAssertEqual(appResult.candidates.first?.url.absoluteString, source)
+        XCTAssertEqual(appResult.candidates.first?.kind, .video)
+
+        let resource = try XCTUnwrap(Bundle.main.url(forResource: "SafariMedia", withExtension: "js"))
+        let code = try String(contentsOf: resource, encoding: .utf8)
+        let wrapper = "(function () {\n" + code + "\nvar result; ExtensionPreprocessingJS.run({completionFunction: function(value) { result = value; }}); return result; })();"
+        let safariValue = try await browser.evaluate(wrapper)
+        let safariPayload = try XCTUnwrap(safariValue as? [String: Any])
+        let safariResult = try PageMediaDiscovery.parse(safariPayload)
+        XCTAssertEqual(safariResult.pageURL, appResult.pageURL)
+        XCTAssertEqual(safariResult.candidates, appResult.candidates,
+                       "Safari preprocessing and the app must share the same extraction rules.")
+        let encoded = try JSONSerialization.data(withJSONObject: safariPayload, options: [.sortedKeys])
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("FORM_SECRET_MUST_NOT_LEAVE_PAGE"))
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("profile_images"))
+        attach(["fixtureOnly": true, "candidateCount": safariResult.candidates.count,
+                "sharedResultsMatch": safariResult.candidates == appResult.candidates], name: "safari-exact-post-parity")
+    }
+
+    @MainActor
+    func testSafariPreprocessorMapsTheTargetGIFWithoutSavingItsPoster() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .fixture)
+        defer { browser.close() }
+        let payload = try await mediaFixture(browser, page: "https://x.com/fixture/status/123456789", body: """
+        <main>LOCAL GIF FIXTURE</main><article>
+          <a href="/fixture/status/123456789"><time>Target time</time></a>
+          <video preload="none" src="blob:https://x.com/fixture" poster="https://pbs.twimg.com/tweet_video_thumb/TargetGIF.jpg?format=jpg&amp;name=small"></video>
+          <div data-testid="quoteTweet"><video poster="https://pbs.twimg.com/tweet_video_thumb/OtherGIF.jpg"></video></div>
+        </article>
+        """)
+        let result = try PageMediaDiscovery.parse(payload)
+        XCTAssertEqual(result.candidates.count, 1)
+        XCTAssertEqual(result.candidates.first?.url.absoluteString, "https://video.twimg.com/tweet_video/TargetGIF.mp4")
+        XCTAssertEqual(result.candidates.first?.kind, .video)
+        attach(["fixtureOnly": true, "candidateCount": result.candidates.count], name: "safari-gif-source")
+    }
+
+    @MainActor
+    func testSafariPreprocessorRejectsAnAmbiguousPostAndAnXLoginPage() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .fixture)
+        defer { browser.close() }
+        let article = """
+        <article><a href="/fixture/status/123456789"><time>Time</time></a>
+        <video preload="none" src="https://video.twimg.com/example.mp4"></video></article>
+        """
+        let fixtures = [
+            ("https://x.com/fixture/status/123456789", "<main>AMBIGUOUS</main>" + article + article),
+            ("https://x.com/fixture/status/123456789", "<main>NO TARGET ARTICLE</main><video src='https://video.twimg.com/unowned.mp4'></video>"),
+            ("https://x.com/i/jf/onboarding/web?mode=login", "<main>LOGIN FIXTURE</main><img src='https://pbs.twimg.com/profile_images/avatar.png'>")
+        ]
+        for (page, body) in fixtures {
+            let payload = try await mediaFixture(browser, page: page, body: body)
+            let candidates = (try? PageMediaDiscovery.parse(payload))?.candidates ?? []
+            XCTAssertTrue(candidates.isEmpty, "A missing/ambiguous post or login page cannot supply media.")
+        }
+        attach(["fixtureOnly": true, "cases": fixtures.count], name: "safari-reject-unowned")
+    }
+
+    @MainActor
+    func testSafariPreprocessorLeavesPlaybackStreamsUnsupported() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .fixture)
+        defer { browser.close() }
+        let payload = try await mediaFixture(browser, page: "https://x.com/fixture/status/123456789", body: """
+        <main>LOCAL STREAM FIXTURE</main><article>
+          <a href="/fixture/status/123456789"><time>Target time</time></a>
+          <video preload="none" src="https://video.twimg.com/ext_tw_video/target/pu/pl/master.m3u8" poster="https://pbs.twimg.com/ext_tw_video_thumb/cover.jpg"></video>
+          <video preload="none" src="blob:https://x.com/stream-only"></video>
+        </article>
+        """)
+        let result = try PageMediaDiscovery.parse(payload)
+        XCTAssertFalse(result.candidates.isEmpty)
+        XCTAssertTrue(result.candidates.allSatisfy { $0.kind == .stream })
+        XCTAssertFalse(result.candidates.contains { $0.kind == .image || $0.kind == .video })
+        attach(["fixtureOnly": true, "candidateCount": result.candidates.count], name: "safari-stream-only")
+    }
+
+    @MainActor
+    func testSafariPreprocessorExcludesReelCoversAndPreservesTheVideoURL() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .fixture)
+        defer { browser.close() }
+        let source = "https://media.example.test/source.mp4?signature=fixture%2Btoken&quality=source"
+        let payload = try await mediaFixture(browser, page: "https://www.instagram.com/reel/Fixture123/", body: """
+        <main>LOCAL REEL FIXTURE</main>
+        <img src="https://media.example.test/avatar.jpg">
+        <video preload="none" src="\(source.replacingOccurrences(of: "&", with: "&amp;"))" poster="https://media.example.test/cover.jpg"></video>
+        """, extraHead: "<meta property='og:image' content='https://media.example.test/og-cover.jpg'>")
+        let result = try PageMediaDiscovery.parse(payload)
+        XCTAssertEqual(result.candidates.count, 1)
+        XCTAssertEqual(result.candidates.first?.url.absoluteString, source)
+        XCTAssertEqual(result.candidates.first?.kind, .video)
+        attach(["fixtureOnly": true, "candidateCount": result.candidates.count], name: "safari-reel-cover-filter")
+    }
+
+    @MainActor
+    private func mediaFixture(_ browser: RuntimeBrowser, page: String, body: String, extraHead: String = "") async throws -> [String: Any] {
+        let html = """
+        <!doctype html><html><head>
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Local scanner fixture</title>\(extraHead)</head>
+        <body style="background:white;color:black;min-height:400px">\(body)</body></html>
+        """
+        let oldCommits = browser.recorder.commits
+        browser.webView.loadHTMLString(html, baseURL: try XCTUnwrap(URL(string: page)))
+        let committed = await browser.waitUntil(timeout: 10) { browser.recorder.commits > oldCommits && !browser.webView.isLoading }
+        XCTAssertTrue(committed, "The local test page must finish loading before scanning.")
+        let script = try PageMediaDiscovery.script(in: .main)
+        let value = try await browser.evaluate(script)
+        return try XCTUnwrap(value as? [String: Any])
+    }
 }
 
 // The ordinary BrowserRuntimeTests scheme skips this class. The optional

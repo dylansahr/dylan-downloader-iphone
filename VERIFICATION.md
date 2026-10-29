@@ -1,6 +1,31 @@
-# Verification record — iPhone preview 0.1.3
+# Verification record — iPhone preview 0.1.4
 
-## 0.1.3, app build 4 — simpler downloads, Reel image filtering and X login guidance
+## 0.1.4, app build 5 — Safari Share download action
+
+**Build status: source validation in progress; no new IPA verified yet.** The prior 0.1.3 build is retained below as historical evidence and must not be represented as validation of this release.
+
+### Evidence and design
+
+After installing the newer interface, the user supplied `IMG_0318.png` and `IMG_0319.png`: public X lookup returned no usable media, and X's embedded sign-in page showed a temporary-login restriction. The user then confirmed that signing in normally in Safari succeeds. This narrows the observed failure to the app/browser context rather than proving an account-wide login lock; it does not establish the exact restriction mechanism.
+
+Version0.1.4 adds **Save with Dylan**, a user-invoked Safari Action extension. The page preprocessor inspects the already accessible Safari document. It returns bounded media metadata without cookies, credentials, body text, resource-timing history or extra website requests. The extension's foreground file transfer is cookie-free and saves a selected complete source through the Files picker. No session is imported into WKWebView, and the embedded X login issue is not claimed to be repaired.
+
+The existing X article ownership and trusted-media rules are shared by both callers in `SafariMedia.js` and `PageMediaDiscovery.swift`. X GIF/MP4 sources may work when exposed; unsupported streams remain marked unsupported. Reel sources require a choice and covers are excluded. Actual file validation rejects HTML/login/error data, incomplete bytes, and images masquerading as video. Original downloaded bytes are not transcoded.
+
+### Required validation
+
+- Portable Core tests for malformed, mismatched, ambiguous, bounded and correctly scoped page snapshots, alongside existing discovery/storage tests.
+- Native WebKit fixtures that exercise the packaged JS: exact X post versus replies/quotes/avatars, preserved signed MP4, GIF poster mapping, ambiguous/missing post, login page, stream-only player, Reel cover filtering, and Safari `run`/main-app `scan` parity.
+- Existing production browser layout/navigation and live public-page regression gate.
+- Complete simulator and Release iPhone builds with extension-safe API enforcement.
+- Strict IPA inspection of the containing app plus exactly one expected `.appex`, both arm64 executables, matching metadata/versions, shared JS and privacy resource, source hashes and safe archive paths.
+
+### Remaining physical-device checks
+
+Safari Share activation, personal AltStore signing with the extension retained, downloading the user's authenticated X post, saving it to Files, and background/interruption behavior remain unverified. The Safari action is a foreground flow and must stay open. It cannot inherit Safari cookies for the native file request or save streaming-only playback as MP4.
+
+
+## Historical 0.1.3, app build 4 — simpler downloads, Reel image filtering and X login guidance
 
 **Actions build #8 passed on October 29, 2026:** 46 package tests, 5 hosted native browser tests, complete simulator/device compilation and IPA validation. The downloaded IPA, artifact ZIP digest and all 11 production Swift source hashes were verified. Physical-iPhone behavior, successful X authentication and downloading the supplied Instagram Reel remain unverified. Historical 0.1.2 evidence is retained below.
 

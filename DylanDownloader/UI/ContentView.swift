@@ -71,6 +71,7 @@ private struct AddLinkView: View {
     @State private var didInspect = false
     @State private var inspectionTask: Task<Void, Never>?
     @State private var inspectionGeneration = UUID()
+    @State private var showSafariHelp = false
     @FocusState private var linkFocused: Bool
 
     private var selectedCandidates: [MediaCandidate] {
@@ -101,9 +102,18 @@ private struct AddLinkView: View {
                 linkForm
                 if let errorMessage {
                     DDNotice(message: errorMessage)
-                    if let postURL = failedXPostURL ?? failedReelURL {
+                    if failedXPostURL != nil {
+                        Button { showSafariHelp = true } label: {
+                            Label("Save from Safari", systemImage: "safari")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(DDPrimaryButtonStyle())
+                        Text("If you can view this post in Safari, use Share → Save with Dylan there.")
+                            .font(.footnote)
+                            .foregroundStyle(DDTheme.muted)
+                    } else if let postURL = failedReelURL {
                         Button { openBrowser(postURL) } label: {
-                            Label(failedReelURL != nil ? "Open Reel in Browser" : "Open post in Browser", systemImage: "globe")
+                            Label("Open Reel in Browser", systemImage: "globe")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(DDPrimaryButtonStyle())
@@ -152,6 +162,17 @@ private struct AddLinkView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(DDTheme.background, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showSafariHelp = true } label: {
+                    Label("Save from Safari", systemImage: "safari")
+                }
+                .accessibilityLabel("How to save from Safari")
+            }
+        }
+        .sheet(isPresented: $showSafariHelp) {
+            SafariDownloadHelp(pageURL: inspectedURL ?? (try? MediaDiscovery.inputURL(link)))
+        }
         .onChange(of: link) { oldValue, newValue in
             guard oldValue != newValue, !isInspecting else { return }
             resetResults()
@@ -215,7 +236,7 @@ private struct AddLinkView: View {
                     .buttonStyle(DDPrimaryButtonStyle())
                     .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isInspecting)
                 }
-                Text("If there’s a choice, pick the files you want. Some pages need Browser.")
+                Text("If there’s a choice, pick a file. For a page you already opened in Safari, use Share → Save with Dylan there.")
                     .font(.caption)
                     .foregroundStyle(DDTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)

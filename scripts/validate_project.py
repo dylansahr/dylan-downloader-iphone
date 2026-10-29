@@ -65,12 +65,42 @@ def main():
         with (ROOT / "DylanDownloader/Info.plist").open("rb") as stream:
             info = plistlib.load(stream)
         require(info.get("CFBundleDisplayName") == "Dylan Downloader", "Unexpected app name.")
+        require(info.get("CFBundleShortVersionString") == "$(MARKETING_VERSION)"
+                and info.get("CFBundleVersion") == "$(CURRENT_PROJECT_VERSION)",
+                "The app version must use the reviewed target settings.")
         require(info.get("UIFileSharingEnabled") is True and info.get("LSSupportsOpeningDocumentsInPlace") is True, "Files integration is disabled.")
         require("NSAppTransportSecurity" not in info, "The app must retain the default App Transport Security policy.")
         require("WKAppBoundDomains" not in info, "The browser must support the user's chosen HTTPS domains.")
         require("NSPhotoLibraryUsageDescription" not in info, "Full photo-library read access is not needed.")
         require(bool(info.get("NSPhotoLibraryAddUsageDescription")), "The system share sheet needs an add-only photo description.")
         require("UIBackgroundModes" not in info, "Background URLSession transfers do not need unrelated background execution modes.")
+        with (ROOT / "DylanDownloaderSafari/Info.plist").open("rb") as stream:
+            extension_info = plistlib.load(stream)
+        require(extension_info.get("CFBundleDisplayName") == "Save with Dylan", "Unexpected Safari action name.")
+        require(extension_info.get("CFBundlePackageType") == "XPC!", "The Safari action must be an app extension bundle.")
+        require(extension_info.get("CFBundleShortVersionString") == "$(MARKETING_VERSION)"
+                and extension_info.get("CFBundleVersion") == "$(CURRENT_PROJECT_VERSION)",
+                "The Safari action must share the app's marketing/build versions.")
+        extension = extension_info.get("NSExtension", {})
+        require(extension.get("NSExtensionPointIdentifier") == "com.apple.ui-services", "The Safari action uses the wrong extension point.")
+        require(extension.get("NSExtensionPrincipalClass") == "$(PRODUCT_MODULE_NAME).ActionViewController",
+                "The Safari action principal class is incorrect.")
+        require("NSExtensionMainStoryboard" not in extension, "The Safari action uses its reviewed programmatic controller.")
+        attributes = extension.get("NSExtensionAttributes", {})
+        require(attributes.get("NSExtensionJavaScriptPreprocessingFile") == "SafariMedia", "The Safari preprocessor resource is incorrect.")
+        activation = attributes.get("NSExtensionActivationRule", {})
+        require(isinstance(activation, dict)
+                and activation.get("NSExtensionActivationSupportsWebPageWithMaxCount") == 1
+                and set(activation) <= {"NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount"}
+                and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount", 1) == 1,
+                "The Safari action must activate only for one webpage or web URL.")
+        require("NSAppTransportSecurity" not in extension_info and "UIBackgroundModes" not in extension_info,
+                "The foreground Safari action must retain HTTPS defaults without background modes.")
+        require(not list((ROOT / "DylanDownloaderSafari").glob("*.entitlements")),
+                "This foreground Safari action must not require additional signing entitlements.")
+        script = (ROOT / generate_project.SHARED_SCRIPT).read_text(encoding="utf-8")
+        require("ExtensionPreprocessingJS" in script and "completionFunction" in script,
+                "The shared Safari preprocessor is missing its native extension entry point.")
         with (ROOT / "DylanDownloader/PrivacyInfo.xcprivacy").open("rb") as stream:
             privacy = plistlib.load(stream)
         require(privacy.get("NSPrivacyTracking") is False and privacy.get("NSPrivacyTrackingDomains") == [], "No developer tracking domains should be declared.")
@@ -84,7 +114,7 @@ def main():
             check_png(icons / entry["filename"], width)
         for relative in ("DylanDownloader/Assets.xcassets/AccentColor.colorset/Contents.json", "DylanDownloader/Assets.xcassets/LaunchBackground.colorset/Contents.json"):
             json.loads((ROOT / relative).read_text())
-        print(f"Validated {len(sources)} source references, shared scheme, Info.plist, privacy manifest, icon dimensions/CRCs, and color assets.")
+        print(f"Validated {len(sources)} production Swift references, app and Safari action targets, shared schemes, bundle metadata, shared JavaScript, privacy manifest, icon dimensions/CRCs, and color assets.")
         print("This is configuration validation. Apple SDK type-checking and iPhone execution require macOS/Xcode.")
         return 0
     except (OSError, ValueError, KeyError, struct.error, ET.ParseError, zlib.error) as error:

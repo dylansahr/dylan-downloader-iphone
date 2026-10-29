@@ -17,12 +17,12 @@ xcrun --sdk iphonesimulator --show-sdk-path >/dev/null
 
 python3 scripts/generate_project.py --check
 python3 scripts/validate_project.py
-plutil -lint DylanDownloader/Info.plist DylanDownloader/PrivacyInfo.xcprivacy DylanDownloader.xcodeproj/project.pbxproj
+plutil -lint DylanDownloader/Info.plist DylanDownloaderSafari/Info.plist DylanDownloader/PrivacyInfo.xcprivacy DylanDownloader.xcodeproj/project.pbxproj
 xcodebuild -version
 xcrun swift --version
 
 # Only portable Foundation core sources are in this package. The builds below
-# additionally type-check the real SwiftUI, WebKit and URLSession app code.
+# additionally type-check the real app and extension UIKit/WebKit/URLSession code.
 xcrun swift test --package-path "$project_root" --scratch-path "$project_root/build/SwiftPackage"
 
 xcodebuild \
@@ -45,4 +45,4 @@ xcodebuild \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
   build
 
-printf '%s\n' "Core tests, simulator compilation, and unsigned device compilation passed." "A simulator/device build is not a device behavior test; use the checklist in BUILDING.md before relying on the app."
+printf '%s\n' "Core tests, simulator app/extension compilation, and unsigned device app/extension compilation passed." "A simulator/device build is not a device behavior test; use the checklist in BUILDING.md before relying on the app."

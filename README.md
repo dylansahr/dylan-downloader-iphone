@@ -2,22 +2,36 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Version 0.1.3, app build 4.** Paste a link and tap **Download**. If the app finds exactly one supported direct file or one verified attachment for that exact X post, it adds the file to **Downloads** automatically. Other webpages and multiple results still let you choose the file.
+**Version 0.1.4, app build 5.** This update adds **Save with Dylan** to Safari's Share actions. Open a post in Safari, play/reveal its media, then choose **Share → Save with Dylan** to download an exposed file and save it directly to Files. The Windows PC can remain off.
 
-This update also adds help for X login restrictions, keeps useful lookup errors visible, and excludes pictures from recognized Instagram Reel results. [Build #8](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40927587105) passed 46 Core tests, 5 native browser tests, simulator/device compilation and IPA validation. The unsigned IPA has been verified and still needs your personal signing setup. Authenticated X access and downloading the reported Instagram Reel remain unverified; the app cannot lift a website's restrictions.
+The user confirmed that X accepts sign-in in Safari while the embedded browser reports a temporary login limit. The new action reads the page already accessible in Safari; it does not import Safari cookies, repair the embedded sign-in flow, or remove access restrictions. The shared page scanner keeps the existing exact-post X rules and excludes pictures from recognized Instagram Reel results. The current release's build and device-verification status is recorded in `VERIFICATION.md`.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.3-unsigned.ipa` to **Files** on your iPhone. It is also inside the ZIP from the [verified build #8 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40927587105/artifacts/12921518502).
+1. Save `DylanDownloader-0.1.4-unsigned.ipa` to **Files** on your iPhone after the build is verified.
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
-3. Open **Dylan Downloader**, then follow the X/GIF steps below.
+3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
+4. Open **Dylan Downloader** once, then use the Safari steps below.
 
 **Update the existing app; do not delete it first.** Deleting it can remove downloaded files. This release keeps the same app identifier and storage layout.
 
-## X/Twitter GIFs: quick steps
+## Save from Safari: quick steps
+
+1. Open the individual post in **Safari** on the iPhone. Use the account that can already view it, then play or reveal the media.
+2. Tap **Share → Save with Dylan** in Safari's actions list. If missing, check **Edit Actions** and that AltStore kept the app extension.
+3. Choose the source file and tap **Download**. Keep this window open while it downloads.
+4. Tap **Save to Files**, choose a folder, and save. These exports are separate from the containing app's Downloads list.
+
+The action reads bounded media metadata from that page only when chosen. It does not read passwords, cookies, browsing history, or page-body text, and it does not submit another login. Its native file request cannot inherit Safari authentication cookies. An exposed signed/direct media URL can work; a file that requires additional cookie authentication may still be denied.
+
+For X, only the uniquely identified post's own media is considered. Recognized GIF players can expose a complete MP4 through the existing verified mapping. Direct MP4 players can be saved unchanged, but the page's player URL is not proof of the highest available quality. HLS, DASH and `blob:`-only players remain unsupported. For a Reel or ordinary webpage, sources require an explicit choice because other videos may appear.
+
+The action downloads to its own temporary storage and exports to Files. It does not require App Groups, a remote server, or the main app to be running. Keep it open through download and export; it is not a background download queue. Cancel stops the transfer, and canceling the Files picker keeps the completed temporary file available for another export attempt until the action is closed.
+
+## Paste a public post or direct file
 
 1. Paste the individual post link in **Add link → Download**. A single verified public attachment starts downloading automatically. If choices appear, select the file and tap **Download file** or **Download N files**.
-2. If public lookup cannot provide the file, tap **Open post in Browser**. When X lets you view the animation, play it, tap **Find media**, choose **X GIF · MP4 original**, then tap **Download selected file**.
+2. If public X lookup cannot provide the file, tap **Save from Safari** for the steps above. The main Download lookup is anonymous even if the app's browser is signed in. If the embedded browser already works for you, open the post there and use **Find media** to inspect that session's page.
 3. In **Downloads**, tap **Share file → Save to Files**.
 
 X serves these GIF animations as MP4 files. This app saves that original without converting colors, dimensions, or frames. It does not convert the MP4 into a `.gif` file.
@@ -28,13 +42,14 @@ You can enter `x.com/username` without typing `https://`. External app and brows
 
 ### If X temporarily limits your login
 
-On X's login page, **Sign-in help** explains the available options. Pause repeated sign-in attempts and follow [X's login-lock help](https://help.x.com/en/managing-your-account/locked-out-after-too-many-login-attempts). X describes about an hour for a specific lock caused by failed attempts; that is not a guaranteed wait for the screenshot's “temporarily limited your login” message. The app cannot clear the restriction.
+On X's login page, **Sign-in help** links to the Safari workflow. If Safari sign-in works, use the action there. Pause repeated failed attempts inside the app. [X's login-lock help](https://help.x.com/en/managing-your-account/locked-out-after-too-many-login-attempts) describes about an hour for a particular lock caused by failed attempts; that is not a guaranteed wait for the screenshot's “temporarily limited your login” message. The app cannot clear that restriction, and the message alone does not establish an account-wide lock.
 
 The public download route still works without an account when X exposes a usable file. X may require an eligible signed-in account for [adult or age-restricted content](https://help.x.com/en/rules-and-policies/notices-on-x); this app cannot guarantee logged-out viewing or downloading of those posts. Its browser session is separate from Safari and the X app.
 
 ## What this first version is for
 
 - Save direct HTTPS video, audio, GIF, image, and other file links.
+- Save an exposed source from Safari through **Share → Save with Dylan**, using the page you already opened there.
 - Look for accessible media links in ordinary webpages.
 - Open a webpage in the app's browser, sign in there if necessary, and look for media exposed by that page.
 - Keep original downloaded file bytes without resizing, reducing frame rate, or converting the media.
@@ -66,7 +81,7 @@ There is no video-to-GIF converter in this first iPhone version. Keeping a sourc
 - **X/Twitter post:** public attachment lookup selects the highest-bitrate complete MP4 exposed for each video or GIF. If unavailable, the browser inspects only the selected post's player. A normal video's browser fallback may expose a playback-quality MP4; the app warns when original variant details are unavailable. GIFs can use the verified complete-file mapping from the selected player's GIF poster.
 - **Instagram Reel:** recognized Reel links exclude cover/profile pictures and retain video or unsupported-stream results. If no video file is found, use **Open Reel in Browser**, play the Reel if Instagram permits it, then tap **Find media**. Video sources start unselected and show their source page; other videos may appear, so choose the Reel's video yourself. The app also rejects a detected image returned for a video download. This guard does not provide full Instagram extraction or guarantee that the reported Reel can be downloaded.
 - **Ordinary webpage:** the app looks for actual media links in video/audio/source elements, media metadata, supported structured metadata, and images exposed by the page.
-- **Page requiring login:** use the app's own browser. Its sign-in session is separate from Safari, X, and other iPhone apps. A website can still reject embedded browsers or require an unsupported authentication flow.
+- **Page requiring login:** if it works in Safari, use **Share → Save with Dylan** on that page. The action can save exposed files that do not need additional cookie authentication. The app's separate embedded browser remains available for supported sessions; a website may reject it or require an unsupported sign-in flow.
 - **Streaming-only player:** HLS `.m3u8`, DASH `.mpd`, and browser-only `blob:` addresses are not ordinary media files and are not supported by this version.
 - **Protected content:** there is no payment, account-permission, or DRM bypass.
 - **Expired link:** reopen the source page to obtain a fresh link.
@@ -85,11 +100,11 @@ Cancelled or failed jobs can be retried. A site may require you to inspect the p
 
 There is no app-operated account, analytics service, advertising service, or remote downloader. Requests go to the websites you open and their media hosts. Those websites receive ordinary network information and any session cookies appropriate to the requested host.
 
-Browser sign-ins stay in this app's WebKit storage. The app does not import Safari's or another app's cookies. Eligible browser cookies can be used for a download you request; cookies are not written into download-history JSON. Normal iPhone backups and exported Files locations follow your device/account settings.
+Embedded-browser sign-ins stay in this app's WebKit storage. The app and Safari action do not import Safari's or another app's cookies. Eligible embedded-browser cookies can be used for a download you request there; cookies are not written into download-history JSON. The Safari action uses an ephemeral, cookie-free foreground session for its selected source file and keeps its temporary file only for export. Normal iPhone backups and exported Files locations follow your device/account settings.
 
 ## Installation routes
 
-The [private source repository](https://github.com/Fureason/dylan-downloader-iphone) includes an Xcode project and a manually triggered Apple build. Version 0.1.3 passed the Core tests, actual iOS Simulator browser checks, compilation and IPA validation in build #8. `VERIFICATION.md` records the results, exact checksums, artifact expiration and remaining device checks. The workflow contains no Apple account credentials and does not publish an App Store release.
+The [private source repository](https://github.com/Fureason/dylan-downloader-iphone) includes an Xcode project and a manually triggered Apple build. `VERIFICATION.md` records each release's tests, exact checksums, artifact expiration and remaining device checks. The workflow contains no Apple account credentials and does not publish an App Store release.
 
 - **Access to a Mac:** open the Xcode project and choose your Apple account/team to build onto your connected iPhone.
 - **Already using AltStore Classic:** import the verified update with the same account and signing setup. You do not need a Mac or to build the code yourself.
@@ -103,6 +118,7 @@ See `BUILDING.md` for exact build steps and `VERIFICATION.md` for the completed 
 - [Apple: personal developer account and seven-day provisioning](https://developer.apple.com/help/account/basics/about-your-developer-account/)
 - [Apple: Xcode system requirements](https://developer.apple.com/xcode/system-requirements/)
 - [Apple: background downloads](https://developer.apple.com/documentation/foundation/downloading-files-in-the-background)
+- [Apple: Safari extension webpage preprocessing](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/ExtensionScenarios.html)
 - [Apple: making Documents available through Files](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/LaunchServicesKeys.html)
 - [AltStore Classic: Windows installation](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows)
 - [AltStore Classic: refresh behavior](https://faq.altstore.io/altstore-classic/your-altstore)

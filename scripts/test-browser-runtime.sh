@@ -103,13 +103,19 @@ for match in re.finditer(r'BROWSER_RUNTIME_REPORT ([A-Za-z0-9_-]+) (\{[^\n]*\})'
     except json.JSONDecodeError:
         continue
     (out / (label + '.json')).write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
-    reports.append({'label': label, 'outcome': report.get('outcome'), 'mode': report.get('mode')})
-expected = {'production-layout', 'deterministic-cancel-preserves-document'}
+    reports.append({'label': label,
+                    'outcome': report.get('outcome', 'fixture-recorded' if report.get('fixtureOnly') is True else None),
+                    'mode': report.get('mode'), 'fixtureOnly': report.get('fixtureOnly') is True})
+expected = {
+    'production-layout', 'deterministic-cancel-preserves-document',
+    'safari-exact-post-parity', 'safari-gif-source', 'safari-reject-unowned',
+    'safari-stream-only', 'safari-reel-cover-filter',
+}
 if scheme == 'BrowserRuntimeDiagnostics':
     expected |= {'legacy-default-wk-x-baseline', 'production-https-control', 'production-reported-x-post'}
 missing = sorted(expected - {r['label'] for r in reports})
 driver_status = status if status else (1 if missing else 0)
-(out / 'driver-summary.json').write_text(json.dumps({'xcodebuildExitCode': status, 'driverExitCode': driver_status, 'scheme': scheme, 'reports': reports, 'missingReports': missing, 'note': 'Legacy WK baseline is diagnostic only; fixed production live probes assert document commit and visible body. No physical-device behavior is asserted.'}, indent=2) + '\n')
+(out / 'driver-summary.json').write_text(json.dumps({'xcodebuildExitCode': status, 'driverExitCode': driver_status, 'scheme': scheme, 'reports': reports, 'missingReports': missing, 'note': 'Legacy WK baseline is diagnostic only; fixed production live probes assert document commit and visible body. Safari scanner checks use local fixtures, not a real Safari extension host. No physical-device behavior is asserted.'}, indent=2) + '\n')
 print('Browser runtime exit code:', status)
 for report in reports:
     print(report['label'] + ': ' + str(report['outcome']))

@@ -2,6 +2,7 @@
 """Create the standard Xcode project without XcodeGen or other dependencies.
 
 App source discovery is restricted to DylanDownloader/*.swift (recursively).
+The Safari Action extension includes its own sources and an explicit safe core.
 RuntimeTests/*.swift belongs only to the optional hosted simulator test target.
 Stable object identifiers keep generated changes small and reviewable.
 """
@@ -14,7 +15,18 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "DylanDownloader"
+EXTENSION = ROOT / "DylanDownloaderSafari"
 PROJECT = ROOT / "DylanDownloader.xcodeproj"
+VERSION = "0.1.4"
+BUILD = "5"
+SHARED_SCRIPT = "DylanDownloader/Resources/SafariMedia.js"
+EXTENSION_CORE_SOURCES = [
+    "DylanDownloader/Core/Models.swift",
+    "DylanDownloader/Core/MediaDiscovery.swift",
+    "DylanDownloader/Core/XPostDiscovery.swift",
+    "DylanDownloader/Core/DownloadStorage.swift",
+    "DylanDownloader/Core/PageMediaDiscovery.swift",
+]
 
 
 def identifier(value):
@@ -40,14 +52,21 @@ def serialize(value, depth=0):
 
 def project_contents():
     sources = sorted(p.relative_to(ROOT).as_posix() for p in APP.rglob("*.swift"))
+    extension_own_sources = sorted(p.relative_to(ROOT).as_posix() for p in EXTENSION.glob("*.swift"))
+    required_extension_sources = {"DylanDownloaderSafari/ActionViewController.swift", "DylanDownloaderSafari/SafariDownloadTransfer.swift"}
+    if set(extension_own_sources) != required_extension_sources:
+        raise ValueError("The Safari Action extension must contain its two reviewed Swift sources.")
+    extension_sources = EXTENSION_CORE_SOURCES + extension_own_sources
     runtime_sources = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "RuntimeTests").glob("*.swift"))
     if "RuntimeTests/BrowserRuntimeTests.swift" not in runtime_sources:
         raise ValueError("The optional runtime test source RuntimeTests/BrowserRuntimeTests.swift is missing.")
     if not sources or "DylanDownloader/DylanDownloaderApp.swift" not in sources:
         raise ValueError("The app entry point DylanDownloader/DylanDownloaderApp.swift is missing.")
-    resources = ["DylanDownloader/Assets.xcassets"]
+    resources = ["DylanDownloader/Assets.xcassets", SHARED_SCRIPT]
     resources += sorted(p.relative_to(ROOT).as_posix() for p in APP.rglob("*.xcprivacy"))
-    for relative in ["DylanDownloader/Info.plist"] + resources:
+    extension_resources = [SHARED_SCRIPT, "DylanDownloader/PrivacyInfo.xcprivacy"]
+    plist_paths = ["DylanDownloader/Info.plist", "DylanDownloaderSafari/Info.plist"]
+    for relative in plist_paths + resources + extension_sources:
         if not (ROOT / relative).exists():
             raise ValueError("Missing required resource: " + relative)
 
@@ -61,10 +80,12 @@ def project_contents():
         return uid
 
     file_refs = {}
-    for relative in sources + runtime_sources + ["DylanDownloader/Info.plist"] + resources:
+    for relative in sorted(set(sources + extension_own_sources + runtime_sources + plist_paths + resources)):
         kind = "sourcecode.swift" if relative.endswith(".swift") else "text.plist.xml"
         if relative.endswith(".xcassets"):
             kind = "folder.assetcatalog"
+        elif relative.endswith(".js"):
+            kind = "sourcecode.javascript"
         file_refs[relative] = add("file:" + relative, {
             "isa": "PBXFileReference", "lastKnownFileType": kind,
             "name": Path(relative).name, "path": relative, "sourceTree": "SOURCE_ROOT",
@@ -72,6 +93,10 @@ def project_contents():
     app_product = add("product:app", {
         "isa": "PBXFileReference", "explicitFileType": "wrapper.application",
         "includeInIndex": 0, "path": "DylanDownloader.app", "sourceTree": "BUILT_PRODUCTS_DIR",
+    })
+    extension_product = add("product:safari-extension", {
+        "isa": "PBXFileReference", "explicitFileType": "wrapper.app-extension",
+        "includeInIndex": 0, "path": "DylanDownloaderSafari.appex", "sourceTree": "BUILT_PRODUCTS_DIR",
     })
     runtime_product = add("product:runtime-tests", {
         "isa": "PBXFileReference", "explicitFileType": "wrapper.cfbundle",
@@ -90,20 +115,35 @@ def project_contents():
         })
 
     source_root = source_group("DylanDownloader")
+    extension_group = source_group("DylanDownloaderSafari")
     runtime_group = source_group("RuntimeTests")
-    products = add("group:products", {"isa": "PBXGroup", "children": [app_product, runtime_product], "name": "Products", "sourceTree": "<group>"})
-    main_group = add("group:root", {"isa": "PBXGroup", "children": [source_root, runtime_group, products], "sourceTree": "<group>"})
+    products = add("group:products", {"isa": "PBXGroup", "children": [app_product, extension_product, runtime_product], "name": "Products", "sourceTree": "<group>"})
+    main_group = add("group:root", {"isa": "PBXGroup", "children": [source_root, extension_group, runtime_group, products], "sourceTree": "<group>"})
     source_builds = [add("build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in sources]
     resource_builds = [add("build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in resources]
     sources_phase = add("phase:sources", {"isa": "PBXSourcesBuildPhase", "buildActionMask": 2147483647, "files": source_builds, "runOnlyForDeploymentPostprocessing": 0})
     frameworks_phase = add("phase:frameworks", {"isa": "PBXFrameworksBuildPhase", "buildActionMask": 2147483647, "files": [], "runOnlyForDeploymentPostprocessing": 0})
     resources_phase = add("phase:resources", {"isa": "PBXResourcesBuildPhase", "buildActionMask": 2147483647, "files": resource_builds, "runOnlyForDeploymentPostprocessing": 0})
+    extension_builds = [add("extension-build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in extension_sources]
+    extension_resource_builds = [add("extension-build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in extension_resources]
+    extension_sources_phase = add("phase:extension-sources", {"isa": "PBXSourcesBuildPhase", "buildActionMask": 2147483647, "files": extension_builds, "runOnlyForDeploymentPostprocessing": 0})
+    extension_frameworks_phase = add("phase:extension-frameworks", {"isa": "PBXFrameworksBuildPhase", "buildActionMask": 2147483647, "files": [], "runOnlyForDeploymentPostprocessing": 0})
+    extension_resources_phase = add("phase:extension-resources", {"isa": "PBXResourcesBuildPhase", "buildActionMask": 2147483647, "files": extension_resource_builds, "runOnlyForDeploymentPostprocessing": 0})
+    extension_embed = add("embed:safari-extension", {
+        "isa": "PBXBuildFile", "fileRef": extension_product,
+        "settings": {"ATTRIBUTES": ["CodeSignOnCopy", "RemoveHeadersOnCopy"]},
+    })
+    extension_embed_phase = add("phase:embed-extensions", {
+        "isa": "PBXCopyFilesBuildPhase", "buildActionMask": 2147483647,
+        "dstPath": "", "dstSubfolderSpec": 13, "files": [extension_embed],
+        "name": "Embed App Extensions", "runOnlyForDeploymentPostprocessing": 0,
+    })
     runtime_builds = [add("build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in runtime_sources]
     runtime_sources_phase = add("phase:runtime-sources", {"isa": "PBXSourcesBuildPhase", "buildActionMask": 2147483647, "files": runtime_builds, "runOnlyForDeploymentPostprocessing": 0})
     runtime_frameworks_phase = add("phase:runtime-frameworks", {"isa": "PBXFrameworksBuildPhase", "buildActionMask": 2147483647, "files": [], "runOnlyForDeploymentPostprocessing": 0})
     runtime_resources_phase = add("phase:runtime-resources", {"isa": "PBXResourcesBuildPhase", "buildActionMask": 2147483647, "files": [], "runOnlyForDeploymentPostprocessing": 0})
 
-    project_configs, target_configs, runtime_configs = [], [], []
+    project_configs, target_configs, extension_configs, runtime_configs = [], [], [], []
     for configuration in ("Debug", "Release"):
         debug = configuration == "Debug"
         project_settings = {
@@ -126,11 +166,11 @@ def project_contents():
         target_settings = {
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
-            "CODE_SIGN_STYLE": "Automatic", "CURRENT_PROJECT_VERSION": "4",
+            "CODE_SIGN_STYLE": "Automatic", "CURRENT_PROJECT_VERSION": BUILD,
             "ENABLE_USER_SCRIPT_SANDBOXING": "YES", "GENERATE_INFOPLIST_FILE": "NO",
             "INFOPLIST_FILE": "DylanDownloader/Info.plist",
             "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
-            "MARKETING_VERSION": "0.1.3", "PRODUCT_BUNDLE_IDENTIFIER": "app.dylan.downloader",
+            "MARKETING_VERSION": VERSION, "PRODUCT_BUNDLE_IDENTIFIER": "app.dylan.downloader",
             "PRODUCT_NAME": "$(TARGET_NAME)", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
             "SUPPORTS_MACCATALYST": "NO", "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD": "NO",
             "SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD": "NO", "SWIFT_EMIT_LOC_STRINGS": "NO",
@@ -138,6 +178,19 @@ def project_contents():
         }
         project_configs.append(add("configuration:project:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": project_settings, "name": configuration}))
         target_configs.append(add("configuration:target:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": target_settings, "name": configuration}))
+        extension_settings = {
+            "APPLICATION_EXTENSION_API_ONLY": "YES", "CODE_SIGN_STYLE": "Automatic",
+            "CURRENT_PROJECT_VERSION": BUILD, "MARKETING_VERSION": VERSION,
+            "ENABLE_USER_SCRIPT_SANDBOXING": "YES", "GENERATE_INFOPLIST_FILE": "NO",
+            "INFOPLIST_FILE": "DylanDownloaderSafari/Info.plist",
+            "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"],
+            "PRODUCT_BUNDLE_IDENTIFIER": "app.dylan.downloader.safari-action",
+            "PRODUCT_NAME": "$(TARGET_NAME)", "SKIP_INSTALL": "YES",
+            "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator", "TARGETED_DEVICE_FAMILY": "1",
+            "SUPPORTS_MACCATALYST": "NO", "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD": "NO",
+            "SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD": "NO", "SWIFT_EMIT_LOC_STRINGS": "NO",
+        }
+        extension_configs.append(add("configuration:extension:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": extension_settings, "name": configuration}))
         runtime_settings = {
             "BUNDLE_LOADER": "$(TEST_HOST)", "CODE_SIGN_STYLE": "Automatic",
             "GENERATE_INFOPLIST_FILE": "YES", "PRODUCT_NAME": "$(TARGET_NAME)",
@@ -151,11 +204,24 @@ def project_contents():
         runtime_configs.append(add("configuration:runtime:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": runtime_settings, "name": configuration}))
     project_list = add("configurations:project", {"isa": "XCConfigurationList", "buildConfigurations": project_configs, "defaultConfigurationIsVisible": 0, "defaultConfigurationName": "Release"})
     target_list = add("configurations:target", {"isa": "XCConfigurationList", "buildConfigurations": target_configs, "defaultConfigurationIsVisible": 0, "defaultConfigurationName": "Release"})
+    extension_list = add("configurations:extension", {"isa": "XCConfigurationList", "buildConfigurations": extension_configs, "defaultConfigurationIsVisible": 0, "defaultConfigurationName": "Release"})
     runtime_list = add("configurations:runtime", {"isa": "XCConfigurationList", "buildConfigurations": runtime_configs, "defaultConfigurationIsVisible": 0, "defaultConfigurationName": "Debug"})
+    extension_target = add("target:safari-extension", {
+        "isa": "PBXNativeTarget", "buildConfigurationList": extension_list,
+        "buildPhases": [extension_sources_phase, extension_frameworks_phase, extension_resources_phase],
+        "buildRules": [], "dependencies": [], "name": "DylanDownloaderSafari",
+        "productName": "DylanDownloaderSafari", "productReference": extension_product,
+        "productType": "com.apple.product-type.app-extension",
+    })
+    extension_proxy = add("proxy:app-extension", {
+        "isa": "PBXContainerItemProxy", "containerPortal": identifier("project"),
+        "proxyType": 1, "remoteGlobalIDString": extension_target, "remoteInfo": "DylanDownloaderSafari",
+    })
+    extension_dependency = add("dependency:app-extension", {"isa": "PBXTargetDependency", "target": extension_target, "targetProxy": extension_proxy})
     target = add("target:app", {
         "isa": "PBXNativeTarget", "buildConfigurationList": target_list,
-        "buildPhases": [sources_phase, frameworks_phase, resources_phase],
-        "buildRules": [], "dependencies": [], "name": "DylanDownloader",
+        "buildPhases": [sources_phase, frameworks_phase, resources_phase, extension_embed_phase],
+        "buildRules": [], "dependencies": [extension_dependency], "name": "DylanDownloader",
         "productName": "DylanDownloader", "productReference": app_product,
         "productType": "com.apple.product-type.application",
     })
@@ -172,13 +238,13 @@ def project_contents():
         "productType": "com.apple.product-type.bundle.unit-test",
     })
     project = add("project", {
-        "isa": "PBXProject", "attributes": {"BuildIndependentTargetsInParallel": "YES", "LastSwiftUpdateCheck": "1600", "LastUpgradeCheck": "1600", "TargetAttributes": {target: {"CreatedOnToolsVersion": "16.0", "ProvisioningStyle": "Automatic"}, runtime_target: {"CreatedOnToolsVersion": "16.0", "TestTargetID": target}}},
+        "isa": "PBXProject", "attributes": {"BuildIndependentTargetsInParallel": "YES", "LastSwiftUpdateCheck": "1600", "LastUpgradeCheck": "1600", "TargetAttributes": {target: {"CreatedOnToolsVersion": "16.0", "ProvisioningStyle": "Automatic"}, extension_target: {"CreatedOnToolsVersion": "16.0", "ProvisioningStyle": "Automatic"}, runtime_target: {"CreatedOnToolsVersion": "16.0", "TestTargetID": target}}},
         "buildConfigurationList": project_list, "compatibilityVersion": "Xcode 14.0",
         "developmentRegion": "en", "hasScannedForEncodings": 0, "knownRegions": ["en", "Base"],
-        "mainGroup": main_group, "productRefGroup": products, "projectDirPath": "", "projectRoot": "", "targets": [target, runtime_target],
+        "mainGroup": main_group, "productRefGroup": products, "projectDirPath": "", "projectRoot": "", "targets": [target, extension_target, runtime_target],
     })
     content = {"archiveVersion": 1, "classes": {}, "objectVersion": 56, "objects": objects, "rootObject": project}
-    return "// !$*UTF8*$!\n" + serialize(content) + "\n", sources, target
+    return "// !$*UTF8*$!\n" + serialize(content) + "\n", sorted(set(sources + extension_own_sources)), target
 
 
 def scheme_contents(target):

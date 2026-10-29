@@ -1,20 +1,29 @@
 # Build and privately install Dylan Downloader for iPhone
 
-This is a native iPhone source project targeting iOS 17 or later. It uses Swift 5 language mode and Apple's SwiftUI, WebKit, Foundation and JavaScriptCore frameworks. The downloader runs on the phone after installation; the build computer is not a downloader server.
+This native iPhone project targets iOS 17 or later and uses Swift 5 language mode with Apple's SwiftUI, UIKit, WebKit, Foundation and JavaScriptCore. The downloader runs on the phone; the build computer is not a download server.
 
-**The source ZIP is not an installable app.** Version **0.1.3, app build 4** passed its required Apple build and native checks in build #8 and produced a verified unsigned IPA. It still needs personal signing for your device. Physical-iPhone behavior, successful X authentication and downloading the reported Instagram Reel remain unverified.
+**Version 0.1.4, app build 5** adds the Safari **Save with Dylan** Action extension. Its source and required validation are being prepared; consult `VERIFICATION.md` for the current build status. An unsigned IPA still requires personal signing. Safari Share activation, authenticated downloading and Files export on the physical iPhone remain unverified until exercised there.
 
-## Updating the installed app to 0.1.3
+## Updating the installed app to 0.1.4
 
-1. Save `DylanDownloader-0.1.3-unsigned.ipa` from the [verified build #8 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40927587105/artifacts/12921518502) to **Files** on your iPhone.
-2. Open **AltStore Classic → My Apps**, use its add/import control, and select the IPA. Use the **same Apple account** and configured signing method: Remote AltServer with Wi-Fi and LocalDevVPN, or your home AltServer.
-3. Open **Dylan Downloader** when the update finishes.
+1. Save the verified `DylanDownloader-0.1.4-unsigned.ipa` to **Files** on the iPhone.
+2. Open **AltStore Classic → My Apps**, use the add/import control, and select the IPA. Use the same Apple account and existing Remote AltServer or home AltServer setup.
+3. **Keep the app extension** if AltStore asks. Removing it removes Save with Dylan from Safari. An extension consumes an additional App ID under AltStore's documented [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
+4. Open Dylan Downloader once. Then open the post in **Safari**, play/reveal its media, and choose **Share → Save with Dylan**. Select a file, download it while keeping the action open, then **Save to Files**.
 
-**Do not delete the app to update it.** Deletion can remove its downloaded files. You do not need to repeat GitHub setup or compile the app yourself.
+**Update the existing app; do not delete it first.** The containing app retains the same identifier and storage layout. Safari exports go to the Files destination you select and do not appear in the app's background Downloads queue.
 
-The app keeps the same bundle identifier and storage layout. Paste the individual post in **Add link → Download**. A single verified direct file or exact-post public X attachment goes straight to **Downloads**; other results stay available for review. If public lookup fails, **Open post in Browser** remains available. When X permits viewing, play the animation and use **Find media → X GIF · MP4 original → Download selected file**. Then use **Downloads → Share file → Save to Files**.
+## 0.1.4 scope and release gate
 
-## 0.1.3 scope and release gate
+The user can sign in normally in Safari, while X rejects sign-in inside the embedded browser. The new workflow runs a packaged, bounded JavaScript preprocessor against the page Safari already displays. It transfers media metadata only, not Safari cookies or credentials, and makes no new login attempt. The native extension asks the user to select a file before downloading it through an ephemeral foreground URL session.
+
+The Action extension has bundle identifier `app.dylan.downloader.safari-action` and is embedded under the app's `PlugIns/` directory. It shares only extension-safe core source files and the `SafariMedia.js` resource with the main app. It does not require App Groups or use private app-launch tricks. Its API restriction is compiled with `APPLICATION_EXTENSION_API_ONLY=YES`.
+
+The exact-post X scanner is shared between the app and extension. It rejects avatars, replies, quoted posts and ambiguous post matches, preserves complete signed URLs, and uses only the existing narrow GIF poster-to-MP4 mapping. Generic and Reel sources require explicit selection; Reel cover images remain excluded. The extension validates the actual downloaded file and preserves its bytes. HLS/DASH/blob-only playback and files requiring additional Safari cookies remain unsupported; a visible player is not a guarantee of a complete downloadable source.
+
+The required gate includes Core parser/file-validation tests, native WebKit fixtures for the packaged Safari preprocessor and existing browser tests, simulator and iPhone builds of the containing app and extension, and validation of both executable bundles and their shared script in the IPA. A fixture test is not proof that the action was activated from Safari's real Share sheet. Personal signing with the extension retained and real Safari→download→Files behavior must be checked on a device.
+
+## Historical 0.1.3 scope and release gate
 
 The change simplifies the main download action and adds **Sign-in help** for X login pages. Generic webpages, multiple files and unsupported streams do not auto-queue. An empty browser scan retains a useful public-lookup failure, including a rate limit, and HTTP 429 receives clearer guidance. The anonymous public lookup, authentication, cookie scope, WebKit configuration and retry behavior are unchanged.
 
@@ -24,7 +33,7 @@ The screenshot shows X's own temporary-login warning on a loaded page. It does n
 
 The native browser gate, Core tests, simulator/device builds and IPA validation passed for 0.1.3. Their scope and artifact validation are recorded in `VERIFICATION.md`.
 
-## Verified build: 0.1.3
+## Historical verified build: 0.1.3
 
 [Actions build #8](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40927587105), job `123637120688`, succeeded on **October 29, 2026**, for source [`1432f829012657eeb083c09e9e53b804ec6d74d7`](https://github.com/Fureason/dylan-downloader-iphone/commit/1432f829012657eeb083c09e9e53b804ec6d74d7). All **46 package tests** (25 Core and 21 X/input) and **5 hosted native browser tests** passed with zero failures. The native tests used an **iPhone Air simulator with iOS 26.2**, **Xcode 26.3 (`17C529`)**, Apple Swift **6.2.4** and iPhone SDK **26.2**. Complete simulator/device compilation and IPA validation passed.
 
@@ -109,7 +118,7 @@ The script validates the project and assets, runs the portable core tests, compi
 
 On success, `dist/` contains:
 
-- `DylanDownloader-0.1.3-unsigned.ipa` — the arm64 iPhone app, ready for your signing tool.
+- `DylanDownloader-0.1.4-unsigned.ipa` — the arm64 iPhone app and embedded Safari action, ready for your signing tool.
 - `SHA256SUMS` — the IPA's SHA-256 checksum.
 - `build-record.json` — the Xcode/Swift/SDK versions, source hashes, and checks that ran. It explicitly records that installation and iPhone behavior are still untested.
 

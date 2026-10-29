@@ -12,6 +12,10 @@ app_path="$project_root/build/DerivedData-device/Build/Products/Release-iphoneos
 [[ -x "$app_path/DylanDownloader" ]] || { printf '%s\n' "The compiled app executable is missing." >&2; exit 1; }
 architectures="$(xcrun lipo -archs "$app_path/DylanDownloader")"
 [[ "$architectures" == "arm64" ]] || { printf '%s\n' "Expected an arm64 iPhone binary, got: $architectures" >&2; exit 1; }
+extension_path="$app_path/PlugIns/DylanDownloaderSafari.appex"
+[[ -x "$extension_path/DylanDownloaderSafari" ]] || { printf '%s\n' "The compiled Safari Action extension is missing." >&2; exit 1; }
+extension_architectures="$(xcrun lipo -archs "$extension_path/DylanDownloaderSafari")"
+[[ "$extension_architectures" == "arm64" ]] || { printf '%s\n' "Expected an arm64 Safari action, got: $extension_architectures" >&2; exit 1; }
 
 mkdir -p "$project_root/dist"
 work_dir="$(mktemp -d "$project_root/build/ipa.XXXXXX")"
@@ -25,9 +29,9 @@ if [[ -e "$work_dir/Payload/DylanDownloader.app/embedded.mobileprovision" || -e 
   exit 1
 fi
 
-ipa_name="DylanDownloader-0.1.3-unsigned.ipa"
+ipa_name="DylanDownloader-0.1.4-unsigned.ipa"
 COPYFILE_DISABLE=1 /usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$work_dir/Payload" "$work_dir/$ipa_name"
 python3 scripts/inspect_ipa.py "$work_dir/$ipa_name"
 mv -f "$work_dir/$ipa_name" "$project_root/dist/$ipa_name"
 python3 scripts/write_build_record.py "$project_root/dist/$ipa_name"
-printf '\n%s\n' "Built: $project_root/dist/$ipa_name" "This unsigned IPA must be signed and installed with your own Apple account through AltStore Classic/AltServer or Xcode. It cannot be installed by opening it in Safari."
+printf '\n%s\n' "Built: $project_root/dist/$ipa_name" "This unsigned IPA must be signed and installed with your own Apple account through AltStore Classic/AltServer or Xcode. Keep its Save with Dylan extension when installing. It cannot be installed by opening it in Safari."
