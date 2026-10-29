@@ -2,7 +2,7 @@
 
 ## 0.1.4, app build 5 — Safari Share download action
 
-**Build status: source validation in progress; no new IPA verified yet.** The prior 0.1.3 build is retained below as historical evidence and must not be represented as validation of this release.
+[Build #9](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40946539103) passed **54 package tests** and **10 native browser/scanner tests**, with zero failures. The containing app and Safari action compiled for simulator and iPhone. The downloaded IPA passed structural, embedded-extension, shared-resource and checksum checks; all **15 production Swift files plus the shared JavaScript** matched the build record. Build #9 completed successfully on **October 29, 2026 at 3:16 PM CDT**. Physical Safari Share invocation, personal signing and the user’s authenticated download/export remain unverified.
 
 ### Evidence and design
 
@@ -19,6 +19,25 @@ The existing X article ownership and trusted-media rules are shared by both call
 - Existing production browser layout/navigation and live public-page regression gate.
 - Complete simulator and Release iPhone builds with extension-safe API enforcement.
 - Strict IPA inspection of the containing app plus exactly one expected `.appex`, both arm64 executables, matching metadata/versions, shared JS and privacy resource, source hashes and safe archive paths.
+
+### Completed Apple build and artifact validation
+
+- Run **40946539103**, job **123703284132**, source [`bec6223e46628b9276e5a7b0216088b80006dc33`](https://github.com/Fureason/dylan-downloader-iphone/commit/bec6223e46628b9276e5a7b0216088b80006dc33). One build attempt; no gates were skipped or weakened.
+- **54 package tests:** 25 storage/Core, 8 new page-snapshot/parser, 21 X/input; zero failures.
+- **10 hosted native tests:** 5 existing browser/live-page checks and 5 new Safari scanner fixtures; zero failures. The driver requires all 10 reports.
+- Both full simulator and Release iPhone builds succeeded, including the Action extension compiled with extension-safe API enforcement.
+- The native exact-post live probe rendered X's own signed-out page with HTTP 200, 1 commit, 407 body characters and no navigation cancellations/failures. It exposed no video and does not establish login or media access.
+- Toolchain: Xcode 26.3 (`17C529`), Apple Swift 6.2.4, iPhone SDK 26.2; hosted iPhone Air simulator on iOS 26.2.
+- Source hashes for 15 production Swift files plus 1 shared JS resource matched the downloaded build record. Both packaged script copies matched the reviewed source byte for byte.
+- Both executable bundles passed arm64, identifier, version/build, minimum OS, extension metadata and safe-archive checks. No test bundle, signing profile or code-signature directory was present.
+- Outer artifact SHA-256, IPA SHA-256, `SHA256SUMS`, build record, source commit and ZIP CRC checks all passed independently after download.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `DylanDownloader-0.1.4-unsigned.ipa` | 712,862 | `040654c868b2d7958666157270c2cb845e9b03b7a5b5e3095ef2c0a5350ae396` |
+| Outer artifact ZIP | 716,743 | `0e3beb44362cd65b053e11ad965003445de575c9a980824ab42969a2b92f9bc3` |
+
+The [IPA artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40946539103/artifacts/12930335617), ID 12930335617, expires **November 05, 2026 at 2:16:06 PM CST**. The runtime-evidence artifact, ID 12930335623, is 143,340 bytes with SHA-256 `931c2d17ef5d64cc9d77a954bce9dba69e0c383339a49ab66b952fdd73817bda`. Its retention is one day. Build record timestamp: `2026-10-29T20:16:05.357707+00:00`. Version 0.1.4 and app build 5 are recorded for both app and extension.
 
 ### Remaining physical-device checks
 

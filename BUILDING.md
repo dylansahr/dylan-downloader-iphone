@@ -2,7 +2,7 @@
 
 This native iPhone project targets iOS 17 or later and uses Swift 5 language mode with Apple's SwiftUI, UIKit, WebKit, Foundation and JavaScriptCore. The downloader runs on the phone; the build computer is not a download server.
 
-**Version 0.1.4, app build 5** adds the Safari **Save with Dylan** Action extension. Its source and required validation are being prepared; consult `VERIFICATION.md` for the current build status. An unsigned IPA still requires personal signing. Safari Share activation, authenticated downloading and Files export on the physical iPhone remain unverified until exercised there.
+**Version 0.1.4, app build 5** adds the Safari **Save with Dylan** Action extension. Its Apple build and required checks passed in build #9; consult `VERIFICATION.md` for the evidence. An unsigned IPA still requires personal signing. Safari Share activation, authenticated downloading and Files export on the physical iPhone remain unverified until exercised there.
 
 ## Updating the installed app to 0.1.4
 
@@ -22,6 +22,14 @@ The Action extension has bundle identifier `app.dylan.downloader.safari-action` 
 The exact-post X scanner is shared between the app and extension. It rejects avatars, replies, quoted posts and ambiguous post matches, preserves complete signed URLs, and uses only the existing narrow GIF poster-to-MP4 mapping. Generic and Reel sources require explicit selection; Reel cover images remain excluded. The extension validates the actual downloaded file and preserves its bytes. HLS/DASH/blob-only playback and files requiring additional Safari cookies remain unsupported; a visible player is not a guarantee of a complete downloadable source.
 
 The required gate includes Core parser/file-validation tests, native WebKit fixtures for the packaged Safari preprocessor and existing browser tests, simulator and iPhone builds of the containing app and extension, and validation of both executable bundles and their shared script in the IPA. A fixture test is not proof that the action was activated from Safari's real Share sheet. Personal signing with the extension retained and real Safari→download→Files behavior must be checked on a device.
+
+## Verified build: 0.1.4
+
+[Build #9](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40946539103) passed **54 package tests** and **10 native browser/scanner tests**, with zero failures. The containing app and Safari action compiled for simulator and iPhone. The downloaded IPA passed structural, embedded-extension, shared-resource and checksum checks; all **15 production Swift files plus the shared JavaScript** matched the build record.
+
+The source is [`bec6223e46628b9276e5a7b0216088b80006dc33`](https://github.com/Fureason/dylan-downloader-iphone/commit/bec6223e46628b9276e5a7b0216088b80006dc33), built on October 29, 2026 using Xcode 26.3 (`17C529`), Apple Swift 6.2.4 and the iOS 26.2 SDK. The 10 hosted tests ran on an iPhone Air simulator with iOS 26.2. The Safari-specific checks used local WebKit fixtures; they do not prove real Safari Share dispatch or the user's authenticated file access.
+
+The [unsigned build #9 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40946539103/artifacts/12930335617) contains the IPA, `SHA256SUMS` and `build-record.json`, and expires on **November 05, 2026 at 2:16:06 PM CST**. The IPA is **712,862 bytes**, SHA-256 `040654c868b2d7958666157270c2cb845e9b03b7a5b5e3095ef2c0a5350ae396`. It contains the original app identifier `app.dylan.downloader` and the child `app.dylan.downloader.safari-action`, both version 0.1.4/build 5. The workflow completed successfully in 6m26s; workflow number 9 is separate from app build 5.
 
 ## Historical 0.1.3 scope and release gate
 

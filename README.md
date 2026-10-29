@@ -4,11 +4,11 @@ A personal native iPhone downloader. Download processing happens on the iPhone; 
 
 **Version 0.1.4, app build 5.** This update adds **Save with Dylan** to Safari's Share actions. Open a post in Safari, play/reveal its media, then choose **Share → Save with Dylan** to download an exposed file and save it directly to Files. The Windows PC can remain off.
 
-The user confirmed that X accepts sign-in in Safari while the embedded browser reports a temporary login limit. The new action reads the page already accessible in Safari; it does not import Safari cookies, repair the embedded sign-in flow, or remove access restrictions. The shared page scanner keeps the existing exact-post X rules and excludes pictures from recognized Instagram Reel results. The current release's build and device-verification status is recorded in `VERIFICATION.md`.
+The user confirmed that X accepts sign-in in Safari while the embedded browser reports a temporary login limit. The new action reads the page already accessible in Safari; it does not import Safari cookies, repair the embedded sign-in flow, or remove access restrictions. The shared page scanner keeps the existing exact-post X rules and excludes pictures from recognized Instagram Reel results. [Build #9](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40946539103) passed **54 package tests** and **10 native browser/scanner tests**, with zero failures. The containing app and Safari action compiled for simulator and iPhone. The downloaded IPA passed structural, embedded-extension, shared-resource and checksum checks; all **15 production Swift files plus the shared JavaScript** matched the build record. Physical Safari Share activation, signing and the user's actual authenticated download/export remain unverified. Full evidence is in `VERIFICATION.md`.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.4-unsigned.ipa` to **Files** on your iPhone after the build is verified.
+1. Save `DylanDownloader-0.1.4-unsigned.ipa` to **Files** on your iPhone. It is also inside the [verified build #9 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40946539103/artifacts/12930335617).
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open **Dylan Downloader** once, then use the Safari steps below.
