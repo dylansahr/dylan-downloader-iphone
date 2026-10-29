@@ -91,9 +91,9 @@ def main():
         activation = attributes.get("NSExtensionActivationRule", {})
         require(isinstance(activation, dict)
                 and activation.get("NSExtensionActivationSupportsWebPageWithMaxCount") == 1
-                and set(activation) <= {"NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount"}
-                and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount", 1) == 1,
-                "The Safari action must activate only for one webpage or web URL.")
+                and set(activation) == {"NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount"}
+                and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount") == 1,
+                "The browser action must explicitly support one webpage and one web URL.")
         require("NSAppTransportSecurity" not in extension_info and "UIBackgroundModes" not in extension_info,
                 "The foreground Safari action must retain HTTPS defaults without background modes.")
         require(not list((ROOT / "DylanDownloaderSafari").glob("*.entitlements")),

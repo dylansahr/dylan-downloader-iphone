@@ -78,7 +78,7 @@ enum MediaDiscovery {
 
     static func isInstagramReelURL(_ url: URL) -> Bool { instagramReelID(for: url) != nil }
 
-    private static func instagramReelID(for url: URL) -> String? {
+    static func instagramReelID(for url: URL) -> String? {
         guard url.absoluteString.utf8.count <= 8_192,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
@@ -119,9 +119,27 @@ enum MediaDiscovery {
         return candidate
     }
 
-    static func inspect(_ url: URL) async throws -> [MediaCandidate] {
+    /// Link-only video searches skip static previews before they consume the
+    /// page's candidate limit. Directly shared files do not use this filter.
+    static func videoSearchCandidate(_ candidate: MediaCandidate) -> MediaCandidate? {
+        if candidate.kind == .image {
+            let mime = DownloadPolicy.mime(candidate.mimeType)
+            let suffix = candidate.url.pathExtension.lowercased()
+            guard (suffix == "gif" && (mime.isEmpty || mime == "image/gif")) ||
+                  (suffix.isEmpty && mime == "image/gif"),
+                  let url = try? validatedURL(candidate.url.absoluteString),
+                  url.scheme == "https", url == candidate.url else { return nil }
+            return candidate
+        }
+        return reelCandidate(candidate)
+    }
+
+    static func inspect(_ url: URL, videosOnly: Bool = false) async throws -> [MediaCandidate] {
         let safeURL = try validatedURL(url.absoluteString)
         let requestedReelURL = isInstagramReelURL(safeURL) ? safeURL : nil
+        if videosOnly, PageMediaDiscovery.isInstagramSignInURL(safeURL) {
+            throw DownloaderError.authenticationRequired
+        }
         // An X post needs its own attachment lookup. Generic page images can
         // be avatars or previews and must never stand in for the post's GIF.
         if XPostDiscovery.isWebsiteURL(safeURL) && !XPostDiscovery.isPostURL(safeURL) {
@@ -138,6 +156,9 @@ enum MediaDiscovery {
         }
         let fetched = try await BoundedPageLoader.fetch(safeURL)
         guard let finalURL = fetched.response.url else { throw DownloaderError.invalidResponse }
+        if videosOnly, PageMediaDiscovery.isInstagramSignInURL(finalURL) {
+            throw DownloaderError.authenticationRequired
+        }
         // Apply the same rule after a short link redirects onto X.
         if XPostDiscovery.isWebsiteURL(finalURL) {
             guard requestedReelURL == nil else { throw InstagramReelDiscoveryError.noVideo }
@@ -160,7 +181,7 @@ enum MediaDiscovery {
         }
         let encoding: String.Encoding = fetched.response.textEncodingName?.lowercased() == "iso-8859-1" ? .isoLatin1 : .utf8
         let html = String(data: fetched.data, encoding: encoding) ?? String(decoding: fetched.data, as: UTF8.self)
-        let found = candidates(in: html, pageURL: finalURL, requestedURL: safeURL)
+        let found = candidates(in: html, pageURL: finalURL, requestedURL: safeURL, videosOnly: videosOnly)
         if found.isEmpty {
             if requestedReelURL != nil || isInstagramReelURL(finalURL) { throw InstagramReelDiscoveryError.noVideo }
             throw DownloaderError.noMedia
@@ -187,7 +208,8 @@ enum MediaDiscovery {
         return candidate
     }
 
-    static func candidates(in html: String, pageURL: URL, requestedURL: URL? = nil) -> [MediaCandidate] {
+    static func candidates(in html: String, pageURL: URL, requestedURL: URL? = nil,
+                           videosOnly: Bool = false) -> [MediaCandidate] {
         guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes,
               let safePageURL = try? validatedURL(pageURL.absoluteString) else { return [] }
         // A login wall or another post reached by redirect is not the supplied
@@ -220,6 +242,10 @@ enum MediaDiscovery {
                 // Filter before inserting or counting a row. Covers and page
                 // images cannot exhaust the cap before the video is reached.
                 guard let accepted = reelCandidate(candidate) else { return }
+                candidate = accepted
+            }
+            if videosOnly {
+                guard let accepted = videoSearchCandidate(candidate) else { return }
                 candidate = accepted
             }
             if let index = seen[candidate.id] {

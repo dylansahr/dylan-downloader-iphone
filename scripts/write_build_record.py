@@ -38,14 +38,14 @@ def main():
         "swift": output("xcrun", "swift", "--version"),
         "iPhoneSDK": output("xcrun", "--sdk", "iphoneos", "--show-sdk-version"),
         "checksPassed": ["project metadata", "portable core tests", "iOS simulator app and Action extension compile", "unsigned iOS device app and Action extension compile", "IPA structural validation", "embedded Action extension and matching shared JavaScript/privacy resources"],
-        "checksNotPerformed": ["physical iPhone runtime behavior", "personal signing and installation with the extension retained", "Safari Share-menu activation on the user's iPhone", "Safari authenticated media download and Files export on the user's iPhone", "X account sign-in success in the embedded browser", "live Instagram Reel download"],
+        "checksNotPerformed": ["physical iPhone runtime behavior", "personal signing and installation with the extension retained", "Chrome and Safari Share-menu activation on the user's iPhone", "Chrome and Safari media download and Files export on the user's iPhone", "Chrome delivery of webpage preprocessing results", "X account sign-in success in the embedded browser", "live Instagram Reel download"],
         "sourceSHA256": {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                          for p in production_sources},
     }
     # The workflow sets this only after the separate real simulator test gate
     # exits successfully. Local packaging alone must not claim runtime tests.
     if os.environ.get("DYLAN_BROWSER_RUNTIME_PASSED") == "1":
-        record["checksPassed"].extend(["iOS simulator browser runtime tests", "live X post page commit and nonblank content in the iOS simulator"])
+        record["checksPassed"].extend(["iOS simulator browser runtime tests", "native shared-item input, cancellation and video-selection fixture tests", "live X post page commit and nonblank content in the iOS simulator"])
     (ipa.parent / "build-record.json").write_text(json.dumps(record, indent=2) + "\n")
     (ipa.parent / "SHA256SUMS").write_text(digest + "  " + ipa.name + "\n")
     print("Saved build-record.json and SHA256SUMS beside the IPA.")

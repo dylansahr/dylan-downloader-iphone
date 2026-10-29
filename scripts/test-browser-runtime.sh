@@ -110,12 +110,14 @@ expected = {
     'production-layout', 'deterministic-cancel-preserves-document',
     'safari-exact-post-parity', 'safari-gif-source', 'safari-reject-unowned',
     'safari-stream-only', 'safari-reel-cover-filter',
+    'shared-url-input', 'shared-page-precedence', 'shared-input-invalid',
+    'shared-input-cancel', 'shared-link-video-policy',
 }
 if scheme == 'BrowserRuntimeDiagnostics':
     expected |= {'legacy-default-wk-x-baseline', 'production-https-control', 'production-reported-x-post'}
 missing = sorted(expected - {r['label'] for r in reports})
 driver_status = status if status else (1 if missing else 0)
-(out / 'driver-summary.json').write_text(json.dumps({'xcodebuildExitCode': status, 'driverExitCode': driver_status, 'scheme': scheme, 'reports': reports, 'missingReports': missing, 'note': 'Legacy WK baseline is diagnostic only; fixed production live probes assert document commit and visible body. Safari scanner checks use local fixtures, not a real Safari extension host. No physical-device behavior is asserted.'}, indent=2) + '\n')
+(out / 'driver-summary.json').write_text(json.dumps({'xcodebuildExitCode': status, 'driverExitCode': driver_status, 'scheme': scheme, 'reports': reports, 'missingReports': missing, 'note': 'Legacy WK baseline is diagnostic only; fixed production live probes assert document commit and visible body. Shared scanner, item-provider intake, and link policy checks use local fixtures, not a real Chrome or Safari extension host. No physical-device behavior is asserted.'}, indent=2) + '\n')
 print('Browser runtime exit code:', status)
 for report in reports:
     print(report['label'] + ': ' + str(report['outcome']))

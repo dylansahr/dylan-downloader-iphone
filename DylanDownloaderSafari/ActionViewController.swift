@@ -1,14 +1,15 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// Safari owns the signed-in page. This action receives only its selected
-/// media URLs and saves a complete source file without importing the login.
+/// Browsers can share an exposed page payload or just a URL. URL-only shares
+/// use a public lookup; neither route imports the browser's login.
 @MainActor
 final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
     private enum Stage: Equatable { case loading, choices, downloading, ready, exporting, empty, failed }
     private var stage: Stage = .loading
     private var result: PageMediaResult?
     private var selectedIndex: Int?
+    private var lookup: Task<Void, Never>?
     private var transfer: SafariDownloadTransfer?
     private var file: SafariDownloadedFile?
     private var hasFinished = false
@@ -31,10 +32,11 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         buildInterface()
-        readSafariPage()
+        readSharedPage()
     }
 
     deinit {
+        lookup?.cancel()
         transfer?.cleanup()
     }
 
@@ -77,7 +79,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         sourceLabel.textColor = mint
         sourceLabel.numberOfLines = 0
         sourceLabel.adjustsFontForContentSizeCategory = true
-        sourceLabel.text = "From your Safari page"
+        sourceLabel.text = "From your browser"
         messageLabel.font = .preferredFont(forTextStyle: .body)
         messageLabel.textColor = .white
         messageLabel.numberOfLines = 0
@@ -108,7 +110,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         closeButton.accessibilityIdentifier = "SafariDownloadClose"
         let footer = UILabel()
-        footer.text = "Source files keep their quality. X GIFs may be MP4 videos. Safari saves go to Files."
+        footer.text = "Source files keep their quality. X GIFs may be MP4 videos. Downloads here are saved to Files."
         footer.font = .preferredFont(forTextStyle: .footnote)
         footer.textColor = muted
         footer.numberOfLines = 0
@@ -117,54 +119,47 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         for item in arrangedViews {
             stack.addArrangedSubview(item)
         }
-        show(.loading, message: "Reading this Safari page…")
+        show(.loading, message: "Reading what your browser shared…")
     }
 
-    private func readSafariPage() {
+    private func readSharedPage() {
         let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
-        let providers = items.prefix(2).flatMap { $0.attachments ?? [] }
-        guard let provider = providers.prefix(8).first(where: {
-            $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier)
-        }) else {
-            showSafariSteps()
-            return
-        }
-        provider.loadItem(forTypeIdentifier: UTType.propertyList.identifier, options: nil) { [weak self] item, error in
-            Task { @MainActor [weak self] in
-                guard let self, !self.hasFinished else { return }
-                guard error == nil,
-                      let envelope = item as? [String: Any],
-                      let payload = envelope[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: Any] else {
-                    self.showSafariSteps()
-                    return
+        lookup = Task { @MainActor [weak self] in
+            do {
+                let input = try await SharedBrowserInput.load(items: items)
+                try Task.checkCancellation()
+                guard self?.hasFinished == false else { return }
+                switch input {
+                case .page(let page):
+                    self?.receive(page)
+                case .link(let url):
+                    self?.sourceLabel.text = "From " + (url.host ?? "your shared link")
+                    self?.show(.loading, message: "Looking for a downloadable video at this link…")
+                    let page = try await SharedLinkDiscovery.inspect(url)
+                    try Task.checkCancellation()
+                    guard self?.hasFinished == false else { return }
+                    self?.receive(page)
                 }
-                self.receive(payload)
+            } catch {
+                guard self?.hasFinished == false, !Task.isCancelled else { return }
+                let message = (error as? SharedBrowserInput.InputError)?.localizedDescription
+                    ?? (error as? PageMediaDiscoveryError)?.localizedDescription
+                    ?? SharedLinkDiscovery.message(for: error)
+                self?.show(.empty, message: message)
             }
         }
     }
 
-    private func showSafariSteps() {
-        show(.empty, message: "Open the post in Safari, play or reveal its media, then use Safari’s Share button → Save with Dylan. Sharing only a link from another app does not include the signed-in webpage.")
-    }
-
-    private func receive(_ payload: [String: Any]) {
-        do {
-            let page = try PageMediaDiscovery.parse(payload)
-            result = page
-            sourceLabel.text = "From " + (page.pageURL.host ?? "Safari")
-            makeChoices(page.candidates)
-            let downloadable = page.candidates.indices.filter { page.candidates[$0].kind != .stream }
-            if page.mode == .xPost, page.candidates.count == 1, downloadable.count == 1 {
-                selectedIndex = downloadable.first
-            }
-            if downloadable.isEmpty {
-                show(.empty, message: page.explanation)
-            } else {
-                show(.choices, message: page.explanation)
-            }
-        } catch {
-            show(.empty, message: error.localizedDescription)
+    private func receive(_ page: PageMediaResult) {
+        result = page
+        selectedIndex = nil
+        sourceLabel.text = "From " + (page.pageURL.host ?? "your browser")
+        makeChoices(page.candidates)
+        let downloadable = page.candidates.indices.filter { page.candidates[$0].kind != .stream }
+        if page.mode == .xPost, page.candidates.count == 1, downloadable.count == 1 {
+            selectedIndex = downloadable.first
         }
+        show(downloadable.isEmpty ? .empty : .choices, message: page.explanation)
     }
 
     private func makeChoices(_ candidates: [MediaCandidate]) {
@@ -228,7 +223,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         primary.configuration?.title = stage == .ready || stage == .exporting ? "Save to Files" : "Download file"
         primary.configuration?.image = UIImage(systemName: stage == .ready || stage == .exporting ? "folder" : "arrow.down.to.line")
         primary.configuration?.imagePadding = 10
-        closeButton.configuration?.title = stage == .downloading ? "Cancel download" : (stage == .ready ? "Discard and close" : "Back to Safari")
+        closeButton.configuration?.title = stage == .downloading ? "Cancel download" : (stage == .ready ? "Discard and close" : "Close")
         closeButton.isEnabled = stage != .exporting
         isModalInPresentation = stage == .downloading || stage == .exporting
         for (index, button) in choiceButtons.enumerated() {
@@ -284,7 +279,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
 
     private func exportFile() {
         guard let file, FileManager.default.fileExists(atPath: file.url.path) else {
-            show(.failed, message: "The temporary file is no longer available. Return to Safari and share the page again.")
+            show(.failed, message: "The temporary file is no longer available. Return to your browser and share the page again.")
             return
         }
         show(.exporting, message: "Choose where to save your file.")
@@ -318,6 +313,8 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
     private func finishExtension() {
         guard !hasFinished else { return }
         hasFinished = true
+        lookup?.cancel()
+        lookup = nil
         transfer?.cleanup()
         transfer = nil
         file = nil
@@ -328,15 +325,15 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         if let failure = error as? DownloaderError {
             switch failure {
             case .authenticationRequired, .htmlInsteadOfFile:
-                return "The website did not allow this source file to download outside Safari. Your Safari login is not transferred to this action. No file was saved."
+                return "The website did not allow this source file to download separately. Your browser login is not transferred to this action. No file was saved."
             case .invalidMedia:
-                return "The website returned a picture or another response instead of the selected media file. No file was saved. Return to the post in Safari and choose its media again."
+                return "The website returned a picture or another response instead of the selected media file. No file was saved. Return to the post and share its media again."
             case .unsupportedStream:
-                return "Safari exposed streaming playback rather than a complete media file. This version cannot save that stream. No file was saved."
+                return "This source is streaming playback rather than a complete media file. This version cannot save that stream. No file was saved."
             case .httpStatus(let code) where code == 429:
                 return "The website is limiting requests. Pause downloads and try later. No file was saved."
             case .httpStatus(let code) where code == 404 || code == 410:
-                return "This source link has expired or is unavailable. Return to the page in Safari, play the media and share it again."
+                return "This source link has expired or is unavailable. Return to the page, play the media and share it again."
             default:
                 return failure.localizedDescription
             }
@@ -345,10 +342,10 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain {
             if nsError.code == NSURLErrorTimedOut {
-                return "The download took too long. Return to Safari and share the page again when your connection is ready. No file was saved."
+                return "The download took too long. Return to your browser and share the page again when your connection is ready. No file was saved."
             }
-            return "The source file could not be downloaded on this connection. Return to Safari and check that the media still plays. No file was saved."
+            return "The source file could not be downloaded on this connection. Return to your browser and check that the media still plays. No file was saved."
         }
-        return "The file could not be saved. Check the iPhone’s free storage, then return to Safari and share the page again."
+        return "The file could not be saved. Check the iPhone’s free storage, then return to your browser and share the page again."
     }
 }

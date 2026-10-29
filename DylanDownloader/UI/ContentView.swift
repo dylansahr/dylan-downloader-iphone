@@ -165,9 +165,9 @@ private struct AddLinkView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showSafariHelp = true } label: {
-                    Label("Save from Safari", systemImage: "safari")
+                    Label("Save from your browser", systemImage: "square.and.arrow.down")
                 }
-                .accessibilityLabel("How to save from Safari")
+                .accessibilityLabel("How to save from Chrome or Safari")
             }
         }
         .sheet(isPresented: $showSafariHelp) {
@@ -236,7 +236,7 @@ private struct AddLinkView: View {
                     .buttonStyle(DDPrimaryButtonStyle())
                     .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isInspecting)
                 }
-                Text("If there’s a choice, pick a file. For a page you already opened in Safari, use Share → Save with Dylan there.")
+                Text("If there’s a choice, pick a file. You can also use Share → Save with Dylan in Chrome or Safari.")
                     .font(.caption)
                     .foregroundStyle(DDTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)

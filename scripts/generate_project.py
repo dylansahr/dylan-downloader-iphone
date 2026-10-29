@@ -2,7 +2,7 @@
 """Create the standard Xcode project without XcodeGen or other dependencies.
 
 App source discovery is restricted to DylanDownloader/*.swift (recursively).
-The Safari Action extension includes its own sources and an explicit safe core.
+The browser Action extension includes its own sources and an explicit safe core.
 RuntimeTests/*.swift belongs only to the optional hosted simulator test target.
 Stable object identifiers keep generated changes small and reviewable.
 """
@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "DylanDownloader"
 EXTENSION = ROOT / "DylanDownloaderSafari"
 PROJECT = ROOT / "DylanDownloader.xcodeproj"
-VERSION = "0.1.4"
-BUILD = "5"
+VERSION = "0.1.5"
+BUILD = "6"
 SHARED_SCRIPT = "DylanDownloader/Resources/SafariMedia.js"
 EXTENSION_CORE_SOURCES = [
     "DylanDownloader/Core/Models.swift",
@@ -26,6 +26,8 @@ EXTENSION_CORE_SOURCES = [
     "DylanDownloader/Core/XPostDiscovery.swift",
     "DylanDownloader/Core/DownloadStorage.swift",
     "DylanDownloader/Core/PageMediaDiscovery.swift",
+    "DylanDownloader/Core/SharedLinkDiscovery.swift",
+    "DylanDownloader/Core/SharedBrowserInput.swift",
 ]
 
 

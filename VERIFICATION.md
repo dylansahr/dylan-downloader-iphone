@@ -1,4 +1,12 @@
-# Verification record — iPhone preview 0.1.4
+# Verification record — iPhone preview 0.1.5
+
+## 0.1.5, app build 6 — Chrome URL sharing
+
+The user requested saving videos through Chrome's iPhone Share menu. The action now accepts the public URL attachment shape used by Chromium's iOS sharing code, while keeping valid Safari-style preprocessing payloads as the preferred input. URL-only shares use bounded public discovery; browser login is not transferred. A direct file or publicly exposed video may work, but no universal-player, streaming-assembly, DRM or authenticated-Chrome claim is made.
+
+Prepared verification includes 12 shared-link core tests and five native input/policy tests in addition to every earlier gate. Project configuration validation passes for 17 production Swift files, shared JavaScript and both app targets. Apple SDK compilation, execution and the final artifact are pending at this source checkpoint. Actual Chrome/Safari Share activation, personal signing and live download/export require device verification.
+
+The native input fixtures exercise URL and NSString representations, page-payload precedence, unsafe/ambiguous/malformed input, provider timeout/cancellation, and filtering many page pictures before finding the original video URL. They do not launch Chrome or access an authenticated account. Existing native WebKit and live public navigation probes remain required.
 
 ## 0.1.4, app build 5 — Safari Share download action
 

@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import UIKit
 import WebKit
+import UniformTypeIdentifiers
 @testable import DylanDownloader
 
 // Hosted simulator tests. The runner creates a disposable simulator; these
@@ -198,6 +199,103 @@ final class BrowserRuntimeRegressionTests: XCTestCase {
         XCTAssertEqual(result.candidates.first?.url.absoluteString, source)
         XCTAssertEqual(result.candidates.first?.kind, .video)
         attach(["fixtureOnly": true, "candidateCount": result.candidates.count], name: "safari-reel-cover-filter")
+    }
+
+    @MainActor
+    func testSharedChromeURLItemsPreserveTheOriginalFileLink() async throws {
+        let source = "https://media.example.test/movie.mp4?token=fixture%2Bsignature&quality=source"
+        let url = try XCTUnwrap(URL(string: source))
+        for representation in [url as NSURL, source as NSString] as [NSSecureCoding] {
+            let item = NSExtensionItem()
+            item.attributedContentText = NSAttributedString(string: "An unrelated preview title")
+            item.attachments = [NSItemProvider(item: representation, typeIdentifier: UTType.url.identifier)]
+            let ignored = NSExtensionItem()
+            ignored.attachments = [NSItemProvider(item: "Preview only" as NSString, typeIdentifier: UTType.plainText.identifier)]
+            let input = try await SharedBrowserInput.load(items: [ignored, item])
+            guard case .link(let received) = input else { XCTFail("A URL share must enter the link path."); return }
+            XCTAssertEqual(received.absoluteString, source)
+        }
+        attach(["fixtureOnly": true, "representations": 2, "signedURLPreserved": true], name: "shared-url-input")
+    }
+
+    @MainActor
+    func testSharedPreprocessedPageTakesPrecedenceOverTheURLAttachment() async throws {
+        let payload: [String: Any] = [
+            "version": 1, "pageURL": "https://example.test/video", "title": "Video fixture",
+            "mode": "generic", "capped": false,
+            "items": [["url": "https://media.example.test/source.mp4?token=fixture%2Bsignature", "kind": "video"]]
+        ]
+        let envelope = [NSExtensionJavaScriptPreprocessingResultsKey: payload] as NSDictionary
+        let item = NSExtensionItem()
+        item.attachments = [
+            NSItemProvider(item: NSURL(string: "https://example.test/other")!, typeIdentifier: UTType.url.identifier),
+            NSItemProvider(item: envelope, typeIdentifier: UTType.propertyList.identifier)
+        ]
+        let input = try await SharedBrowserInput.load(items: [item])
+        guard case .page(let page) = input else { XCTFail("An exposed page must keep the page-scanner path."); return }
+        XCTAssertEqual(page.pageURL.absoluteString, "https://example.test/video")
+        XCTAssertEqual(page.candidates.first?.url.absoluteString, "https://media.example.test/source.mp4?token=fixture%2Bsignature")
+        attach(["fixtureOnly": true, "candidateCount": page.candidates.count, "pagePreferred": true], name: "shared-page-precedence")
+    }
+
+    @MainActor
+    func testSharedInputRejectsUnsafeAmbiguousAndMalformedShares() async throws {
+        func urlProvider(_ value: String) -> NSItemProvider {
+            NSItemProvider(item: value as NSString, typeIdentifier: UTType.url.identifier)
+        }
+        let sets: [[NSItemProvider]] = [
+            [urlProvider("http://example.test/video.mp4")],
+            [urlProvider("file:///private/fixture.mp4")],
+            [urlProvider("https://name:secret@example.test/video.mp4")],
+            [urlProvider("https://example.test/one"), urlProvider("https://example.test/two")],
+            [NSItemProvider(item: ["wrong": "payload"] as NSDictionary, typeIdentifier: UTType.propertyList.identifier),
+             urlProvider("https://example.test/valid-but-unrelated.mp4")],
+            [NSItemProvider(item: "A page title" as NSString, typeIdentifier: UTType.plainText.identifier)]
+        ]
+        for providers in sets {
+            let item = NSExtensionItem()
+            item.attachments = providers
+            do { _ = try await SharedBrowserInput.load(items: [item]); XCTFail("Invalid input must not become a download.") }
+            catch { XCTAssertFalse(error is CancellationError) }
+        }
+        attach(["fixtureOnly": true, "rejectedCases": sets.count], name: "shared-input-invalid")
+    }
+
+    @MainActor
+    func testSharedInputCancellationAndTimeoutStopWaitingForTheBrowser() async throws {
+        let started = expectation(description: "Provider requested")
+        let pendingProvider = NSItemProvider()
+        pendingProvider.registerItem(forTypeIdentifier: UTType.url.identifier) { _, _, _ in started.fulfill() }
+        let pendingItem = NSExtensionItem()
+        pendingItem.attachments = [pendingProvider]
+        let task = Task { @MainActor in try await SharedBrowserInput.load(items: [pendingItem]) }
+        await fulfillment(of: [started], timeout: 3)
+        task.cancel()
+        do { _ = try await task.value; XCTFail("Closing the action must stop input loading.") }
+        catch { XCTAssertTrue(error is CancellationError) }
+
+        let slowProvider = NSItemProvider()
+        slowProvider.registerItem(forTypeIdentifier: UTType.url.identifier) { _, _, _ in }
+        let slowItem = NSExtensionItem()
+        slowItem.attachments = [slowProvider]
+        do { _ = try await SharedBrowserInput.load(items: [slowItem], timeout: 0.1); XCTFail("A stalled browser needs a bounded timeout.") }
+        catch { XCTAssertEqual(error as? SharedBrowserInput.InputError, .timedOut) }
+        attach(["fixtureOnly": true, "cancelled": true, "timedOut": true], name: "shared-input-cancel")
+    }
+
+    @MainActor
+    func testSharedLinkFindsVideoAfterManyPagePicturesWithoutChangingItsURL() async throws {
+        let page = URL(string: "https://example.test/watch")!
+        let source = "https://media.example.test/source.mp4?token=fixture%2Bsignature&quality=original"
+        let pictures = (0..<300).map { "<img src='https://media.example.test/preview\($0).jpg'>" }.joined()
+        let html = "<html><head><title>Video fixture</title></head><body>" + pictures +
+            "<video src='\(source.replacingOccurrences(of: "&", with: "&amp;"))' poster='https://media.example.test/cover.jpg'></video></body></html>"
+        let found = MediaDiscovery.candidates(in: html, pageURL: page, videosOnly: true)
+        let result = try SharedLinkDiscovery.result(from: found, requestedURL: page)
+        XCTAssertEqual(result.candidates.count, 1)
+        XCTAssertEqual(result.candidates.first?.url.absoluteString, source)
+        XCTAssertEqual(result.candidates.first?.kind, .video)
+        attach(["fixtureOnly": true, "ignoredPictures": 300, "candidateCount": result.candidates.count], name: "shared-link-video-policy")
     }
 
     @MainActor

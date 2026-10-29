@@ -47,6 +47,20 @@
 			"path" = "DylanDownloader/Core/PageMediaDiscovery.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"6D32DD78BA89668DEBBDD794" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "SharedBrowserInput.swift";
+			"path" = "DylanDownloader/Core/SharedBrowserInput.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"57BEE9DCF6E06B1B5DA62B0B" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "SharedLinkDiscovery.swift";
+			"path" = "DylanDownloader/Core/SharedLinkDiscovery.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"FBE49544A63B25BE9CB029D1" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -181,6 +195,8 @@
 				"3EC80E05CF4921DF892B770B",
 				"02B106EC21F1D9C0A659E500",
 				"6AB91433A9ACAECE62B251A3",
+				"6D32DD78BA89668DEBBDD794",
+				"57BEE9DCF6E06B1B5DA62B0B",
 				"FBE49544A63B25BE9CB029D1",
 			);
 			"name" = "Core";
@@ -279,6 +295,14 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "6AB91433A9ACAECE62B251A3";
 		};
+		"2E5ABB8CD7E4FB3706AB7AA7" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "6D32DD78BA89668DEBBDD794";
+		};
+		"A9B8CF0A26562C43C10011E0" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "57BEE9DCF6E06B1B5DA62B0B";
+		};
 		"A3F81EF6CD0E8734ECE41D94" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "FBE49544A63B25BE9CB029D1";
@@ -332,6 +356,8 @@
 				"41FB3783E4689B26C68A68A7",
 				"B8088BD3AA9475A7CD753779",
 				"2B6128DB37CE0E5918F5A75B",
+				"2E5ABB8CD7E4FB3706AB7AA7",
+				"A9B8CF0A26562C43C10011E0",
 				"A3F81EF6CD0E8734ECE41D94",
 				"F129AE877106D56F9B493DB4",
 				"F3FD13786023C99802C598AD",
@@ -379,6 +405,14 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "6AB91433A9ACAECE62B251A3";
 		};
+		"78A152612619D11EDEE23815" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "57BEE9DCF6E06B1B5DA62B0B";
+		};
+		"FB751BFA5B5583ACF71CE1A6" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "6D32DD78BA89668DEBBDD794";
+		};
 		"C1A3162DDE586F0F61A29BD3" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "E668DA3BD4689446018A4A06";
@@ -404,6 +438,8 @@
 				"10EEC90B701A534D1AF15AC0",
 				"3F3905C73E46B0465788BF55",
 				"4F867F58C130794438D87BCB",
+				"78A152612619D11EDEE23815",
+				"FB751BFA5B5583ACF71CE1A6",
 				"C1A3162DDE586F0F61A29BD3",
 				"39631C42CFE4A1ACA265BF34",
 			);
@@ -499,7 +535,7 @@
 				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
 				"ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME" = "AccentColor";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "5";
+				"CURRENT_PROJECT_VERSION" = "6";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloader/Info.plist";
@@ -507,7 +543,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"MARKETING_VERSION" = "0.1.4";
+				"MARKETING_VERSION" = "0.1.5";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "app.dylan.downloader";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -524,8 +560,8 @@
 			"buildSettings" = {
 				"APPLICATION_EXTENSION_API_ONLY" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "5";
-				"MARKETING_VERSION" = "0.1.4";
+				"CURRENT_PROJECT_VERSION" = "6";
+				"MARKETING_VERSION" = "0.1.5";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloaderSafari/Info.plist";
@@ -598,7 +634,7 @@
 				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
 				"ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME" = "AccentColor";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "5";
+				"CURRENT_PROJECT_VERSION" = "6";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloader/Info.plist";
@@ -606,7 +642,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"MARKETING_VERSION" = "0.1.4";
+				"MARKETING_VERSION" = "0.1.5";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "app.dylan.downloader";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -623,8 +659,8 @@
 			"buildSettings" = {
 				"APPLICATION_EXTENSION_API_ONLY" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "5";
-				"MARKETING_VERSION" = "0.1.4";
+				"CURRENT_PROJECT_VERSION" = "6";
+				"MARKETING_VERSION" = "0.1.5";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloaderSafari/Info.plist";

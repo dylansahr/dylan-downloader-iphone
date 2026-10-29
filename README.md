@@ -2,18 +2,31 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Version 0.1.4, app build 5.** This update adds **Save with Dylan** to Safari's Share actions. Open a post in Safari, play/reveal its media, then choose **Share → Save with Dylan** to download an exposed file and save it directly to Files. The Windows PC can remain off.
+**Version 0.1.5, app build 6.** This update lets **Save with Dylan** accept links shared from Chrome and other iPhone browsers. Open a video or post in Chrome, choose **Share → Save with Dylan**, select the source it finds, and save it to Files. Downloads run on the iPhone; your Windows PC can remain off.
 
-The user confirmed that X accepts sign-in in Safari while the embedded browser reports a temporary login limit. The new action reads the page already accessible in Safari; it does not import Safari cookies, repair the embedded sign-in flow, or remove access restrictions. The shared page scanner keeps the existing exact-post X rules and excludes pictures from recognized Instagram Reel results. [Build #9](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40946539103) passed **54 package tests** and **10 native browser/scanner tests**, with zero failures. The containing app and Safari action compiled for simulator and iPhone. The downloaded IPA passed structural, embedded-extension, shared-resource and checksum checks; all **15 production Swift files plus the shared JavaScript** matched the build record. Physical Safari Share activation, signing and the user's actual authenticated download/export remain unverified. Full evidence is in `VERIFICATION.md`.
+The action first uses an exposed webpage payload when a browser supplies one. When it receives only a URL, it looks for publicly available media or a directly linked file. This does not transfer Chrome's login or guarantee that every video player exposes a downloadable file. The Safari page-scanner route remains available. Preview images, avatars and Reel covers are not substituted for videos.
+
+The source and required tests are prepared for the Apple build. Native compilation and the release artifact must pass before this version is delivered. Physical Chrome/Safari Share activation and the user's actual download/export remain unverified. See `VERIFICATION.md` for the release evidence and its limits.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.4-unsigned.ipa` to **Files** on your iPhone. It is also inside the [verified build #9 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40946539103/artifacts/12930335617).
+1. Save `DylanDownloader-0.1.5-unsigned.ipa` to **Files** on your iPhone.
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
-4. Open **Dylan Downloader** once, then use the Safari steps below.
+4. Open **Dylan Downloader** once, then use the Chrome or Safari steps below.
 
 **Update the existing app; do not delete it first.** Deleting it can remove downloaded files. This release keeps the same app identifier and storage layout.
+
+## Save from Chrome: quick steps
+
+1. Open the individual video, post, or direct media file in **Chrome** on the iPhone.
+2. Tap the browser's **Share** button, then **Save with Dylan** in the actions list. Scroll down if necessary; check **Edit Actions** if it is hidden.
+3. Choose the source file and tap **Download file**. Keep this window open.
+4. Tap **Save to Files**, choose a folder, and save.
+
+The URL-sharing path can save direct files, public X attachments and videos/GIFs exposed in a public webpage. It uses the same bounded media lookup as the app, with video-focused filtering before the candidate limit. It does not run a browser player, inherit Chrome cookies, decrypt protected media, assemble HLS/DASH streams, or promise every X/Instagram link will work. If a page needs your account, try the Safari page route below; that still requires an exposed complete file.
+
+Chrome's source shares a URL through an `NSItemProvider` with the public URL type. The native input tests exercise that shape, but do not constitute a test of the installed Chrome app or its actual Share menu. A valid page-preprocessing payload is preferred if a browser supplies one. Malformed page payloads, multiple different shared URLs and insecure/app links fail explicitly. Closing the action cancels lookup; a stalled input provider has a bounded timeout.
 
 ## Save from Safari: quick steps
 
@@ -49,7 +62,8 @@ The public download route still works without an account when X exposes a usable
 ## What this first version is for
 
 - Save direct HTTPS video, audio, GIF, image, and other file links.
-- Save an exposed source from Safari through **Share → Save with Dylan**, using the page you already opened there.
+- Share a public video/page or direct file from Chrome through **Share → Save with Dylan**.
+- Save an exposed source from Safari through the same action, using the page you already opened there.
 - Look for accessible media links in ordinary webpages.
 - Open a webpage in the app's browser, sign in there if necessary, and look for media exposed by that page.
 - Keep original downloaded file bytes without resizing, reducing frame rate, or converting the media.
@@ -118,6 +132,7 @@ See `BUILDING.md` for exact build steps and `VERIFICATION.md` for the completed 
 - [Apple: personal developer account and seven-day provisioning](https://developer.apple.com/help/account/basics/about-your-developer-account/)
 - [Apple: Xcode system requirements](https://developer.apple.com/xcode/system-requirements/)
 - [Apple: background downloads](https://developer.apple.com/documentation/foundation/downloading-files-in-the-background)
+- [Google: Share tabs in Chrome on iPhone](https://support.google.com/chrome/answer/10051760?co=GENIE.Platform%3DiOS&hl=en)
 - [Apple: Safari extension webpage preprocessing](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/ExtensionScenarios.html)
 - [Apple: making Documents available through Files](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/LaunchServicesKeys.html)
 - [AltStore Classic: Windows installation](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows)

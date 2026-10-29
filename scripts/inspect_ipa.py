@@ -11,8 +11,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 APP_PREFIX = "Payload/DylanDownloader.app/"
 EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
-VERSION = "0.1.4"
-BUILD = "5"
+VERSION = "0.1.5"
+BUILD = "6"
 
 
 def require(condition, message):
@@ -72,9 +72,9 @@ def validate(path):
         activation = attributes.get("NSExtensionActivationRule", {})
         require(isinstance(activation, dict)
                 and activation.get("NSExtensionActivationSupportsWebPageWithMaxCount") == 1
-                and set(activation) <= {"NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount"}
-                and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount", 1) == 1,
-                "Unexpected Safari action activation scope")
+                and set(activation) == {"NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount"}
+                and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount") == 1,
+                "Browser action must explicitly activate for a webpage and for a web URL")
         require(APP_PREFIX + "Assets.car" in entries, "Compiled app asset catalog is missing")
         expected_script = (ROOT / "DylanDownloader/Resources/SafariMedia.js").read_bytes()
         expected_privacy = plistlib.loads((ROOT / "DylanDownloader/PrivacyInfo.xcprivacy").read_bytes())

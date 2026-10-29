@@ -2,28 +2,28 @@
 
 This native iPhone project targets iOS 17 or later and uses Swift 5 language mode with Apple's SwiftUI, UIKit, WebKit, Foundation and JavaScriptCore. The downloader runs on the phone; the build computer is not a download server.
 
-**Version 0.1.4, app build 5** adds the Safari **Save with Dylan** Action extension. Its Apple build and required checks passed in build #9; consult `VERIFICATION.md` for the evidence. An unsigned IPA still requires personal signing. Safari Share activation, authenticated downloading and Files export on the physical iPhone remain unverified until exercised there.
+**Version 0.1.5, app build 6** extends **Save with Dylan** to URL-only shares from Chrome and other browsers. An unsigned IPA requires personal signing. Apple compilation and the required tests must pass before delivery; physical Chrome/Safari activation and the user's live download/export remain device checks.
 
-## Updating the installed app to 0.1.4
+## Updating the installed app to 0.1.5
 
-1. Save the verified `DylanDownloader-0.1.4-unsigned.ipa` to **Files** on the iPhone.
-2. Open **AltStore Classic → My Apps**, use the add/import control, and select the IPA. Use the same Apple account and existing Remote AltServer or home AltServer setup.
-3. **Keep the app extension** if AltStore asks. Removing it removes Save with Dylan from Safari. An extension consumes an additional App ID under AltStore's documented [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
-4. Open Dylan Downloader once. Then open the post in **Safari**, play/reveal its media, and choose **Share → Save with Dylan**. Select a file, download it while keeping the action open, then **Save to Files**.
+1. Save `DylanDownloader-0.1.5-unsigned.ipa` to **Files** on the iPhone.
+2. Import it from **AltStore Classic → My Apps** using the existing account and signing setup.
+3. **Keep the app extension** if AltStore asks. Removing it removes Save with Dylan from browser Share actions. An extension consumes an additional App ID under AltStore's documented [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
+4. Open Dylan Downloader once. In **Chrome or Safari**, open the individual page and choose **Share → Save with Dylan**. Select the source, tap **Download file**, keep the action open, then **Save to Files**.
 
-**Update the existing app; do not delete it first.** The containing app retains the same identifier and storage layout. Safari exports go to the Files destination you select and do not appear in the app's background Downloads queue.
+**Update the existing app; do not delete it first.** App and extension identifiers and storage layout are unchanged. Share-action exports go to the Files destination you select, separately from the main app's Downloads queue.
 
-## 0.1.4 scope and release gate
+## 0.1.5 scope and release gate
 
-The user can sign in normally in Safari, while X rejects sign-in inside the embedded browser. The new workflow runs a packaged, bounded JavaScript preprocessor against the page Safari already displays. It transfers media metadata only, not Safari cookies or credentials, and makes no new login attempt. The native extension asks the user to select a file before downloading it through an ephemeral foreground URL session.
+`SharedBrowserInput` handles native `NSExtensionItem`/`NSItemProvider` input. It prefers a valid webpage-preprocessing payload, otherwise accepts a complete HTTPS URL. It ignores preview titles/images, rejects ambiguous different URLs and invalid page payloads, bounds attachments and waiting time, and supports cancellation without resuming a continuation twice.
 
-The Action extension has bundle identifier `app.dylan.downloader.safari-action` and is embedded under the app's `PlugIns/` directory. It shares only extension-safe core source files and the `SafariMedia.js` resource with the main app. It does not require App Groups or use private app-launch tricks. Its API restriction is compiled with `APPLICATION_EXTENSION_API_ONLY=YES`.
+`SharedLinkDiscovery` uses the existing anonymous, bounded lookup for URL-only inputs. It keeps exact X post and Reel identity, signed URLs and original file types. Video/GIF filtering occurs before irrelevant webpage pictures can exhaust the candidate cap. Generic page results require the user's choice; downloading also requires a separate explicit tap. A public lookup does not inherit Chrome or Safari login. No cloud server, account import, private browser API, transcoding or streaming assembly is introduced.
 
-The exact-post X scanner is shared between the app and extension. It rejects avatars, replies, quoted posts and ambiguous post matches, preserves complete signed URLs, and uses only the existing narrow GIF poster-to-MP4 mapping. Generic and Reel sources require explicit selection; Reel cover images remain excluded. The extension validates the actual downloaded file and preserves its bytes. HLS/DASH/blob-only playback and files requiring additional Safari cookies remain unsupported; a visible player is not a guarantee of a complete downloadable source.
+The existing Safari scanner still reads only bounded media metadata from the open page. The action's foreground transfer validates the actual response, rejects pictures masquerading as videos, preserves bytes, and exports through Files. The extension stays under `PlugIns/` with identifier `app.dylan.downloader.safari-action`, `APPLICATION_EXTENSION_API_ONLY=YES`, and no App Groups or private app-launch trick.
 
-The required gate includes Core parser/file-validation tests, native WebKit fixtures for the packaged Safari preprocessor and existing browser tests, simulator and iPhone builds of the containing app and extension, and validation of both executable bundles and their shared script in the IPA. A fixture test is not proof that the action was activated from Safari's real Share sheet. Personal signing with the extension retained and real Safari→download→Files behavior must be checked on a device.
+The required gate includes all earlier parser/file-validation and native WebKit/browser tests plus shared-link core tests and five native input/policy tests. The latter exercise URL representations, preferred page payloads, invalid/ambiguous input, timeout/cancellation, and video discovery after many pictures. Both app and action must compile for simulator and iPhone, and the IPA must pass strict checks of metadata, executables and shared resources. Matching Chrome's input shape does not prove physical Chrome Share dispatch or the user's authenticated media access.
 
-## Verified build: 0.1.4
+## Previous verified build: 0.1.4
 
 [Build #9](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40946539103) passed **54 package tests** and **10 native browser/scanner tests**, with zero failures. The containing app and Safari action compiled for simulator and iPhone. The downloaded IPA passed structural, embedded-extension, shared-resource and checksum checks; all **15 production Swift files plus the shared JavaScript** matched the build record.
 
@@ -126,7 +126,7 @@ The script validates the project and assets, runs the portable core tests, compi
 
 On success, `dist/` contains:
 
-- `DylanDownloader-0.1.4-unsigned.ipa` — the arm64 iPhone app and embedded Safari action, ready for your signing tool.
+- `DylanDownloader-0.1.5-unsigned.ipa` — the arm64 iPhone app and embedded browser Share action, ready for your signing tool.
 - `SHA256SUMS` — the IPA's SHA-256 checksum.
 - `build-record.json` — the Xcode/Swift/SDK versions, source hashes, and checks that ran. It explicitly records that installation and iPhone behavior are still untested.
 
