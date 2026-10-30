@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate opaque iPhone icons from the user-approved square artwork.
+"""Prepare native layered artwork and preserve the earlier opaque icon assets.
 
 Requires Pillow only when regenerating assets. Normal builds use the committed
 PNGs and do not need Pillow. iOS applies the icon's rounded-corner mask.
@@ -10,6 +10,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "resources/AppIcon-source.png"
+FOREGROUND = ROOT / "resources/AppIcon-foreground.png"
+NATIVE_LAYER = ROOT / "DylanDownloader/AppIcon.icon/Assets/Dylan-character.png"
 ICON = ROOT / "DylanDownloader/Assets.xcassets/AppIcon.appiconset"
 
 
@@ -47,6 +49,19 @@ def main():
             icon.paste(resized)
             icon.save(ICON / filename, format="PNG", optimize=True)
     print(f"Generated {len(sizes)} opaque icons from the approved artwork.")
+    # Background extraction and canvas preparation are authored assets. Copy
+    # the canonical 1024px RGBA bytes without compositing or losing alpha.
+    with Image.open(FOREGROUND) as foreground:
+        foreground.load()
+        if foreground.mode != "RGBA" or foreground.size != (1024, 1024):
+            raise SystemExit("The authored foreground must be a 1024px square RGBA PNG.")
+        if foreground.getchannel("A").getextrema() != (0, 255):
+            raise SystemExit("The foreground needs transparent background and opaque artwork.")
+        NATIVE_LAYER.parent.mkdir(parents=True, exist_ok=True)
+        pending = NATIVE_LAYER.with_suffix(".png.pending")
+        pending.write_bytes(FOREGROUND.read_bytes())
+        pending.replace(NATIVE_LAYER)
+    print("Prepared the transparent native foreground. Icon Composer supplies appearance backgrounds and glass.")
     return 0
 
 

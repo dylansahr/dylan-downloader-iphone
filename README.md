@@ -2,24 +2,32 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Version 0.1.7, app build 8.** This update uses the picture approved by the user as the app icon. The full artwork is fitted onto an opaque white square, preserving the ears and feet. The app name, identifiers, saved-data layout, and all download/sharing code are unchanged from 0.1.6. Downloads run on the iPhone; your Windows PC can remain off.
+**Version 0.1.8, app build 9.** This update prepares a native layered app icon from the approved character picture. Its background is white in Light and black in Dark; iOS can render Clear and Tinted appearances from the same icon. The character has its own transparent foreground layer, retaining its white fur. The app name, identifiers, saved-data layout, and all 18 production Swift/JavaScript files are unchanged from 0.1.7. Downloads run on the iPhone; your Windows PC can remain off.
 
-[Build #12](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40989979175) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed its checksum and structural checks, all 18 production-source and 10 icon/source-asset hashes matched, and the compiled primary icon matched the approved artwork pixel for pixel. Version 0.1.7/build 8 is ready for personal signing; earlier 0.1.6 evidence is retained below.
+**Build status for 0.1.8: pending.** The new Apple build, native icon appearance renders and downloaded-IPA verification must pass before this version is described as ready for personal signing. The previous verified release is 0.1.7.
+
+The previous 0.1.7 [build #12](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40989979175) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed its checksum and structural checks, all 18 production-source and 10 icon/source-asset hashes matched, and the compiled primary icon matched the approved artwork pixel for pixel. That evidence applies to 0.1.7/build 8; earlier 0.1.6 evidence is retained below.
 
 The action first uses an exposed webpage payload when a browser supplies one. When it receives only a URL, it looks for publicly available media or a directly linked file. This does not transfer Chrome's login or guarantee that every video player exposes a downloadable file. The Safari page-scanner route remains available. Preview images, avatars and Reel covers are not substituted for videos.
 
-The user's screen recording establishes that the previous update opens from Chrome and accepts its URL. It also shows X's **Share post via…** menu being used in Safari, which again sends a link. It does not show Safari's open-page scanner being invoked. The 0.1.6 sharing update clarified that distinction; 0.1.7 changes the icon only and adds no authenticated Chrome downloads or streaming assembly.
+The user's screen recording establishes that the previous update opens from Chrome and accepts its URL. It also shows X's **Share post via…** menu being used in Safari, which again sends a link. It does not show Safari's open-page scanner being invoked. The 0.1.6 sharing update clarified that distinction; 0.1.8 changes the icon appearances only and adds no authenticated Chrome downloads or streaming assembly.
 
 The previous 0.1.6 [build #11](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40985499050) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed structural and checksum validation; all **18 production source hashes** and **10 original icon/source-asset hashes** matched the build record. The verified IPA is ready for personal signing. See `VERIFICATION.md` for the source commit, exact checksum, and remaining physical-device checks.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.7-unsigned.ipa` to **Files** on your iPhone.
+1. After the build is verified, save `DylanDownloader-0.1.8-unsigned.ipa` to **Files** on your iPhone.
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open **Dylan Downloader** once, then use the Chrome or Safari steps below.
 
 **Update the existing app; do not delete it first.** Deleting it can remove downloaded files. This release keeps the same app identifier and storage layout.
+
+## Choose the icon appearance
+
+On the iPhone Home Screen, touch and hold an empty area, then tap **Edit → Customize**. Choose **Auto** for light/dark icon switching, or **Dark** to keep dark icons. On iOS 26 or later, choose **Clear → Light, Dark, or Auto** for the translucent Liquid Glass appearance. These are Home Screen appearance settings; installing Dylan Downloader does not change them automatically. See [Apple’s Home Screen customization guide](https://support.apple.com/en-gb/guide/iphone/iph385473442/26/ios/26).
+
+Light keeps a white background, and Dark uses black around the character. Clear is an iOS-rendered translucent icon tile that adapts to the wallpaper; it is not a completely invisible square. The character’s white fur remains part of the artwork. Dark icon customization requires iOS 18 or later, and Clear requires iOS 26 or later. The app still supports iOS 17, using an older-system icon generated by Apple’s asset compiler.
 
 ## Save from Chrome: quick steps
 

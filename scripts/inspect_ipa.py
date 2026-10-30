@@ -11,8 +11,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 APP_PREFIX = "Payload/DylanDownloader.app/"
 EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
-VERSION = "0.1.7"
-BUILD = "8"
+VERSION = "0.1.8"
+BUILD = "9"
 
 
 def require(condition, message):
@@ -79,7 +79,7 @@ def validate(path):
         primary_icon = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
         require(primary_icon.get("CFBundleIconName") == "AppIcon"
                 and primary_icon.get("CFBundleIconFiles") == ["AppIcon60x60"],
-                "The app must select the reviewed AppIcon catalog")
+                "The app must select the reviewed AppIcon: " + repr(primary_icon))
         require(APP_PREFIX + "AppIcon60x60@2x.png" in entries, "Compiled primary app icon is missing")
         expected_script = (ROOT / "DylanDownloader/Resources/SafariMedia.js").read_bytes()
         expected_privacy = plistlib.loads((ROOT / "DylanDownloader/PrivacyInfo.xcprivacy").read_bytes())

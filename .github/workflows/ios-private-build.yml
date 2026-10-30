@@ -26,6 +26,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Render and verify all six native app-icon appearances
+        shell: bash
+        run: python3 scripts/render_icon_previews.py
+
       - name: Exercise browser sharing, media scanner, and reported X link in an iPhone simulator
         shell: bash
         run: |
@@ -41,7 +45,7 @@ jobs:
         with:
           name: DylanDownloader-iPhone-unsigned-${{ github.run_number }}
           path: |
-            dist/DylanDownloader-0.1.7-unsigned.ipa
+            dist/DylanDownloader-0.1.8-unsigned.ipa
             dist/build-record.json
             dist/SHA256SUMS
           if-no-files-found: error
@@ -56,6 +60,15 @@ jobs:
           path: build/BrowserRuntime/
           if-no-files-found: warn
           retention-days: 1
+
+      - name: Keep native icon renders and compiled asset evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DylanDownloader-icon-appearances-${{ github.run_number }}
+          path: build/icon-previews/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Explain the installation step
         shell: bash

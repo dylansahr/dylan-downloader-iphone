@@ -1,4 +1,20 @@
-# Verification record — iPhone preview 0.1.7
+# Verification record — iPhone preview 0.1.8
+
+## 0.1.8, app build 9 — dark and Liquid Glass icon appearances
+
+The user requested that the existing picture’s white background become black in dark mode and support Liquid Glass or a transparent appearance. The new native `DylanDownloader/AppIcon.icon` keeps the character in a transparent foreground layer and specifies separate white default and black dark backgrounds. Clear and Tinted appearances are produced by the system’s Mono rendering. The white fur and costume details remain foreground artwork.
+
+The authored background-removal asset is preserved at `resources/AppIcon-foreground.png`; the committed native layer is `DylanDownloader/AppIcon.icon/Assets/Dylan-character.png`. The preparation script normalizes that RGBA artwork to a 1024x1024 canvas with a transparent safety inset. The original opaque `resources/AppIcon-source.png` and eight catalog images remain as legacy references. The `.icon` resource is authoritative, and Xcode generates older-system fallbacks. Native glass rendering is not expected to match the old flattened PNG pixel for pixel.
+
+Only icon assets, their project/build/validation helpers, version/build metadata and these release records change. The app remains Dylan Downloader; `app.dylan.downloader` and `app.dylan.downloader.safari-action` are retained. All 18 production Swift/JavaScript hashes must match verified 0.1.7. The minimum supported system remains iOS 17. Dark icon customization requires iOS 18 or later, and Clear requires iOS 26 or later.
+
+Appearance selection belongs to iOS: hold an empty Home Screen area, tap **Edit → Customize**, and choose **Auto** for light/dark switching or **Clear → Light, Dark, or Auto** for the translucent style. Installing the app does not select a global Home Screen style. The Clear appearance is an iOS-rendered translucent tile, not an independently forced fully invisible background. See [Apple’s customization guide](https://support.apple.com/en-gb/guide/iphone/iph385473442/26/ios/26) and [Icon Composer documentation](https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer).
+
+### Pending release evidence
+
+The 0.1.8 Apple build and downloaded-IPA validation are pending. The existing release gate still requires **66 package tests**, **15 native simulator tests**, and complete simulator/device builds for the app and extension. Icon verification additionally requires reviewing the six native renditions (Default, Dark, Clear Light, Clear Dark, Tinted Light and Tinted Dark), checking compiled icon metadata, and comparing the icon/source hashes with the downloaded build record. No 0.1.8 run, successful result, artifact identity or checksum is asserted in this prepared record.
+
+Personal AltStore signing, physical iPhone installation, Home Screen appearance and actual media downloading remain unverified. The native render checks, once completed, will establish rendered asset evidence without claiming a physical-phone test.
 
 ## 0.1.7, app build 8 — approved picture as app icon
 

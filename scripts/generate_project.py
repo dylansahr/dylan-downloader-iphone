@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "DylanDownloader"
 EXTENSION = ROOT / "DylanDownloaderSafari"
 PROJECT = ROOT / "DylanDownloader.xcodeproj"
-VERSION = "0.1.7"
-BUILD = "8"
+VERSION = "0.1.8"
+BUILD = "9"
 SHARED_SCRIPT = "DylanDownloader/Resources/SafariMedia.js"
 EXTENSION_CORE_SOURCES = [
     "DylanDownloader/Core/Models.swift",
@@ -64,7 +64,7 @@ def project_contents():
         raise ValueError("The optional runtime test source RuntimeTests/BrowserRuntimeTests.swift is missing.")
     if not sources or "DylanDownloader/DylanDownloaderApp.swift" not in sources:
         raise ValueError("The app entry point DylanDownloader/DylanDownloaderApp.swift is missing.")
-    resources = ["DylanDownloader/Assets.xcassets", SHARED_SCRIPT]
+    resources = ["DylanDownloader/Assets.xcassets", "DylanDownloader/AppIcon.icon", SHARED_SCRIPT]
     resources += sorted(p.relative_to(ROOT).as_posix() for p in APP.rglob("*.xcprivacy"))
     extension_resources = [SHARED_SCRIPT, "DylanDownloader/PrivacyInfo.xcprivacy"]
     plist_paths = ["DylanDownloader/Info.plist", "DylanDownloaderSafari/Info.plist"]
@@ -86,6 +86,8 @@ def project_contents():
         kind = "sourcecode.swift" if relative.endswith(".swift") else "text.plist.xml"
         if relative.endswith(".xcassets"):
             kind = "folder.assetcatalog"
+        elif relative.endswith(".icon"):
+            kind = "folder.iconcomposer.icon"
         elif relative.endswith(".js"):
             kind = "sourcecode.javascript"
         file_refs[relative] = add("file:" + relative, {
