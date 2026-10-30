@@ -1,13 +1,8 @@
 name: Build private iPhone IPA
 
-# One-time authorized build branch. The main branch keeps its manual-only trigger.
+# Intentionally manual: pushing code does not start a billable macOS job.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - build/ios-0.1.6-4b0079b
-    paths:
-      - .github/workflows/ios-private-build.yml
 
 permissions:
   contents: read
