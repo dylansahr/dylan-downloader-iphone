@@ -66,7 +66,7 @@ final class ExtensionActivationTests: XCTestCase {
         for type in [UTType.plainText.identifier, UTType.png.identifier] {
             provider.registerItem(forTypeIdentifier: type) { completion, _, _ in
                 previewsRequested.fulfill()
-                completion(nil, NSError(domain: "DylanUnusedPreviewFixture", code: 1))
+                completion?(nil, NSError(domain: "DylanUnusedPreviewFixture", code: 1))
             }
         }
         XCTAssertTrue(provider.hasItemConformingToTypeIdentifier(UTType.url.identifier))
@@ -98,13 +98,13 @@ final class ExtensionActivationTests: XCTestCase {
         let urlProvider = NSItemProvider()
         urlProvider.registerItem(forTypeIdentifier: UTType.url.identifier) { completion, _, _ in
             unusedRequested.fulfill()
-            completion(nil, NSError(domain: "DylanUnusedURLFixture", code: 1))
+            completion?(nil, NSError(domain: "DylanUnusedURLFixture", code: 1))
         }
         let previewProvider = NSItemProvider()
         for type in [UTType.plainText.identifier, UTType.png.identifier] {
             previewProvider.registerItem(forTypeIdentifier: type) { completion, _, _ in
                 unusedRequested.fulfill()
-                completion(nil, NSError(domain: "DylanUnusedPreviewFixture", code: 1))
+                completion?(nil, NSError(domain: "DylanUnusedPreviewFixture", code: 1))
             }
         }
         let item = NSExtensionItem()
@@ -124,7 +124,7 @@ final class ExtensionActivationTests: XCTestCase {
         let preview = NSItemProvider()
         preview.registerItem(forTypeIdentifier: UTType.png.identifier) { completion, _, _ in
             XCTFail("An image-only preview must never be loaded as download input.")
-            completion(nil, NSError(domain: "DylanUnusedPreviewFixture", code: 1))
+            completion?(nil, NSError(domain: "DylanUnusedPreviewFixture", code: 1))
         }
         let text = NSItemProvider(item: "https://example.test/a-title-that-looks-like-a-link" as NSString,
                                   typeIdentifier: UTType.plainText.identifier)
