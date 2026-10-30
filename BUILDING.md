@@ -2,7 +2,7 @@
 
 This native iPhone project targets iOS 17 or later and uses Swift 5 language mode with Apple's SwiftUI, UIKit, WebKit, Foundation and JavaScriptCore. The downloader runs on the phone; the build computer is not a download server.
 
-**Version 0.1.7, app build 8** replaces the download-symbol icon with the user-approved picture. It keeps the complete artwork on an opaque white square. All 18 production Swift/JavaScript sources are unchanged from 0.1.6, along with the app name, bundle identifiers and storage layout. An unsigned IPA requires personal signing. The new Apple build and downloaded-artifact verification are pending; completed earlier evidence is retained below.
+**Version 0.1.7, app build 8** replaces the download-symbol icon with the user-approved picture. It keeps the complete artwork on an opaque white square. All 18 production Swift/JavaScript sources are unchanged from 0.1.6, along with the app name, bundle identifiers and storage layout. An unsigned IPA requires personal signing. The new Apple build and downloaded-artifact checks passed in build #12; evidence is recorded below.
 
 ## Updating the installed app to 0.1.7
 
@@ -24,6 +24,16 @@ This package includes the user-approved artwork as `resources/AppIcon-source.png
 The existing Safari scanner still reads only bounded media metadata from the open page. The action's foreground transfer validates the actual response, rejects pictures masquerading as videos, preserves bytes, and exports through Files. The extension stays under `PlugIns/` with identifier `app.dylan.downloader.safari-action`, `APPLICATION_EXTENSION_API_ONLY=YES`, and no App Groups or private app-launch trick.
 
 The required gate includes all earlier parser/file-validation and native WebKit/browser tests plus shared-link core tests and five native input/policy tests. The latter exercise URL representations, preferred page payloads, invalid/ambiguous input, timeout/cancellation, and video discovery after many pictures. Both app and action must compile for simulator and iPhone, and the IPA must pass strict checks of metadata, executables and shared resources. Matching Chrome's input shape does not prove physical Chrome Share dispatch or the user's authenticated media access.
+
+## Verified build: 0.1.7
+
+[Build #12](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40989979175) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed its checksum and structural checks, all 18 production-source and 10 icon/source-asset hashes matched, and the compiled primary icon matched the approved artwork pixel for pixel.
+
+Source commit: `5cf29b93128c4eefaefd3705eb5185009ce138a6`, based on the approved icon release `24e4f52fe79aa6cbea3ca8ecb551181b0f7e671b` with only the isolated branch's build trigger added. Build #12 completed on **October 29, 2026 at 9:19 PM CDT**, in **10m57s**, on the first attempt. It used Xcode 26.3 (`17C529`), Swift 6.2.4 and the iOS 26.2 SDK; native tests ran on an iPhone Air simulator with iOS 26.2. All existing release gates remained intact.
+
+The IPA is **1,747,969 bytes**, SHA-256 `4b7e537f21202ff4c9b1a094b77d16a768af61c8802a1b740e02387f0b000591`. App and extension are both **0.1.7/build 8**, with the original bundle identifiers. The compiled 120x120 primary icon was decoded from Apple's CgBI format and compared with the approved source pixels; the comparison was exact. All 18 production-code hashes still match 0.1.6.
+
+Private artifact `12949326773` contains the IPA, `SHA256SUMS` and `build-record.json`; its GitHub expiration is **November 5, 2026 at 8:19 PM CST**. Physical iPhone installation and the user's actual media downloads remain unverified. This is the icon update, with the existing download behavior.
 
 ## Previous verified build: 0.1.6
 

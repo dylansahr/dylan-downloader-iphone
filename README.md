@@ -4,7 +4,7 @@ A personal native iPhone downloader. Download processing happens on the iPhone; 
 
 **Version 0.1.7, app build 8.** This update uses the picture approved by the user as the app icon. The full artwork is fitted onto an opaque white square, preserving the ears and feet. The app name, identifiers, saved-data layout, and all download/sharing code are unchanged from 0.1.6. Downloads run on the iPhone; your Windows PC can remain off.
 
-The new Apple build and downloaded-artifact checks are pending. The last verified release is 0.1.6, recorded below.
+[Build #12](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40989979175) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed its checksum and structural checks, all 18 production-source and 10 icon/source-asset hashes matched, and the compiled primary icon matched the approved artwork pixel for pixel. Version 0.1.7/build 8 is ready for personal signing; earlier 0.1.6 evidence is retained below.
 
 The action first uses an exposed webpage payload when a browser supplies one. When it receives only a URL, it looks for publicly available media or a directly linked file. This does not transfer Chrome's login or guarantee that every video player exposes a downloadable file. The Safari page-scanner route remains available. Preview images, avatars and Reel covers are not substituted for videos.
 

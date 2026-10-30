@@ -8,7 +8,33 @@ Only icon assets, their generation/validation/build-record helpers, version/buil
 
 The old hardcoded glyph generator is replaced with an explicit artwork resizer. Regeneration requires Pillow, but normal builds use committed PNGs and remain independent of Pillow. The source must be a 1024x1024 opaque RGB PNG and match the marketing icon. The old SVG is retained as a legacy reference; it is not used to generate or package the new icon.
 
-Local project generation, metadata checks, icon dimensions/CRCs, and visual review at 1024px and 180px passed. The existing 66 core tests, 15 simulator tests, both SDK builds and downloaded-IPA validation remain required. **The 0.1.7 Apple build is pending.** The user has downloaded but has not yet tested 0.1.6; no physical-device success is claimed.
+Local project generation, metadata checks, icon dimensions/CRCs, and visual review at 1024px and 180px passed. [Build #12](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40989979175) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed its checksum and structural checks, all 18 production-source and 10 icon/source-asset hashes matched, and the compiled primary icon matched the approved artwork pixel for pixel.
+
+### Actual build and artifact evidence
+
+- Build source: `5cf29b93128c4eefaefd3705eb5185009ce138a6`; approved icon/source commit: `24e4f52fe79aa6cbea3ca8ecb551181b0f7e671b`. The difference is the exact-branch trigger for this one build; main retains its manual-only workflow.
+- Run `40989979175`, job `123849757569`, first attempt, conclusion `success`. Completed **October 29, 2026 at 9:19 PM CDT**, in **10m57s**.
+- **66 package tests** and **15 native simulator tests**, zero failures; native execution reported `TEST SUCCEEDED`, and both SDK compilations reported `BUILD SUCCEEDED`.
+- Xcode 26.3 (`17C529`), Swift 6.2.4, iPhone SDK 26.2, iPhone Air simulator with iOS 26.2.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `DylanDownloader-0.1.7-unsigned.ipa` | 1,747,969 | `4b7e537f21202ff4c9b1a094b77d16a768af61c8802a1b740e02387f0b000591` |
+| `DylanDownloader-iPhone-build-12.zip` | 1,753,665 | `56752eb568eb538aa1f64ee910fd7d78d72f3d1ce358a027e69c4ac27359d1d5` |
+
+The downloaded outer archive matched GitHub's digest/size and passed safe-member and CRC checks. The inner IPA matched `SHA256SUMS` and its build record. The committed `inspect_ipa.py` passed against the downloaded file, confirming both unsigned arm64 bundles, version/build metadata, extension configuration, shared resources and the compiled primary icon. All 18 source hashes and 10 icon/source-asset hashes match the prepared release. The 18 production code hashes also match verified 0.1.6 exactly.
+
+### Compiled icon verification
+
+The actual IPA member `Payload/DylanDownloader.app/AppIcon60x60@2x.png` is an Apple CgBI PNG. A local verifier checked its chunk CRCs, reversed raw DEFLATE and PNG row filtering, converted opaque BGRA to RGB, and compared all decoded 120x120 pixels with the committed `Icon-120.png`. Every pixel matched; the decoded icon was also visually inspected.
+
+- Compiled PNG SHA-256: `3f87381b63582a263cce1c308b4e96b4a086677acae84ac026f2434a5fd944b7`.
+- Decoded RGB pixel SHA-256: `933a36959109773f05582045768a2a19fae680982bf36d96c48be277c616087e`.
+- Canonical 1024px artwork SHA-256: `ef3bb78a5408438f4bd7bbc03fb8f8cef07dbe0e010d09faa267f91d7dbe8059`.
+
+IPA artifact `12949326773` expires **November 5, 2026 at 8:19 PM CST**. Runtime artifact `12949197385` is 162,121 bytes, SHA-256 `0fe402f0a65c872755f18c12e13dc221134a9d3292ced9fa551f3fcf5da3f226`, with one-day retention. Build-record timestamp: `2026-10-30T02:19:42.155096+00:00`.
+
+The user has downloaded but has not yet tested 0.1.6. Personal signing, installation, Home Screen appearance and actual media downloading on the user's physical iPhone remain unverified. No new extraction, authentication or transfer behavior is claimed.
 
 ## 0.1.6, app build 7 — clear sharing instructions
 
