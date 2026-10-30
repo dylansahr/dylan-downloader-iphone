@@ -59,7 +59,7 @@ The source adds scanner fixtures for lazy players, HLS precedence, bounded hydra
 | 1 | `123958744473` | 8 seconds | Failed; empty runner name and step list; no artifacts |
 | 2 | `123960317121` | 10 seconds | Failed; empty runner name and step list; no artifacts |
 
-Neither attempt ran native tests. Log retrieval returned `BlobNotFound`, and the available API response does not expose the actual failure annotation. No account, billing, runner-capacity or code cause is inferred from that absence. The next required diagnostic step is the error annotation on the GitHub Actions web page; another build or a claimed fix would lack that evidence. There is no 0.1.10 IPA or artifact digest to verify or deliver.
+Neither attempt ran native tests. Log retrieval returned `BlobNotFound`. Subsequent inspection of the GitHub Actions web annotation confirmed a billing/spending-limit hold before runner assignment. Validation is awaiting the included compute allowance reset or an explicit user decision on paid build time. No billing settings were changed and no further build was started. There is no 0.1.10 IPA or artifact digest to verify or deliver.
 
 [Build #23](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41023563995), source `905a99c70a68d63d85e3c5716bf9e79ec70ece64`, established a healthy iOS 26.1/iPhone 16 boot, then failed when Xcode rejected `UseDestinationArtifacts` as a physical-device-only option. It did not complete the release gate. Build #24 removes that unsupported test configuration and restores ordinary project/scheme `test-without-building`.
 
@@ -71,7 +71,7 @@ These runner permissions do not change release behavior: `PhotoLibrarySaver` sti
 
 ### Required release and device checks
 
-Release remains blocked. First inspect the missing Actions web annotation and resolve the observed build-start failure; then run the complete unchanged gate, including the pending Photos original-byte/filename fixtures. Only a successful run may supply the final built source, actual passing counts and IPA. That IPA must then match its build checksum/source evidence and contain the updated Share extension, add-only production privacy declarations and reviewed icon. Until those checks complete, keep verified 0.1.9 as the main release and do not label the implemented source as an installable update.
+Release remains blocked by the confirmed Actions billing/spending-limit hold. After the included compute allowance resets, or the user explicitly decides to enable paid build time, run the complete unchanged gate, including the pending Photos original-byte/filename fixtures. Only a successful run may supply the final built source, actual passing counts and IPA. That IPA must then match its build checksum/source evidence and contain the updated Share extension, add-only production privacy declarations and reviewed icon. Until those checks complete, keep verified 0.1.9 as the main release and do not label the implemented source as an installable update.
 
 Physical checks remain: update the existing app while retaining its extension, find the Kimiko entry in Safari's app row, share the same post, verify its complete video/audio/timing, grant add-only Photos permission if offered, and inspect Photos or the explicit Files fallback. No physical-phone success is claimed from metadata or synthetic fixtures alone.
 
