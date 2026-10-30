@@ -144,53 +144,6 @@ info = plistlib.loads(path.read_bytes())
 info['NSPhotoLibraryUsageDescription'] = 'Read only synthetic test assets in this disposable simulator to verify original video and GIF bytes.'
 path.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
 PY
-  # Preserve Xcode's generated execution environment, but tell it to use the
-  # already-installed host. Otherwise test-without-building can reinstall the
-  # app and discard its prelaunch permission grant.
-  python3 - "$project_root/build/DerivedData-browser-runtime/Build/Products" "$scheme" "$output_dir" <<'PYXCTESTRUN'
-import json
-from pathlib import Path
-import plistlib
-import sys
-
-products, scheme, output = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
-candidates = [path for path in products.glob(scheme + '_*.xctestrun')
-              if not path.stem.endswith('-preinstalled')]
-if len(candidates) != 1:
-    raise SystemExit('Expected exactly one generated xctestrun for ' + scheme + ': ' + str(candidates))
-source = candidates[0]
-configuration = plistlib.loads(source.read_bytes())
-if 'TestConfigurations' in configuration:
-    targets = [target for group in configuration['TestConfigurations']
-               for target in group.get('TestTargets', [])]
-else:
-    targets = [value for key, value in configuration.items()
-               if not key.startswith('__') and isinstance(value, dict)]
-if len(targets) != 1:
-    raise SystemExit('The disposable fixture configuration must contain exactly one hosted test target.')
-target = targets[0]
-bundle_path = target.get('TestBundlePath', '')
-host_path = target.get('TestHostPath', '')
-if (not bundle_path.endswith('/BrowserRuntimeTests.xctest')
-        or not host_path.endswith(('/DylanDownloader.app', '/DylanDownloader.app/DylanDownloader'))
-        or target.get('IsUITestBundle', False)):
-    raise SystemExit('Unexpected generated fixture host or bundle; refusing to replace its artifact paths.')
-for key in ('TestBundlePath', 'TestHostPath', 'UITargetAppPath'):
-    target.pop(key, None)
-target['UseDestinationArtifacts'] = True
-target['TestHostBundleIdentifier'] = 'app.dylan.downloader'
-target['TestBundleDestinationRelativePath'] = '__TESTHOST__/PlugIns/BrowserRuntimeTests.xctest'
-destination = source.with_name(source.stem + '-preinstalled.xctestrun')
-destination.write_bytes(plistlib.dumps(configuration, fmt=plistlib.FMT_BINARY))
-(output / 'preinstalled-xctestrun-path.txt').write_text(str(destination) + '\n')
-(output / 'preinstalled-xctestrun.json').write_text(json.dumps({
-    'source': str(source), 'destination': str(destination),
-    'useDestinationArtifacts': True, 'testHostBundleIdentifier': target['TestHostBundleIdentifier'],
-    'testBundleDestinationRelativePath': target['TestBundleDestinationRelativePath'],
-    'testingEnvironmentPreserved': True,
-}, indent=2) + '\n')
-print('Prepared installed-host xctestrun:', destination.name)
-PYXCTESTRUN
   xcrun simctl install "$simulator_id" "$test_app"
   installed_app="$(xcrun simctl get_app_container "$simulator_id" app.dylan.downloader app)"
   python3 - "$installed_app" <<'PYINSTALLED'
@@ -234,11 +187,8 @@ if result.returncode:
     raise SystemExit('The prelaunch Photos fixture permission grant failed: ' + result.stderr.strip())
 print('Granted Photos fixture access before launching the preinstalled test host.')
 PYPERMISSION
-  test_run="$(cat "$output_dir/preinstalled-xctestrun-path.txt")"
   set +e
-  xcodebuild -xctestrun "$test_run" \
-    -destination "platform=iOS Simulator,id=$simulator_id" -destination-timeout 60 \
-    -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
+  xcodebuild "${build_arguments[@]}" \
     -resultBundlePath "$result_bundle" \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
     -maximum-test-execution-time-allowance 180 test-without-building 2>&1 | tee -a "$output_dir/xcodebuild-browser-runtime.log"
