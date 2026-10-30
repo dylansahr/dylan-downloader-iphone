@@ -18,6 +18,7 @@ final class BrowserRuntimeRegressionTests: XCTestCase {
         XCTAssertTrue(laidOut, "The production SwiftUI browser must occupy a usable visible area.")
         XCTAssertFalse(browser.window.isHidden)
         XCTAssertNotNil(browser.webView.window)
+        try await browser.loadLocalReadinessDocument()
         let agent = try await browser.evaluate("navigator.userAgent") as? String ?? ""
         XCTAssertTrue(agent.contains("AppleWebKit/"))
         XCTAssertTrue(agent.contains("Mobile/"))
@@ -29,6 +30,7 @@ final class BrowserRuntimeRegressionTests: XCTestCase {
         do {
             let reference = try await RuntimeBrowser.make(mode: .legacyTransport)
             defer { reference.close() }
+            try await reference.loadLocalReadinessDocument()
             nativeOverride = reference.webView.customUserAgent
             nativeAgent = try await reference.evaluate("navigator.userAgent") as? String ?? ""
         }
@@ -474,6 +476,26 @@ private final class RuntimeBrowser {
         window.isHidden = true
         window.rootViewController = nil
         previousKeyWindow?.makeKey()
+    }
+
+    func loadLocalReadinessDocument() async throws {
+        // A visible frame can exist before WebContent starts. Initialize both
+        // UA-comparison views with an offline document before querying JS.
+        // Both navigation policies explicitly allow this about:blank load.
+        RuntimeReport.stage(mode.rawValue, "loading-local-readiness-document")
+        let previousCommits = recorder.commits
+        webView.loadHTMLString("""
+        <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+        <body><main>WEBKIT READINESS FIXTURE</main></body></html>
+        """, baseURL: nil)
+        let ready = await waitUntil(timeout: 10) {
+            self.recorder.commits > previousCommits && !self.webView.isLoading
+        }
+        guard ready else {
+            throw NSError(domain: "BrowserRuntimeHarness", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "The local WebKit readiness document did not finish loading."])
+        }
+        RuntimeReport.stage(mode.rawValue, "local-readiness-document-ready")
     }
 
     func evaluate(_ script: String) async throws -> Any? {
