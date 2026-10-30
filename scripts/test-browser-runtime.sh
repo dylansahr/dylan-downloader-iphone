@@ -69,7 +69,25 @@ cleanup() {
 trap cleanup EXIT
 printf '%s\n' "$simulator_id" > "$output_dir/disposable-simulator-id.txt"
 xcrun simctl boot "$simulator_id"
-xcrun simctl bootstatus "$simulator_id" -b
+python3 - "$simulator_id" "$output_dir/simulator-boot.log" <<'PY'
+from pathlib import Path
+import subprocess
+import sys
+
+simulator, log_name = sys.argv[1:]
+log = Path(log_name)
+status = 0
+with log.open('w') as output:
+    try:
+        result = subprocess.run(['xcrun', 'simctl', 'bootstatus', simulator, '-b'],
+                                stdout=output, stderr=subprocess.STDOUT, timeout=180)
+        status = result.returncode
+    except subprocess.TimeoutExpired:
+        output.write('\nThe disposable simulator did not finish booting within 180 seconds.\n')
+        status = 124
+print(log.read_text(errors='replace'), end='')
+raise SystemExit(status)
+PY
 
 # A unique result path avoids deleting previous evidence when the command is
 # repeated locally. The workflow uploads this entire directory even on failure.
@@ -175,7 +193,9 @@ PY
   permission_monitor_pid=$!
 
   set +e
-  xcodebuild "${build_arguments[@]}" -resultBundlePath "$result_bundle" test-without-building 2>&1 | tee -a "$output_dir/xcodebuild-browser-runtime.log"
+  xcodebuild "${build_arguments[@]}" -resultBundlePath "$result_bundle" \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+    -maximum-test-execution-time-allowance 180 test-without-building 2>&1 | tee -a "$output_dir/xcodebuild-browser-runtime.log"
   test_status=${PIPESTATUS[0]}
   set -e
   if kill -0 "$permission_monitor_pid" >/dev/null 2>&1; then
