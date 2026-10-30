@@ -2,18 +2,20 @@
 
 This native iPhone project targets iOS 17 or later and uses Swift 5 language mode with Apple's SwiftUI, UIKit, WebKit, Foundation and JavaScriptCore. The downloader runs on the phone; the build computer is not a download server.
 
-**Version 0.1.5, app build 6** extends **Save with Dylan** to URL-only shares from Chrome and other browsers. An unsigned IPA requires personal signing. Apple compilation and all required tests passed in build #10; physical Chrome/Safari activation and the user's live download/export remain device checks.
+**Version 0.1.6, app build 7** keeps the existing app icon and distinguishes shared URLs from scanned open pages. It adds precise Safari page-menu instructions to failed URL lookups. This is a sharing-guidance update; authenticated Chrome downloading is not added. An unsigned IPA requires personal signing. The new Apple build is pending; previous evidence is retained below.
 
-## Updating the installed app to 0.1.5
+## Updating the installed app to 0.1.6
 
-1. Save `DylanDownloader-0.1.5-unsigned.ipa` to **Files** on the iPhone.
+1. Save `DylanDownloader-0.1.6-unsigned.ipa` to **Files** on the iPhone.
 2. Import it from **AltStore Classic → My Apps** using the existing account and signing setup.
 3. **Keep the app extension** if AltStore asks. Removing it removes Save with Dylan from browser Share actions. An extension consumes an additional App ID under AltStore's documented [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
-4. Open Dylan Downloader once. In **Chrome or Safari**, open the individual page and choose **Share → Save with Dylan**. Select the source, tap **Download file**, keep the action open, then **Save to Files**.
+4. Open Dylan Downloader once. In Safari, open the post and use the **page-menu button to the left of the address bar → Share → Save with Dylan** (or the toolbar Share button in other layouts). X's **Share post via…** sends only a URL. Chrome's address-bar Share can look up public files. Select an available source, tap **Download file**, keep the action open, then **Save to Files**.
 
 **Update the existing app; do not delete it first.** App and extension identifiers and storage layout are unchanged. Share-action exports go to the Files destination you select, separately from the main app's Downloads queue.
 
-## 0.1.5 scope and release gate
+## 0.1.6 scope and release gate
+
+This package keeps the existing committed icon assets and SVG source. The custom picture is excluded from this release. The build record includes hashes for the existing icon catalog. The Share action displays **Link shared** or **Open page scanned**, keeps the received source hostname, and displays Safari instructions after an unsuccessful URL lookup. The scanner, transfer behavior, authentication handling and file storage are unchanged from 0.1.5.
 
 `SharedBrowserInput` handles native `NSExtensionItem`/`NSItemProvider` input. It prefers a valid webpage-preprocessing payload, otherwise accepts a complete HTTPS URL. It ignores preview titles/images, rejects ambiguous different URLs and invalid page payloads, bounds attachments and waiting time, and supports cancellation without resuming a continuation twice.
 
@@ -23,7 +25,7 @@ The existing Safari scanner still reads only bounded media metadata from the ope
 
 The required gate includes all earlier parser/file-validation and native WebKit/browser tests plus shared-link core tests and five native input/policy tests. The latter exercise URL representations, preferred page payloads, invalid/ambiguous input, timeout/cancellation, and video discovery after many pictures. Both app and action must compile for simulator and iPhone, and the IPA must pass strict checks of metadata, executables and shared resources. Matching Chrome's input shape does not prove physical Chrome Share dispatch or the user's authenticated media access.
 
-## Verified build: 0.1.5
+## Previous verified build: 0.1.5
 
 [Build #10](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40950599988) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Share action compiled for simulator and iPhone. The downloaded IPA passed checks for its metadata, executable bundles, shared resources and checksums; all **17 production Swift files plus the shared JavaScript** matched the build record.
 
@@ -120,7 +122,7 @@ Both unsigned-IPA routes produce an app that still needs your signing tool. Down
 
 Use full **Xcode 16 or newer**, with the iOS platform installed. Command Line Tools alone are insufficient. The supplied workflow selects **Xcode 26.3 on `macos-15`**, a combination listed in GitHub's runner image inventory when this project was prepared. The deployment target stays at iOS 17 even when compiling with a newer SDK. Apple publishes the supported macOS/SDK combinations in its [Xcode requirements](https://developer.apple.com/xcode/system-requirements).
 
-Use Python 3 from the developer tools or your normal local Python installation. Project generation, asset generation and structural validation use only the Python standard library. The Swift package has no external packages, and the iPhone app has no third-party runtime dependencies.
+Use Python 3 from the developer tools or your normal local Python installation. Project generation and structural validation use only the Python standard library. Normal builds compile the existing committed icon PNGs. The Swift package has no external packages, and the iPhone app has no third-party runtime dependencies.
 
 ## Route A: build the unsigned IPA on a Mac
 
@@ -136,7 +138,7 @@ The script validates the project and assets, runs the portable core tests, compi
 
 On success, `dist/` contains:
 
-- `DylanDownloader-0.1.5-unsigned.ipa` — the arm64 iPhone app and embedded browser Share action, ready for your signing tool.
+- `DylanDownloader-0.1.6-unsigned.ipa` — the arm64 iPhone app and embedded browser Share action, ready for your signing tool.
 - `SHA256SUMS` — the IPA's SHA-256 checksum.
 - `build-record.json` — the Xcode/Swift/SDK versions, source hashes, and checks that ran. It explicitly records that installation and iPhone behavior are still untested.
 
@@ -222,7 +224,7 @@ python3 scripts/validate_project.py
 python3 scripts/generate_project.py --check
 ```
 
-The original icon's editable vector is `resources/AppIcon.svg`. Matching opaque PNGs are already included; `python3 scripts/generate_icons.py` regenerates them from the same simple geometry without fonts or downloaded artwork. There is no image-generation service dependency.
+This package uses the existing committed icon PNGs and `resources/AppIcon.svg`. The custom picture is excluded. Normal builds compile those existing assets.
 
 `PrivacyInfo.xcprivacy` declares app-container file metadata access (`C617.1`) and the available-space check that prevents downloads when storage is low (`E174.1`). These correspond to the file APIs in `DownloadStorage.swift`; no tracking domains or developer data collection are declared. Update the manifest if future code changes the actual API use. Apple's [required-reason API documentation](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) defines those declarations.
 

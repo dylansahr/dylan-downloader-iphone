@@ -11,8 +11,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 APP_PREFIX = "Payload/DylanDownloader.app/"
 EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
-VERSION = "0.1.5"
-BUILD = "6"
+VERSION = "0.1.6"
+BUILD = "7"
 
 
 def require(condition, message):
@@ -76,6 +76,11 @@ def validate(path):
                 and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount") == 1,
                 "Browser action must explicitly activate for a webpage and for a web URL")
         require(APP_PREFIX + "Assets.car" in entries, "Compiled app asset catalog is missing")
+        primary_icon = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
+        require(primary_icon.get("CFBundleIconName") == "AppIcon"
+                and primary_icon.get("CFBundleIconFiles") == ["AppIcon60x60"],
+                "The app must select the reviewed AppIcon catalog")
+        require(APP_PREFIX + "AppIcon60x60@2x.png" in entries, "Compiled primary app icon is missing")
         expected_script = (ROOT / "DylanDownloader/Resources/SafariMedia.js").read_bytes()
         expected_privacy = plistlib.loads((ROOT / "DylanDownloader/PrivacyInfo.xcprivacy").read_bytes())
         for prefix in (APP_PREFIX, EXTENSION_PREFIX):
@@ -92,7 +97,7 @@ def main():
     args = parser.parse_args()
     try:
         info = validate(args.ipa)
-        print(f"Validated unsigned iPhone IPA: {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']} build {info['CFBundleVersion']}, including Save with Dylan action, matching JavaScript/privacy resources and both arm64 executables (iOS 17+).")
+        print(f"Validated unsigned iPhone IPA: {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']} build {info['CFBundleVersion']}, including Save with Dylan action, compiled primary icon and matching JavaScript/privacy resources, and both arm64 executables (iOS 17+).")
         return 0
     except (OSError, ValueError, KeyError, struct.error, plistlib.InvalidFileException, zipfile.BadZipFile) as error:
         print("IPA validation failed: " + str(error), file=sys.stderr)

@@ -26,6 +26,9 @@ def main():
         + list((root / "DylanDownloaderSafari").glob("*.swift"))
         + list((root / "DylanDownloader/Resources").glob("*.js"))
     )
+    icon_directory = root / "DylanDownloader/Assets.xcassets/AppIcon.appiconset"
+    icon_assets = sorted(list(icon_directory.glob("*.png"))
+                         + [icon_directory / "Contents.json", root / "resources/AppIcon.svg"])
     record = {
         "app": "Dylan Downloader", "version": info["CFBundleShortVersionString"],
         "build": info["CFBundleVersion"], "signed": False,
@@ -37,10 +40,12 @@ def main():
         "xcode": output("xcodebuild", "-version"),
         "swift": output("xcrun", "swift", "--version"),
         "iPhoneSDK": output("xcrun", "--sdk", "iphoneos", "--show-sdk-version"),
-        "checksPassed": ["project metadata", "portable core tests", "iOS simulator app and Action extension compile", "unsigned iOS device app and Action extension compile", "IPA structural validation", "embedded Action extension and matching shared JavaScript/privacy resources"],
+        "checksPassed": ["project metadata", "portable core tests", "iOS simulator app and Action extension compile", "unsigned iOS device app and Action extension compile", "IPA structural validation", "embedded Action extension and matching shared JavaScript/privacy resources", "compiled primary app icon and catalog metadata"],
         "checksNotPerformed": ["physical iPhone runtime behavior", "personal signing and installation with the extension retained", "Chrome and Safari Share-menu activation on the user's iPhone", "Chrome and Safari media download and Files export on the user's iPhone", "Chrome delivery of webpage preprocessing results", "X account sign-in success in the embedded browser", "live Instagram Reel download"],
         "sourceSHA256": {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                          for p in production_sources},
+        "iconSHA256": {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                       for p in icon_assets},
     }
     # The workflow sets this only after the separate real simulator test gate
     # exits successfully. Local packaging alone must not claim runtime tests.

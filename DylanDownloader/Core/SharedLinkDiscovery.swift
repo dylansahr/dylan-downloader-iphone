@@ -8,9 +8,9 @@ enum SharedLinkDiscoveryError: LocalizedError, Equatable {
         case .invalidSharedURL:
             return "Share one complete HTTPS webpage or file link. A search, app link, or message containing several links cannot be downloaded."
         case .noVideo:
-            return "This link did not expose a downloadable video or GIF. Pictures and page previews were ignored. Open the original page, play the video, then share the open page again."
+            return "This link did not provide a downloadable video or GIF. Pictures and page previews were ignored."
         case .tooManySources:
-            return "The page returned too many sources to inspect. Open the individual video or post, then share that page."
+            return "This page contains too many sources. Share the individual video or post."
         }
     }
 }
@@ -131,22 +131,22 @@ enum SharedLinkDiscovery {
             case .choosePost, .rateLimited, .responseTooLarge, .tokenUnavailable:
                 return error.localizedDescription
             case .noDirectVideo:
-                return "X did not expose a complete video file through this link. Open the exact post, play the media, then share the open page again. Streaming-only playback may remain unsupported."
+                return "X did not provide a complete video file through this link. This version cannot save playback streams."
             case .unavailable, .noAttachments:
-                return "X did not expose a downloadable file through this link. This lookup cannot use your browser login. Open the exact post, play the media, then share the open page again. You can also try the Safari page-sharing route."
+                return "The public lookup could not find this X post’s file. Your browser login is not included with a shared link."
             }
         }
         if error is InstagramReelDiscoveryError {
-            return "Instagram did not expose a video through this Reel link. Its cover was ignored. Open the Reel, play it, then share the open page again; you can also try the Safari page-sharing route."
+            return "The public lookup could not find this Reel’s video. Its cover was ignored. Your browser login is not included with a shared link."
         }
         if let error = error as? DownloaderError {
             switch error {
             case .authenticationRequired:
-                return "The website requires sign-in or did not allow this link lookup. This lookup cannot use your browser login. Open the original page, play the video, then share the open page again; you can also try Safari."
+                return "This website requires sign-in or did not allow the public lookup. Your browser login is not included with a shared link."
             case .noMedia:
                 return SharedLinkDiscoveryError.noVideo.localizedDescription
             case .unsupportedStream:
-                return "This is a playback stream, not a complete video file. This version cannot save it."
+                return "This link is a playback stream. This version cannot save it as a complete video."
             case .invalidURL, .insecureURL:
                 return SharedLinkDiscoveryError.invalidSharedURL.localizedDescription
             default:
@@ -157,11 +157,11 @@ enum SharedLinkDiscovery {
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain {
             if nsError.code == NSURLErrorTimedOut {
-                return "The page took too long to respond. Check your connection, then share the page again."
+                return "The page took too long to respond. Check your connection."
             }
-            return "The shared page could not be opened on this connection. Check that it still opens in your browser, then share it again."
+            return "The public lookup could not connect to this page. Check your connection."
         }
-        return "This shared link could not be inspected. Open the individual video or post and share the open page again."
+        return "This shared link could not be inspected. No file was downloaded."
     }
 
     private static func validatePage(_ url: URL) throws {

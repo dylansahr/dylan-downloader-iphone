@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "DylanDownloader"
 EXTENSION = ROOT / "DylanDownloaderSafari"
 PROJECT = ROOT / "DylanDownloader.xcodeproj"
-VERSION = "0.1.5"
-BUILD = "6"
+VERSION = "0.1.6"
+BUILD = "7"
 SHARED_SCRIPT = "DylanDownloader/Resources/SafariMedia.js"
 EXTENSION_CORE_SOURCES = [
     "DylanDownloader/Core/Models.swift",

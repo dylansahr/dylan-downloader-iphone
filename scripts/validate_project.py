@@ -108,6 +108,7 @@ def main():
         reasons = {entry["NSPrivacyAccessedAPIType"]: entry["NSPrivacyAccessedAPITypeReasons"] for entry in privacy["NSPrivacyAccessedAPITypes"]}
         require(reasons == {"NSPrivacyAccessedAPICategoryFileTimestamp": ["C617.1"], "NSPrivacyAccessedAPICategoryDiskSpace": ["E174.1"]}, "Privacy reasons must match the app-container metadata and low-storage checks.")
         icons = ROOT / "DylanDownloader/Assets.xcassets/AppIcon.appiconset"
+        require((ROOT / "resources/AppIcon.svg").is_file(), "The existing icon source is missing.")
         catalog = json.loads((icons / "Contents.json").read_text())
         for entry in catalog["images"]:
             width = int(entry["size"].split("x")[0]) * int(entry["scale"].rstrip("x"))

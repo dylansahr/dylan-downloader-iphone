@@ -2,15 +2,17 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Version 0.1.5, app build 6.** This update lets **Save with Dylan** accept links shared from Chrome and other iPhone browsers. Open a video or post in Chrome, choose **Share → Save with Dylan**, select the source it finds, and save it to Files. Downloads run on the iPhone; your Windows PC can remain off.
+**Version 0.1.6, app build 7.** This update keeps the existing app icon and makes **Save with Dylan** show **Link shared** or **Open page scanned**. If a public link lookup fails, the action explains the precise Safari page-sharing route. Downloads run on the iPhone; your Windows PC can remain off.
 
 The action first uses an exposed webpage payload when a browser supplies one. When it receives only a URL, it looks for publicly available media or a directly linked file. This does not transfer Chrome's login or guarantee that every video player exposes a downloadable file. The Safari page-scanner route remains available. Preview images, avatars and Reel covers are not substituted for videos.
 
-[Build #10](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40950599988) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Share action compiled for simulator and iPhone. The downloaded IPA passed checks for its metadata, executable bundles, shared resources and checksums; all **17 production Swift files plus the shared JavaScript** matched the build record. Physical Chrome/Safari Share activation, personal signing and the user's actual download/export remain unverified. See `VERIFICATION.md` for the full release evidence and its limits.
+The user's screen recording establishes that the previous update opens from Chrome and accepts its URL. It also shows X's **Share post via…** menu being used in Safari, which again sends a link. It does not show Safari's open-page scanner being invoked. This release clarifies that distinction; it does not add authenticated Chrome downloads or streaming assembly.
+
+The 0.1.6 Apple build and artifact verification are pending. The previously delivered [build #10](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40950599988) passed 66 package and 15 native simulator tests. See `VERIFICATION.md` for completed evidence and the limits of each release.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.5-unsigned.ipa` to **Files** on your iPhone. It is also inside the [verified build #10 artifact](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40950599988/artifacts/12932405819).
+1. Save `DylanDownloader-0.1.6-unsigned.ipa` to **Files** on your iPhone when the verified update is available.
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open **Dylan Downloader** once, then use the Chrome or Safari steps below.
@@ -31,11 +33,13 @@ Chrome's source shares a URL through an `NSItemProvider` with the public URL typ
 ## Save from Safari: quick steps
 
 1. Open the individual post in **Safari** on the iPhone. Use the account that can already view it, then play or reveal the media.
-2. Tap **Share → Save with Dylan** in Safari's actions list. If missing, check **Edit Actions** and that AltStore kept the app extension.
+2. Tap Safari's **page-menu button to the left of the address bar → Share → Save with Dylan**. Some layouts have a direct Share button in the toolbar. X's **Share post via…** sends only a link. If the action is missing, check **Edit Actions** and that AltStore kept the app extension.
 3. Choose the source file and tap **Download**. Keep this window open while it downloads.
 4. Tap **Save to Files**, choose a folder, and save. These exports are separate from the containing app's Downloads list.
 
 The action reads bounded media metadata from that page only when chosen. It does not read passwords, cookies, browsing history, or page-body text, and it does not submit another login. Its native file request cannot inherit Safari authentication cookies. An exposed signed/direct media URL can work; a file that requires additional cookie authentication may still be denied.
+
+The action shows **Open page scanned** when it receives the scanner's page data. **Link shared** means it received only an address and is using public lookup. Seeing a playable video in the browser does not by itself make that link downloadable. Apple documents the [Safari page-menu Share control](https://support.apple.com/guide/iphone/iph1fbef4daa/ios).
 
 For X, only the uniquely identified post's own media is considered. Recognized GIF players can expose a complete MP4 through the existing verified mapping. Direct MP4 players can be saved unchanged, but the page's player URL is not proof of the highest available quality. HLS, DASH and `blob:`-only players remain unsupported. For a Reel or ordinary webpage, sources require an explicit choice because other videos may appear.
 

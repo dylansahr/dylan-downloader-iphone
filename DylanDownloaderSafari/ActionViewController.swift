@@ -13,6 +13,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
     private var transfer: SafariDownloadTransfer?
     private var file: SafariDownloadedFile?
     private var hasFinished = false
+    private var receivedLink = false
     private var choiceButtons: [UIButton] = []
 
     private let background = UIColor(red: 0.03, green: 0.10, blue: 0.14, alpha: 1)
@@ -21,7 +22,9 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
     private let muted = UIColor(red: 0.66, green: 0.73, blue: 0.78, alpha: 1)
     private let titleLabel = UILabel()
     private let sourceLabel = UILabel()
+    private let inputLabel = UILabel()
     private let messageLabel = UILabel()
+    private let recoveryLabel = UILabel()
     private let progressLabel = UILabel()
     private let progressView = UIProgressView(progressViewStyle: .default)
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -80,10 +83,22 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         sourceLabel.numberOfLines = 0
         sourceLabel.adjustsFontForContentSizeCategory = true
         sourceLabel.text = "From your browser"
+        inputLabel.font = .preferredFont(forTextStyle: .headline)
+        inputLabel.textColor = mint
+        inputLabel.numberOfLines = 0
+        inputLabel.adjustsFontForContentSizeCategory = true
+        inputLabel.accessibilityIdentifier = "DylanSharedInputKind"
+        inputLabel.isHidden = true
         messageLabel.font = .preferredFont(forTextStyle: .body)
         messageLabel.textColor = .white
         messageLabel.numberOfLines = 0
         messageLabel.adjustsFontForContentSizeCategory = true
+        recoveryLabel.font = .preferredFont(forTextStyle: .body)
+        recoveryLabel.textColor = .white
+        recoveryLabel.numberOfLines = 0
+        recoveryLabel.adjustsFontForContentSizeCategory = true
+        recoveryLabel.accessibilityIdentifier = "DylanSafariPageInstructions"
+        recoveryLabel.text = "Try sharing the open Safari page:\n\n1. Open the post in Safari and play the video.\n2. Tap the page-menu button to the left of the address bar, then Share. Some Safari layouts show a Share button directly.\n3. Choose Save with Dylan.\n\nX’s ‘Share post via…’ sends only a link. The Safari page scanner can check media exposed by the open page; some videos still cannot be saved."
         progressLabel.font = .preferredFont(forTextStyle: .subheadline)
         progressLabel.textColor = muted
         progressLabel.numberOfLines = 0
@@ -110,12 +125,13 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         closeButton.accessibilityIdentifier = "SafariDownloadClose"
         let footer = UILabel()
-        footer.text = "Source files keep their quality. X GIFs may be MP4 videos. Downloads here are saved to Files."
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        footer.text = "Source files keep their quality. X GIFs may be MP4 videos. Downloads here are saved to Files.\n\nDylan Downloader " + version
         footer.font = .preferredFont(forTextStyle: .footnote)
         footer.textColor = muted
         footer.numberOfLines = 0
         footer.adjustsFontForContentSizeCategory = true
-        let arrangedViews: [UIView] = [titleLabel, sourceLabel, messageLabel, spinner, choices, progressView, progressLabel, footer]
+        let arrangedViews: [UIView] = [titleLabel, sourceLabel, inputLabel, messageLabel, spinner, choices, recoveryLabel, progressView, progressLabel, footer]
         for item in arrangedViews {
             stack.addArrangedSubview(item)
         }
@@ -131,8 +147,14 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
                 guard self?.hasFinished == false else { return }
                 switch input {
                 case .page(let page):
+                    self?.receivedLink = false
+                    self?.inputLabel.text = "Open page scanned"
+                    self?.inputLabel.isHidden = false
                     self?.receive(page)
                 case .link(let url):
+                    self?.receivedLink = true
+                    self?.inputLabel.text = "Link shared"
+                    self?.inputLabel.isHidden = false
                     self?.sourceLabel.text = "From " + (url.host ?? "your shared link")
                     self?.show(.loading, message: "Looking for a downloadable video at this link…")
                     let page = try await SharedLinkDiscovery.inspect(url)
@@ -216,6 +238,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         let working = stage == .loading || stage == .downloading
         if working { spinner.startAnimating() } else { spinner.stopAnimating() }
         choices.isHidden = !(stage == .choices || stage == .empty)
+        recoveryLabel.isHidden = !receivedLink || (stage != .empty && stage != .failed)
         progressView.isHidden = stage != .downloading
         progressLabel.isHidden = !(stage == .downloading || stage == .ready || stage == .exporting)
         primary.isHidden = stage == .loading || stage == .downloading || stage == .empty || stage == .failed

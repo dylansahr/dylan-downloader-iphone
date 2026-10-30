@@ -29,7 +29,7 @@ if [[ -e "$work_dir/Payload/DylanDownloader.app/embedded.mobileprovision" || -e 
   exit 1
 fi
 
-ipa_name="DylanDownloader-0.1.5-unsigned.ipa"
+ipa_name="DylanDownloader-0.1.6-unsigned.ipa"
 COPYFILE_DISABLE=1 /usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$work_dir/Payload" "$work_dir/$ipa_name"
 python3 scripts/inspect_ipa.py "$work_dir/$ipa_name"
 mv -f "$work_dir/$ipa_name" "$project_root/dist/$ipa_name"

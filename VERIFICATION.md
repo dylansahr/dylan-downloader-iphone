@@ -1,4 +1,14 @@
-# Verification record — iPhone preview 0.1.5
+# Verification record — iPhone preview 0.1.6
+
+## 0.1.6, app build 7 — clear sharing instructions
+
+The user's approximately 52-second screen recording on October 29 shows **Save with Dylan** opening from Chrome and reporting the existing anonymous X lookup failure. That error uniquely identifies the URL-input path. Later, Safari is used with X's in-page **Share post via…** menu; the action again says it is looking up a link. The recording ends before that lookup's result and does not demonstrate a Safari page-preprocessing failure or a successful media download. Physical URL-share activation is observed for the prior installation; this new build's installation remains untested.
+
+Version 0.1.6 shows **Link shared** for URL input and **Open page scanned** for valid preprocessing input. It gives the exact Safari control path: page-menu button to the left of the address bar → Share → Save with Dylan, or the toolbar Share button in other layouts. URL-only failures no longer instruct the user to repeat the same ambiguous sharing action. Source discovery, authentication, video selection and transfer logic remain unchanged. No authenticated-Chrome or universal-video fix is claimed.
+
+This release retains the existing app icon. The custom picture is excluded because automatic approval review rejected copying it to the private GitHub repository without explicit permission for that picture and destination. No custom artwork is included in the upload manifest. Icon hashes record only the existing committed assets and SVG source.
+
+Local project-generation freshness, configuration validation, shell syntax and Python syntax checks passed. The required Apple build retains all 66 package tests, 15 hosted native tests, simulator/device compilation and artifact validation. **The 0.1.6 Apple build has not yet run.** Its final evidence will be recorded after completion. The user's actual Safari page scan, media download and Files export remain unverified.
 
 ## 0.1.5, app build 6 — Chrome URL sharing
 
