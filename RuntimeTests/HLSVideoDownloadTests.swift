@@ -53,6 +53,7 @@ final class HLSVideoDownloadTests: XCTestCase {
             "fixtureOnly": true, "videoTracks": videoTracks.count, "audioTracks": audioTracks.count,
             "width": Int(size.width), "height": Int(size.height), "duration": duration,
             "inputVideoSamples": inputSamples.count, "outputVideoSamples": outputSamples.count,
+            "inputEmptyMarkers": inputSamples.markers, "outputEmptyMarkers": outputSamples.markers,
             "inputVideoSampleSHA256": inputSamples.hash, "outputVideoSampleSHA256": outputSamples.hash,
             "videoSamplesUnchanged": inputSamples.hash == outputSamples.hash,
             "highestAdvertisedVariantSelected": !requests.contains { $0.url?.lastPathComponent == "low.m3u8" },
@@ -211,7 +212,7 @@ final class HLSVideoDownloadTests: XCTestCase {
         ])
     }
 
-    private func compressedVideoSamples(at url: URL) async throws -> (hash: String, count: Int, codec: FourCharCode) {
+    private func compressedVideoSamples(at url: URL) async throws -> (hash: String, count: Int, codec: FourCharCode, markers: Int) {
         let asset = AVURLAsset(url: url)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let track = try XCTUnwrap(tracks.first)
@@ -224,19 +225,46 @@ final class HLSVideoDownloadTests: XCTestCase {
         XCTAssertTrue(reader.startReading())
         var hash = SHA256()
         var count = 0
+        var markers = 0
         while let sample = output.copyNextSampleBuffer() {
-            let block = try XCTUnwrap(CMSampleBufferGetDataBuffer(sample))
+            _ = try XCTUnwrap(CMSampleBufferIsValid(sample) ? sample : nil,
+                             "The native reader must not return an invalid sample buffer.")
+            let sampleCount = CMSampleBufferGetNumSamples(sample)
+            let sampleBytes = CMSampleBufferGetTotalSampleSize(sample)
+            let initialBlock = CMSampleBufferGetDataBuffer(sample)
+            // AVAssetReader also emits marker-only CMSampleBuffers (for
+            // example empty edits or the end of a preceding sample). Apple
+            // documents that these contain no media bytes or image buffer.
+            // They are not video frames and must not enter the frame digest.
+            if sampleCount == 0, sampleBytes == 0, CMSampleBufferGetImageBuffer(sample) == nil,
+               initialBlock.map({ CMBlockBufferGetDataLength($0) == 0 }) ?? true {
+                XCTAssertTrue(CMSampleBufferDataIsReady(sample), "A valid marker is data-ready despite having no payload.")
+                markers += 1
+                continue
+            }
+            if !CMSampleBufferDataIsReady(sample) {
+                XCTAssertEqual(CMSampleBufferMakeDataReady(sample), noErr,
+                               "A real compressed sample must become data-ready before hashing.")
+            }
+            XCTAssertTrue(CMSampleBufferDataIsReady(sample))
+            XCTAssertGreaterThan(sampleCount, 0)
+            XCTAssertGreaterThan(CMSampleBufferGetTotalSampleSize(sample), 0)
+            XCTAssertNil(CMSampleBufferGetImageBuffer(sample), "This reader must return compressed bytes, not decoded frames.")
+            let block = try XCTUnwrap(CMSampleBufferGetDataBuffer(sample),
+                                     "Every real media sample must contain compressed bytes; only validated zero-sample markers may be skipped.")
             let size = CMBlockBufferGetDataLength(block)
+            XCTAssertEqual(size, CMSampleBufferGetTotalSampleSize(sample))
+            XCTAssertGreaterThan(size, 0)
             var data = Data(count: size)
             let status = data.withUnsafeMutableBytes { storage in
                 CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: size, destination: storage.baseAddress!)
             }
             XCTAssertEqual(status, kCMBlockBufferNoErr)
             hash.update(data: data)
-            count += CMSampleBufferGetNumSamples(sample)
+            count += sampleCount
         }
         XCTAssertEqual(reader.status, .completed)
-        return (hash.finalize().map { String(format: "%02x", $0) }.joined(), count, codec)
+        return (hash.finalize().map { String(format: "%02x", $0) }.joined(), count, codec, markers)
     }
 }
 

@@ -96,11 +96,16 @@ import sys
 log, out, status, scheme = Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
 text = log.read_text(errors='replace')
 reports = []
-for match in re.finditer(r'BROWSER_RUNTIME_REPORT ([A-Za-z0-9_-]+) (\{[^\n]*\})', text):
-    label, body = match.groups()
+decoder = json.JSONDecoder()
+# WebKit can interleave its stderr diagnostics around a complete report. Read
+# one exact JSON object after the marker, not every brace through line ending.
+for match in re.finditer(r'BROWSER_RUNTIME_REPORT ([A-Za-z0-9_-]+) (?=\{)', text):
+    label = match.group(1)
     try:
-        report = json.loads(body)
+        report, _ = decoder.raw_decode(text, match.end())
     except json.JSONDecodeError:
+        continue
+    if not isinstance(report, dict):
         continue
     (out / (label + '.json')).write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
     reports.append({'label': label,
