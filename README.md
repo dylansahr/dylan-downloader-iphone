@@ -8,11 +8,11 @@ The action first uses an exposed webpage payload when a browser supplies one. Wh
 
 The user's screen recording establishes that the previous update opens from Chrome and accepts its URL. It also shows X's **Share post via…** menu being used in Safari, which again sends a link. It does not show Safari's open-page scanner being invoked. This release clarifies that distinction; it does not add authenticated Chrome downloads or streaming assembly.
 
-The 0.1.6 Apple build and artifact verification are pending. The previously delivered [build #10](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40950599988) passed 66 package and 15 native simulator tests. See `VERIFICATION.md` for completed evidence and the limits of each release.
+[Build #11](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40985499050) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed structural and checksum validation; all **18 production source hashes** and **10 original icon/source-asset hashes** matched the build record. The verified IPA is ready for personal signing. See `VERIFICATION.md` for the source commit, exact checksum, and remaining physical-device checks.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.6-unsigned.ipa` to **Files** on your iPhone when the verified update is available.
+1. Save `DylanDownloader-0.1.6-unsigned.ipa` to **Files** on your iPhone.
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open **Dylan Downloader** once, then use the Chrome or Safari steps below.

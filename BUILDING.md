@@ -2,7 +2,7 @@
 
 This native iPhone project targets iOS 17 or later and uses Swift 5 language mode with Apple's SwiftUI, UIKit, WebKit, Foundation and JavaScriptCore. The downloader runs on the phone; the build computer is not a download server.
 
-**Version 0.1.6, app build 7** keeps the existing app icon and distinguishes shared URLs from scanned open pages. It adds precise Safari page-menu instructions to failed URL lookups. This is a sharing-guidance update; authenticated Chrome downloading is not added. An unsigned IPA requires personal signing. The new Apple build is pending; previous evidence is retained below.
+**Version 0.1.6, app build 7** keeps the existing app icon and distinguishes shared URLs from scanned open pages. It adds precise Safari page-menu instructions to failed URL lookups. This is a sharing-guidance update; authenticated Chrome downloading is not added. An unsigned IPA requires personal signing. The Apple build and downloaded-artifact checks passed in build #11; evidence is recorded below.
 
 ## Updating the installed app to 0.1.6
 
@@ -24,6 +24,16 @@ This package keeps the existing committed icon assets and SVG source. The custom
 The existing Safari scanner still reads only bounded media metadata from the open page. The action's foreground transfer validates the actual response, rejects pictures masquerading as videos, preserves bytes, and exports through Files. The extension stays under `PlugIns/` with identifier `app.dylan.downloader.safari-action`, `APPLICATION_EXTENSION_API_ONLY=YES`, and no App Groups or private app-launch trick.
 
 The required gate includes all earlier parser/file-validation and native WebKit/browser tests plus shared-link core tests and five native input/policy tests. The latter exercise URL representations, preferred page payloads, invalid/ambiguous input, timeout/cancellation, and video discovery after many pictures. Both app and action must compile for simulator and iPhone, and the IPA must pass strict checks of metadata, executables and shared resources. Matching Chrome's input shape does not prove physical Chrome Share dispatch or the user's authenticated media access.
+
+## Verified build: 0.1.6
+
+[Build #11](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40985499050) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed structural and checksum validation; all **18 production source hashes** and **10 original icon/source-asset hashes** matched the build record.
+
+Built source: `425c47bb75e5aea9896957270313cd85e83464a6`, containing the production code from `4b0079b42d0548cd8b6a433c58c5f726f3d7726b` and a workflow-only change on the isolated build branch. Build #11 completed on **October 29, 2026 at 8:34 PM CDT**, after **11m17s**, with Xcode 26.3 (`17C529`), Swift 6.2.4 and the iOS 26.2 SDK. Native tests ran on an iPhone Air simulator with iOS 26.2. One build attempt passed; no release checks were removed or weakened.
+
+The IPA is **791,692 bytes**, SHA-256 `0d569d74c20b9ab0ec2f38bd663d424208cc1997cc54a98457e256f0c45f560c`. Both bundles are **0.1.6/build 7**, with the existing app identifiers and original icon. GitHub artifact `12947491578` contains the IPA, `SHA256SUMS`, and `build-record.json`; it expires on **November 5, 2026 at 7:33 PM CST**.
+
+The one-time build used an exact-branch push trigger because the connected source tool did not expose workflow dispatch. The main workflow remains manual-only. Physical iPhone installation, the user's authenticated downloads, and live Instagram Reel downloading remain unverified; the successful live X probe rendered the post's sign-in page, not a downloadable video.
 
 ## Previous verified build: 0.1.5
 
@@ -184,7 +194,7 @@ Use **AltStore Classic** to sign a personal IPA. Keep the existing Dylan Downloa
 - **Remote AltServer:** [Classic 2.3 and later](https://faq.altstore.io/release-notes/altstore) supports installation and refresh without your home computer running. In AltStore Settings, follow **Set up Remote AltServer**, then connect to **Wi-Fi and LocalDevVPN** as its [official guide](https://faq.altstore.io/altstore-classic/remote-altservers) directs. AltStore's [iOS 27 announcement](https://bsky.app/profile/altstore.io/post/3mviuyldlt22q) confirms fully on-device setup; older systems may require the guide's computer-pairing step.
 - **Your configured home AltServer:** keep it reachable while signing or refreshing. This remains an alternative if you already use it; no Mac is required for the Windows route.
 
-Save the verified 0.1.3 IPA in Files and select it with the add/import control in **AltStore Classic → My Apps**. Open Dylan Downloader after the update. Your media downloads run on the iPhone independently of either signing route.
+Save the verified 0.1.6 IPA in Files and select it with the add/import control in **AltStore Classic → My Apps**. Open Dylan Downloader after the update. Your media downloads run on the iPhone independently of either signing route.
 
 With a free Apple account, AltStore documents a seven-day app expiration and a three-active-app limit. Refresh before expiry using AltStore/AltServer; otherwise the app will stop opening until refreshed. See [AltStore's Getting Started guide](https://faq.altstore.io/altstore-classic/your-altstore) and [active-app limits](https://faq.altstore.io/altstore-classic/activating-apps). Account limits and installation steps can change; follow the current official instructions.
 

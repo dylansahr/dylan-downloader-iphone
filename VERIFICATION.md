@@ -6,9 +6,29 @@ The user's approximately 52-second screen recording on October 29 shows **Save w
 
 Version 0.1.6 shows **Link shared** for URL input and **Open page scanned** for valid preprocessing input. It gives the exact Safari control path: page-menu button to the left of the address bar → Share → Save with Dylan, or the toolbar Share button in other layouts. URL-only failures no longer instruct the user to repeat the same ambiguous sharing action. Source discovery, authentication, video selection and transfer logic remain unchanged. No authenticated-Chrome or universal-video fix is claimed.
 
-This release retains the existing app icon. The custom picture is excluded because automatic approval review rejected copying it to the private GitHub repository without explicit permission for that picture and destination. No custom artwork is included in the upload manifest. Icon hashes record only the existing committed assets and SVG source.
+This release retains the existing app icon. On October 29, the user explicitly deferred the custom icon change. No custom artwork is included. Icon hashes record the existing committed assets and SVG source.
 
-Local project-generation freshness, configuration validation, shell syntax and Python syntax checks passed. The required Apple build retains all 66 package tests, 15 hosted native tests, simulator/device compilation and artifact validation. **The 0.1.6 Apple build has not yet run.** Its final evidence will be recorded after completion. The user's actual Safari page scan, media download and Files export remain unverified.
+[Build #11](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40985499050) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed structural and checksum validation; all **18 production source hashes** and **10 original icon/source-asset hashes** matched the build record.
+
+### Actual build and downloaded-file evidence
+
+- Source commit: `425c47bb75e5aea9896957270313cd85e83464a6`; run `40985499050`, job `123835442097`. Production code is identical to main's reviewed `4b0079b42d0548cd8b6a433c58c5f726f3d7726b`; only the isolated branch's workflow trigger differs.
+- **66 package tests:** 25 core/file tests, 8 page parser tests, 12 shared-link tests, and 21 X/input tests; zero failures.
+- **15 native tests:** 3 live public-navigation probes and 12 deterministic browser/scanner/shared-input tests; zero failures. Both SDK compiles reported `BUILD SUCCEEDED`, and native execution reported `TEST SUCCEEDED`.
+- Xcode 26.3 (`17C529`), Apple Swift 6.2.4, iPhone SDK 26.2, and iPhone Air simulator with iOS 26.2.
+- Run completed on October 29, 2026 at **8:34 PM CDT**; its recorded start-to-completion interval was **11m17s**. It passed on the first attempt with all existing gates retained.
+- The live X probe returned HTTP 200, committed once, rendered the exact post's sign-in page, and reported zero navigation failures and zero videos. This verifies page loading and does not establish account sign-in or media access.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `DylanDownloader-0.1.6-unsigned.ipa` | 791,692 | `0d569d74c20b9ab0ec2f38bd663d424208cc1997cc54a98457e256f0c45f560c` |
+| `DylanDownloader-iPhone-build-11.zip` | 797,381 | `9d00990fea7a28fa752d3a873fae16543f9003287719a72cb012ca64c7eeffa5` |
+
+The downloaded outer ZIP matched GitHub's digest/size and passed safe-path/member/CRC checks. The inner IPA matched `SHA256SUMS` and the build record. Running the committed `inspect_ipa.py` locally confirmed both unsigned arm64 executable bundles, version/build identifiers, the retained Save with Dylan extension, compiled primary icon, matching JavaScript/privacy resources, and absence of unexpected bundles, signing profiles, or tests. All 18 source hashes and 10 original-icon/source-asset hashes were independently compared with pinned repository bytes.
+
+IPA artifact `12947491578` expires on November 5, 2026 at **7:33 PM CST**. The runtime artifact is `12946579184`, 161,735 bytes, SHA-256 `fe5577c7ae43ce4c9e6e1993850eab08c4223c07c7b63030df0d22b70eb76077`, with one-day retention. Build-record timestamp: `2026-10-30T01:33:55.817252+00:00`.
+
+A single exact-branch push trigger launched the authorized build because the source connector did not expose dispatch. It did not add automatic builds to main. The user's actual Safari page scan, media download, Files export, personal signing, physical iPhone behavior, X account login, and live Instagram Reel download remain unverified.
 
 ## 0.1.5, app build 6 — Chrome URL sharing
 
