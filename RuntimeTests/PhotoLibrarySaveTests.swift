@@ -8,7 +8,7 @@ import CryptoKit
 /// fresh simulator; no existing assets are enumerated, modified or deleted.
 final class PhotoLibrarySaveTests: XCTestCase {
     func testAnimatedGIFOriginalBytesFilenameAndFramesSurvivePhotosImport() async throws {
-        try requireFixtureLibraryAccess()
+        try await requireFixtureLibraryAccess()
         let directory = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let source = directory.appendingPathComponent("Fixture Animation 2026-10-30.gif")
@@ -40,7 +40,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
     }
 
     func testMP4OriginalBytesFilenameDimensionsAndDurationSurvivePhotosImport() async throws {
-        try requireFixtureLibraryAccess()
+        try await requireFixtureLibraryAccess()
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }
         let assembled = try await fixture.download()
@@ -93,11 +93,40 @@ final class PhotoLibrarySaveTests: XCTestCase {
         report("photos-save-policy", ["remoteImportRejected": true, "cancelledBeforeCommit": true])
     }
 
-    private func requireFixtureLibraryAccess() throws {
+    private func requireFixtureLibraryAccess() async throws {
         #if targetEnvironment(simulator)
-        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-        XCTAssertEqual(status, .authorized, "The disposable test simulator must receive the photos privacy grant before launch.")
-        guard status == .authorized else { throw NSError(domain: "PhotosFixturePermissions", code: 1) }
+        let environment = ProcessInfo.processInfo.environment
+        let simulator = environment["SIMULATOR_UDID"] ?? ""
+        let bundle = Bundle.main.bundleIdentifier ?? ""
+        guard UUID(uuidString: simulator) != nil, bundle == "app.dylan.downloader" else {
+            throw NSError(domain: "PhotosFixturePermissions", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "The Photos fixture must run in its expected simulator test host."])
+        }
+        var readStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        var addStatus = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        let requestedWhileRunning = readStatus != .authorized || addStatus != .authorized
+        let request: [String: Any] = ["fixtureOnly": true, "simulatorUDID": simulator,
+            "bundleIdentifier": bundle, "readWriteStatus": readStatus.rawValue, "addOnlyStatus": addStatus.rawValue]
+        let data = try JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])
+        print("DYLAN_PHOTOS_FIXTURE_AUTH_REQUEST " + String(decoding: data, as: UTF8.self))
+        if requestedWhileRunning {
+            // The CI watcher grants full Photos access to this exact running
+            // test host. It never edits TCC storage or widens production access.
+            let deadline = Date().addingTimeInterval(45)
+            repeat {
+                try await Task.sleep(nanoseconds: 200_000_000)
+                readStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+                addStatus = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+                if readStatus == .authorized && addStatus == .authorized { break }
+            } while Date() < deadline
+        }
+        XCTAssertEqual(readStatus, .authorized, "The running disposable test host must have full Photos fixture access.")
+        XCTAssertEqual(addStatus, .authorized, "Full Photos fixture access must also permit the production add-only save path.")
+        guard readStatus == .authorized, addStatus == .authorized else {
+            throw NSError(domain: "PhotosFixturePermissions", code: 1)
+        }
+        report("photos-fixture-authorization", ["readWriteStatus": readStatus.rawValue,
+            "addOnlyStatus": addStatus.rawValue, "requestedWhileRunning": requestedWhileRunning])
         #else
         throw NSError(domain: "PhotosFixturePermissions", code: 2,
                       userInfo: [NSLocalizedDescriptionKey: "Photos fixtures require the disposable simulator."])
