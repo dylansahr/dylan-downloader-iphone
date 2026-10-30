@@ -29,6 +29,7 @@ xcrun simctl list --json devicetypes > "$output_dir/available-device-types.json"
 # Never reuse a developer's existing simulator: cleanup only removes ours.
 python3 - "$output_dir" <<'PY'
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -40,7 +41,14 @@ def version(text):
 ios = [r for r in runtimes if r.get('isAvailable') and r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')]
 if not ios:
     raise SystemExit('No installed, available iOS Simulator runtime. Install it through Xcode before running this gate.')
-runtime = max(ios, key=lambda r: version(r.get('version', '0')))
+requested_runtime = os.environ.get('DYLAN_SIMULATOR_RUNTIME_VERSION')
+if requested_runtime:
+    matches = [r for r in ios if r.get('version') == requested_runtime]
+    if len(matches) != 1:
+        raise SystemExit('Requested installed iOS runtime is unavailable: ' + requested_runtime)
+    runtime = matches[0]
+else:
+    runtime = max(ios, key=lambda r: version(r.get('version', '0')))
 major, minor, *tail = version(runtime['version']) + (0, 0)
 packed_version = major * 65536 + minor * 256 + (tail[0] if tail else 0)
 phones = [d for d in devices if d.get('productFamily') == 'iPhone' or d.get('name', '').startswith('iPhone')]
@@ -48,7 +56,14 @@ phones = [d for d in phones if d.get('minRuntimeVersion', 0) <= packed_version <
 if not phones:
     raise SystemExit('No compatible iPhone device type for the installed iOS runtime.')
 # Prefer a recent standard-sized phone; pick by minimum supported runtime.
-phone = max(phones, key=lambda d: (d.get('minRuntimeVersion', 0), 'Pro Max' not in d.get('name', ''), d['identifier']))
+requested_device = os.environ.get('DYLAN_SIMULATOR_DEVICE_NAME')
+if requested_device:
+    matches = [d for d in phones if d.get('name') == requested_device]
+    if len(matches) != 1:
+        raise SystemExit('Requested compatible iPhone type is unavailable: ' + requested_device)
+    phone = matches[0]
+else:
+    phone = max(phones, key=lambda d: (d.get('minRuntimeVersion', 0), 'Pro Max' not in d.get('name', ''), d['identifier']))
 (root / 'selected-runtime.txt').write_text(runtime['identifier'] + '\n')
 (root / 'selected-device.txt').write_text(phone['identifier'] + '\n')
 (root / 'runtime-selection.json').write_text(json.dumps({'runtime': runtime['identifier'], 'runtimeVersion': runtime['version'], 'deviceType': phone['identifier'], 'deviceName': phone['name']}, indent=2) + '\n')
