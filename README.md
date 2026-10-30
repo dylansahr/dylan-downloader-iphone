@@ -2,9 +2,9 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Version 0.1.8, app build 9.** This update prepares a native layered app icon from the approved character picture. Its background is white in Light and black in Dark; iOS can render Clear and Tinted appearances from the same icon. The character has its own transparent foreground layer, retaining its white fur. The app name, identifiers, saved-data layout, and all 18 production Swift/JavaScript files are unchanged from 0.1.7. Downloads run on the iPhone; your Windows PC can remain off.
+**Version 0.1.8, app build 9.** This update adds a native layered app icon from the approved character picture. Its background is white in Light and black in Dark; iOS can render Clear and Tinted appearances from the same icon. The character has its own transparent foreground layer, retaining its white fur. The app name, identifiers, saved-data layout, and all 18 production Swift/JavaScript files are unchanged from 0.1.7. Downloads run on the iPhone; your Windows PC can remain off.
 
-**Build status for 0.1.8: pending.** The new Apple build, native icon appearance renders and downloaded-IPA verification must pass before this version is described as ready for personal signing. The previous verified release is 0.1.7.
+**Version 0.1.8/build 9 is ready for personal signing.** [Build #15](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40997305597) passed **66 package tests**, **15 native simulator tests**, all **six native icon renders**, and simulator/device builds for the app and Save with Dylan extension. The downloaded IPA passed checksum, structural and compiled-icon checks; all **18 production-source** and **13 icon/source-asset hashes** matched. The six rendered images exactly match the reviewed appearance previews. Physical iPhone installation and Home Screen behavior remain to be checked on the user’s phone.
 
 The previous 0.1.7 [build #12](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40989979175) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed its checksum and structural checks, all 18 production-source and 10 icon/source-asset hashes matched, and the compiled primary icon matched the approved artwork pixel for pixel. That evidence applies to 0.1.7/build 8; earlier 0.1.6 evidence is retained below.
 
@@ -16,7 +16,7 @@ The previous 0.1.6 [build #11](https://github.com/Fureason/dylan-downloader-ipho
 
 ## Update your installed app
 
-1. After the build is verified, save `DylanDownloader-0.1.8-unsigned.ipa` to **Files** on your iPhone.
+1. Save `DylanDownloader-0.1.8-unsigned.ipa` to **Files** on your iPhone.
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open **Dylan Downloader** once, then use the Chrome or Safari steps below.

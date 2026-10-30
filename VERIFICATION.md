@@ -4,17 +4,56 @@
 
 The user requested that the existing picture’s white background become black in dark mode and support Liquid Glass or a transparent appearance. The new native `DylanDownloader/AppIcon.icon` keeps the character in a transparent foreground layer and specifies separate white default and black dark backgrounds. Clear and Tinted appearances are produced by the system’s Mono rendering. The white fur and costume details remain foreground artwork.
 
-The authored background-removal asset is preserved at `resources/AppIcon-foreground.png`; the committed native layer is `DylanDownloader/AppIcon.icon/Assets/Dylan-character.png`. The preparation script normalizes that RGBA artwork to a 1024x1024 canvas with a transparent safety inset. The original opaque `resources/AppIcon-source.png` and eight catalog images remain as legacy references. The `.icon` resource is authoritative, and Xcode generates older-system fallbacks. Native glass rendering is not expected to match the old flattened PNG pixel for pixel.
+The authored background-removal asset is preserved at `resources/AppIcon-foreground.png`; the committed native layer is `DylanDownloader/AppIcon.icon/Assets/Dylan-character.png`. The canonical RGBA artwork is prepared on a 1024x1024 canvas with a transparent safety inset; the regeneration script copies those exact bytes into the native icon package. The original opaque `resources/AppIcon-source.png` and eight catalog images remain as legacy references. The `.icon` resource is authoritative, and Xcode generates older-system fallbacks. Native glass rendering is not expected to match the old flattened PNG pixel for pixel.
 
-Only icon assets, their project/build/validation helpers, version/build metadata and these release records change. The app remains Dylan Downloader; `app.dylan.downloader` and `app.dylan.downloader.safari-action` are retained. All 18 production Swift/JavaScript hashes must match verified 0.1.7. The minimum supported system remains iOS 17. Dark icon customization requires iOS 18 or later, and Clear requires iOS 26 or later.
+Only icon assets, their project/build/validation helpers, version/build metadata, these release records and the test-only WebKit readiness setup described below change. The app remains Dylan Downloader; `app.dylan.downloader` and `app.dylan.downloader.safari-action` are retained. All 18 production Swift/JavaScript hashes match verified 0.1.7. The minimum supported system remains iOS 17. Dark icon customization requires iOS 18 or later, and Clear requires iOS 26 or later.
 
 Appearance selection belongs to iOS: hold an empty Home Screen area, tap **Edit → Customize**, and choose **Auto** for light/dark switching or **Clear → Light, Dark, or Auto** for the translucent style. Installing the app does not select a global Home Screen style. The Clear appearance is an iOS-rendered translucent tile, not an independently forced fully invisible background. See [Apple’s customization guide](https://support.apple.com/en-gb/guide/iphone/iph385473442/26/ios/26) and [Icon Composer documentation](https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer).
 
-### Pending release evidence
+### Artwork preparation
 
-The 0.1.8 Apple build and downloaded-IPA validation are pending. The existing release gate still requires **66 package tests**, **15 native simulator tests**, and complete simulator/device builds for the app and extension. Icon verification additionally requires reviewing the six native renditions (Default, Dark, Clear Light, Clear Dark, Tinted Light and Tinted Dark), checking compiled icon metadata, and comparing the icon/source hashes with the downloaded build record. No 0.1.8 run, successful result, artifact identity or checksum is asserted in this prepared record.
+The built-in image-editing tool performed background extraction from the approved 0.1.7 artwork. The final prompt requested background removal only, preserving the character, white foreground fur and costume areas, colors, linework, scale and composition; transparent outside/background gaps; clean silhouette edges without speckles or halos; and genuine RGBA output without added graphics or effects. The selected output was technically resized from its returned 1254px canvas to 992px and centered on a 1024px transparent canvas with a 16px safety inset. No white-to-black recoloring was baked into the foreground. `resources/AppIcon-foreground.png` and `DylanDownloader/AppIcon.icon/Assets/Dylan-character.png` are the identical canonical output; the generated source image remains available separately from the project. Appearance colors and glass are controlled by the native manifest and Apple renderer.
 
-Personal AltStore signing, physical iPhone installation, Home Screen appearance and actual media downloading remain unverified. The native render checks, once completed, will establish rendered asset evidence without claiming a physical-phone test.
+### First build attempt and catalog-check correction
+
+[Build #13](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40994015328), source `02731e148467554c117ae329a551dc6fefb21b43`, exported all six native icon renditions, passed **15 native simulator tests** and **66 package tests**, and compiled the app and extension for both iOS SDKs. It stopped before producing an IPA because the new catalog verifier expected an explicit icon-stack asset-type label. On this macOS 15 runner, `assetutil` reports `DumpToolVersion` 918.8 while the Xcode 26.3 catalog uses CoreUI 972; the dump labels the six composition records `Unknown`.
+
+Inspection of the actual catalog established three `AppIcon` roots and three `AppIcon/Group` nodes for the default, Dark and Tintable appearances, a separate nonopaque 1024px ARGB character image, and independent white/black materials. The corrected verifier requires that complete hierarchy, foreground, materials and compatibility images; it does not accept arbitrary `Unknown` records. A focused check accepted the actual catalog and rejected flattened-only data, a missing dark group, and an opaque character layer. No app code or icon artwork changed for this correction.
+
+The Default, Dark, Clear Light and Clear Dark native renders from build #13 were visually reviewed. Background samples were `[255, 255, 255]` for Default and `[0, 0, 1]` for Dark; the Clear renditions showed the native translucent treatment. The 13 icon/source-asset hashes and 18 production-source hashes matched the expected files. These are native-render and compiled-catalog checks, not a physical-iPhone appearance test.
+
+[Build #14](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40995242378), source `f9801368e609210a2d7b935e8cd211ee271370be`, then ran the complete release gate with the corrected catalog verifier. Both attempts stopped at the simulator startup timeout described below; neither produced an IPA.
+
+### Simulator retry on build 14
+
+Build #14, attempt 1, used the corrected checker at source `f9801368e609210a2d7b935e8cd211ee271370be`. All six native icon renders passed again. The iPhone Air / iOS 26.2 simulator completed 14 of 15 native tests, but the existing `testProductionSwiftUIViewGivesTheBrowserANonzeroFrame` test encountered `BrowserRuntimeHarness Code=2: Timed out waiting for WebKit JavaScript`. The same unchanged test had passed in build #13. Packaging correctly stopped; no IPA was produced or presented as verified. The fresh-runner retry used the same source and all the same required checks, without increasing timeouts or disabling assertions.
+
+### Repeated startup timeout and test-harness repair
+
+Build #14, attempt 2, again hit the same production-view JavaScript startup timeout while the other 14 native tests and all six icon renders passed. This reproducible timing dependency was confined to the test querying a newly created blank WKWebView before its WebContent process was ready. The layout test now loads a self-contained local `about:blank` readiness document in both its production view and native reference view, then waits for a new native document commit and loading completion before comparing user agents. The new readiness phase has a 10-second bound and fails hard if not satisfied; the existing five-second JavaScript watchdog is unchanged. All 15 test methods and all 57 XCTest assertions remain, including the original visible-frame and native-identity checks. No production Swift/JavaScript or icon assets changed. Runtime test source SHA-256: `363a5894f929967a5e2cdf83fd49e1f038214a95f4e2704b13b35bd3222c27f0`.
+
+### Successful build and downloaded-artifact evidence
+
+[Build #15](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40997305597), run `40997305597`, job `123873302570`, built source `6c2695c246be711fc5261239547024cdc2f8e03a` and completed successfully on **October 29, 2026 at 10:35:43 PM CDT**. It started at 10:25:34 PM CDT and took **10m9s**. This run passed on its first attempt following build #13’s verifier issue and build #14’s two simulator startup failures described above.
+
+- **66 package tests** and **15 native simulator tests** passed with zero failures. All 15 test methods and 57 XCTest assertions were retained.
+- The app and Save with Dylan extension compiled successfully for both the simulator and iPhone SDKs; native icon catalog checks and strict IPA inspection passed.
+- Xcode **26.3 (`17C529`)**, Apple Swift **6.2.4**, iPhone SDK **26.2**, and an iPhone Air simulator on iOS **26.2** were used.
+- All **18 production-source hashes** and **13 icon/source-asset hashes** matched the downloaded build record and prepared files. Production Swift/JavaScript remains identical to verified 0.1.7.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `DylanDownloader-0.1.8-unsigned.ipa` | 7,021,717 | `0ff81a3b02f7aa34158e77fedc3cf4cbe825bd08c6f9e681551705ccbd7f6a88` |
+| IPA artifact ZIP, build #15 | 7,038,682 | `1cd14e200ecdbf2ad1d8ecc6c025dac39d255ef08659c865705d4229643145a5` |
+| Native icon evidence artifact ZIP, build #15 | 10,280,929 | `ae763319c22abc2174f1e76c969d174727add99ef7b0b4a12f7c8e2aaf51a1ad` |
+
+The downloaded outer archive matched its recorded size and checksum. The inner IPA matched `SHA256SUMS` and the build record; strict local inspection confirmed both unsigned arm64 bundles, **0.1.8/build 9**, the existing identifiers and extension configuration, matching shared JavaScript/privacy resources, and the compiled primary icon.
+
+The actual IPA’s `Assets.car` SHA-256 is `a6877d6ab0c9aa56cc7d5db31b6de48142b53db588331655c5c460140c1d74a7`, matching the build record. Its complete light/dark/mono layered hierarchy, independent nonopaque 1024px character image, white/black background materials and compatibility images passed the corrected catalog check. Apple’s native renderer successfully exported Default, Dark, Clear Light, Clear Dark, Tinted Light and Tinted Dark at 1024x1024. All six PNG files exactly match the already reviewed build #13 outputs, including the demonstrated white-to-black backgrounds and Clear treatment.
+
+IPA artifact `12952327081` expires **November 5, 2026 at 9:35:33 PM CST**. Native icon evidence artifact: `12952352020`. Build-record timestamp: `2026-10-30T03:35:31.961347+00:00`. The unsigned IPA is ready for personal signing through the user’s existing AltStore setup with the Save with Dylan extension retained.
+
+Personal AltStore signing, physical iPhone installation, automatic light/dark Home Screen switching, Clear rendering and actual media downloading on the user’s phone remain unverified. The completed checks establish native rendered and compiled-asset evidence, not a physical-phone test.
 
 ## 0.1.7, app build 8 — approved picture as app icon
 

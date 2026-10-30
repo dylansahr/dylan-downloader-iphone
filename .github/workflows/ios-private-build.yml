@@ -2,8 +2,6 @@ name: Build private iPhone IPA
 
 # Intentionally manual: pushing code does not start a billable macOS job.
 on:
-  push:
-    branches: [build/ios-0.1.8-native-icon]
   workflow_dispatch:
 
 permissions:

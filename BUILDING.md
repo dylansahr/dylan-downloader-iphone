@@ -2,11 +2,11 @@
 
 This native iPhone project targets iOS 17 or later and uses Swift 5 language mode with Apple's SwiftUI, UIKit, WebKit, Foundation and JavaScriptCore. The downloader runs on the phone; the build computer is not a download server.
 
-**Version 0.1.8, app build 9** adds native light, dark and Liquid Glass/Clear icon appearances using the approved character picture. White and black backgrounds are independent of the transparent character layer. All 18 production Swift/JavaScript sources are unchanged from 0.1.7, along with the app name, bundle identifiers and storage layout. An unsigned IPA requires personal signing. **The 0.1.8 Apple build and downloaded-artifact checks are pending.** Earlier successful build evidence is retained below.
+**Version 0.1.8, app build 9** adds native light, dark and Liquid Glass/Clear icon appearances using the approved character picture. White and black backgrounds are independent of the transparent character layer. All 18 production Swift/JavaScript sources are unchanged from 0.1.7, along with the app name, bundle identifiers and storage layout. An unsigned IPA requires personal signing. **The 0.1.8 Apple build and downloaded-artifact checks passed in build #15.** This unsigned IPA is ready for the existing personal-signing setup. Earlier build evidence is retained below.
 
 ## Updating the installed app to 0.1.8
 
-1. After the build is verified, save `DylanDownloader-0.1.8-unsigned.ipa` to **Files** on the iPhone.
+1. Save `DylanDownloader-0.1.8-unsigned.ipa` to **Files** on the iPhone.
 2. Import it from **AltStore Classic → My Apps** using the existing account and signing setup.
 3. **Keep the app extension** if AltStore asks. Removing it removes Save with Dylan from browser Share actions. An extension consumes an additional App ID under AltStore's documented [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open Dylan Downloader once. In Safari, open the post and use the **page-menu button to the left of the address bar → Share → Save with Dylan** (or the toolbar Share button in other layouts). X's **Share post via…** sends only a URL. Chrome's address-bar Share can look up public files. Select an available source, tap **Download file**, keep the action open, then **Save to Files**.
@@ -17,7 +17,7 @@ This native iPhone project targets iOS 17 or later and uses Swift 5 language mod
 
 `DylanDownloader/AppIcon.icon` is the authoritative Icon Composer document. Its `icon.json` selects a white default background and a black dark background, with the character in `Assets/Dylan-character.png` as a separate 1024x1024 RGBA layer. Clear and Tinted are native appearances derived from the icon’s Mono rendering. Apple’s compiler generates compatible flattened icons for older systems; the deployment target remains iOS 17. The earlier opaque `resources/AppIcon-source.png` and catalog PNGs remain as a legacy reference, rather than determining the new layered appearance. See [Apple’s Icon Composer guide](https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer).
 
-`resources/AppIcon-foreground.png` preserves the authored background-removal asset. `scripts/generate_icons.py` adapts it to the native canvas while preserving alpha and also regenerates the earlier opaque catalog assets. Normal builds use the committed files and need no Pillow dependency. Build records include the native manifest, foreground asset and layer hashes alongside the retained legacy hashes.
+`resources/AppIcon-foreground.png` preserves the authored background-removal asset. `scripts/generate_icons.py` copies this canonical 1024px RGBA asset into the native icon package without changing its bytes and also regenerates the earlier opaque catalog assets. Normal builds use the committed files and need no Pillow dependency. Build records include the native manifest, foreground asset and layer hashes alongside the retained legacy hashes.
 
 The existing required **66 package tests**, **15 native simulator tests**, simulator/device app-and-extension builds, and strict IPA checks remain in place. Release verification additionally examines all six native icon renditions—Default, Dark, Clear Light, Clear Dark, Tinted Light and Tinted Dark—and the compiled icon metadata. Native glass rendering changes displayed pixels, so the previous release’s exact flat-PNG comparison is not a claim about these new appearances. Sharing, media discovery, authentication, transfers and file storage are unchanged from 0.1.7.
 
@@ -31,9 +31,15 @@ The existing Safari scanner still reads only bounded media metadata from the ope
 
 The required gate includes all earlier parser/file-validation and native WebKit/browser tests plus shared-link core tests and five native input/policy tests. The latter exercise URL representations, preferred page payloads, invalid/ambiguous input, timeout/cancellation, and video discovery after many pictures. Both app and action must compile for simulator and iPhone, and the IPA must pass strict checks of metadata, executables and shared resources. Matching Chrome's input shape does not prove physical Chrome Share dispatch or the user's authenticated media access.
 
-## Build status: 0.1.8
+## Verified build: 0.1.8
 
-The native Apple build, six appearance renders, compiled-icon checks and downloaded-IPA validation are pending. No 0.1.8 run number, checksum or successful release result is asserted yet. Physical iPhone installation and appearance checks remain separate from CI evidence.
+[Build #15](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40997305597), source `6c2695c246be711fc5261239547024cdc2f8e03a`, passed **66 package tests**, **15 native simulator tests**, all **six native appearance renders**, and complete simulator/device builds for the app and extension. It completed on **October 29, 2026 at 10:35:43 PM CDT**, in **10m9s**, using Xcode 26.3 (`17C529`), Swift 6.2.4 and the iOS 26.2 SDK. Run #15 passed on its first attempt after the earlier catalog-check correction and WebKit test-readiness repair documented in `VERIFICATION.md`. All 15 test methods and 57 XCTest assertions remain.
+
+The downloaded `DylanDownloader-0.1.8-unsigned.ipa` is **7,021,717 bytes**, SHA-256 `0ff81a3b02f7aa34158e77fedc3cf4cbe825bd08c6f9e681551705ccbd7f6a88`. Its archive, checksum, bundle structure, primary icon and compiled catalog passed inspection. All **18 production-source** and **13 icon/source-asset hashes** matched; production code remains identical to 0.1.7. Both bundles are **0.1.8/build 9**, with the existing identifiers.
+
+The actual IPA’s `Assets.car` matches the catalog hash in the build record and contains the complete light/dark/mono layered hierarchy, separate transparent character image, white/black background materials and compatibility images. All six native PNG renders exactly match the already reviewed build #13 renders. This verifies the compiled assets and native appearance output without claiming a physical-iPhone test.
+
+Private IPA artifact `12952327081` contains the IPA, `SHA256SUMS` and `build-record.json`; it expires **November 5, 2026 at 9:35:33 PM CST**. Native icon evidence is retained in artifact `12952352020`. Personal signing, installation, automatic appearance switching and Clear rendering on the user’s iPhone remain unverified.
 
 ## Previous verified build: 0.1.7
 
@@ -214,7 +220,7 @@ Use **AltStore Classic** to sign a personal IPA. Keep the existing Dylan Downloa
 - **Remote AltServer:** [Classic 2.3 and later](https://faq.altstore.io/release-notes/altstore) supports installation and refresh without your home computer running. In AltStore Settings, follow **Set up Remote AltServer**, then connect to **Wi-Fi and LocalDevVPN** as its [official guide](https://faq.altstore.io/altstore-classic/remote-altservers) directs. AltStore's [iOS 27 announcement](https://bsky.app/profile/altstore.io/post/3mviuyldlt22q) confirms fully on-device setup; older systems may require the guide's computer-pairing step.
 - **Your configured home AltServer:** keep it reachable while signing or refreshing. This remains an alternative if you already use it; no Mac is required for the Windows route.
 
-After verification, save the 0.1.8 IPA in Files and select it with the add/import control in **AltStore Classic → My Apps**. Open Dylan Downloader after the update. Your media downloads run on the iPhone independently of either signing route.
+Save the verified 0.1.8 IPA in Files and select it with the add/import control in **AltStore Classic → My Apps**. Open Dylan Downloader after the update. Your media downloads run on the iPhone independently of either signing route.
 
 With a free Apple account, AltStore documents a seven-day app expiration and a three-active-app limit. Refresh before expiry using AltStore/AltServer; otherwise the app will stop opening until refreshed. See [AltStore's Getting Started guide](https://faq.altstore.io/altstore-classic/your-altstore) and [active-app limits](https://faq.altstore.io/altstore-classic/activating-apps). Account limits and installation steps can change; follow the current official instructions.
 
