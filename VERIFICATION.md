@@ -2,7 +2,7 @@
 
 ## 0.1.9, app build 10 — Safari X fMP4 HLS downloads
 
-**Implementation and release verification are in progress. The new Apple build, native tests and downloaded-IPA checks are pending.** No test count, successful artifact or physical-phone result is claimed for 0.1.9 until recorded below. Historical 0.1.8-and-earlier evidence is retained unchanged after this section.
+**Version 0.1.9/build 10 is verified and ready for personal signing.** Build #17 passed 82 portable tests, 24 native tests and six icon renders, with zero test failures. Independent downloaded-IPA, source-hash, bundle and compiled-icon checks also passed. Physical-phone behavior and the user's undisclosed X manifest remain unverified. Historical 0.1.8-and-earlier evidence is retained unchanged after this section.
 
 ### Reported failure and scope
 
@@ -31,9 +31,39 @@ Public, non-adult technical examples were selected from yt-dlp's own issue track
 
 The origin-only `Referer: https://x.com/` succeeded for both media captures on **October 29, 2026 at approximately 11:02 PM CDT**. Some requests returned 403, including an Earth master retry and the gaming audio playlist. Earth media also returned 403 once with a full-page Referer after an earlier success, so no universal header-based fix or availability guarantee is inferred. The gaming issue's successful download log documents separate video and 128 kbps audio; the audio manifest itself was not independently retrieved successfully. No full-post Referer, cookies or authenticated session is required by the new design.
 
+### First build and test-evidence repairs
+
+[Build #16](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41001439904), source `dd06517f6b9928057d0b900345ca3c4c44c73d48`, passed all six native icon renders, then executed all **24 native tests: 22 passed and two failed**. The 15 existing tests and seven of the nine new HLS tests passed. After slow fresh-simulator startup, actual native test execution took **24.84 seconds**. Both failing success fixtures completed MP4 assembly and track/duration checks before the test's `compressedVideoSamples` helper attempted to unwrap a nil `CMBlockBuffer` at its then-line 228. The gate stopped correctly; **no IPA was produced**.
+
+The test helper now recognizes only valid, data-ready marker buffers with zero samples, zero bytes and no image payload. Every real compressed-media sample still requires valid, ready data and a nonempty block buffer. The tests retain the **24-frame count, exact compressed-sample SHA-256 comparison and codec check**; no production transfer/remux code changed. The repaired `RuntimeTests/HLSVideoDownloadTests.swift` SHA-256 is `72c4bb33a5fd482512c39b5e7cebd46fb69cd6a94bfd2e40fd9f4dff92cb447c`; production `HLSVideoDownload.swift` remains `f4def6e9b1a57662d1c99db00b9cef60a475d7e9e089d70bdd4ab5a32dc07a26`.
+
+A separate evidence-parser repair in `scripts/test-browser-runtime.sh` replaces a greedy JSON regular expression with `JSONDecoder.raw_decode`, reading exactly one JSON object after each report marker. WebKit stderr had been interleaved around the otherwise complete `shared-url-input` report. A local check against the actual build #16 line recovered its original values. Required report labels are unchanged, and build #16 still lacks the HLS success report because those tests failed. This repair changes build-evidence handling only. Script SHA-256: `03ffe6e3f63c2ee74eaa931755df34c957a86751f5f75dcdd2e1843756f6f11a`.
+
+[Build #17](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41002874603) passed the corrected complete gate at source `927b2f763bbfd3df281ecd1d4725302a1f6a5fd1`. The release adds **16 portable parser/policy tests and nine native HLS tests** to the retained suites; neither repair changes production transfer/remux code.
+
+### Successful Apple build and native stream evidence
+
+Run `41002874603`, job `123891070691`, completed successfully on **October 29, 2026 at 11:37:14 PM CDT**, after starting at **11:26:08 PM CDT**, a duration of **11m6s**. Source tree: `7bc2a5f833ab3c644093037c790ce5423376523a`. All **82 portable tests and 24 native simulator tests passed: 106 tests, zero failures**. The app and Save with Dylan extension compiled for both simulator and iPhone SDKs, all six native icon renders passed, and packaging and strict IPA checks completed. The toolchain was Xcode **26.3 (`17C529`)**, Swift **6.2.4**, with iPhone SDK **26.2**. Build-record timestamp: `2026-10-30T04:36:58.959791+00:00`.
+
+The native `hls-vod-passthrough` fixture assembled a **2-second, 160×90 MP4 with one video track and one audio track**. It selected the highest advertised variant and used credential-free requests. The output retained **24 compressed video samples**, matching the 24 input samples, with identical SHA-256 `c61c1581e2387d0e20bbce63e3745e4e3daaef99e0dfabd6b713e0728f953953` and matching codec. Four valid empty markers were observed on each side and excluded from the media-sample digest. The report records `fixtureOnly`, `highestAdvertisedVariantSelected`, `allRequestsCredentialFree` and `videoSamplesUnchanged` as true. These results demonstrate local synthetic-source assembly, audio presence and unchanged compressed video; they are not a live download of the user's X post.
+
+| Private build artifact | ID | ZIP bytes | SHA-256 |
+| --- | ---: | ---: | --- |
+| Unsigned IPA and build record | `12954990367` | 7,149,980 | `04de2cdac4203dbef4aa39a536a50e56a8fbb18d79a383f8a12f5f0d3677435f` |
+| Native icon evidence | `12954571534` | 10,280,930 | `903ecdc65cb13c68a987cfd8ca92d346a8d9de33cdf155baef90c57430ebd42d` |
+| Runtime evidence | `12954431727` | 184,775 | `81051df2401125a95515a56f09dd6dd7595b9f4ac16e46c0c172c1410e67a0cf` |
+
+The IPA artifact expires **November 5, 2026 at 10:37:01 PM CST**, native icon evidence at **10:37:05 PM CST** that day, and runtime evidence on **October 30, 2026 at 11:37:03 PM CDT**. These are artifact ZIP digests, distinct from the inner IPA checksum below.
+
+### Downloaded IPA verification
+
+`DylanDownloader-0.1.9-unsigned.ipa` is **7,132,098 bytes**, SHA-256 **`5b5e3ed30cb4d072b1c7e4ae27f27c65f96c595ee546eff5ce4ac4923e8edd0b`**. The downloaded artifact ZIPs matched their recorded lengths and SHA-256 digests and passed archive CRC checks. The inner IPA matched `SHA256SUMS` and its build record; independent inspection confirmed both unsigned arm64 bundles at **0.1.9/build 10**, the existing app/extension identifiers, embedded action configuration, shared JavaScript/privacy resources and compiled native icon.
+
+All **20 production-source hashes** match source `927b2f763bbfd3df281ecd1d4725302a1f6a5fd1`. Relative to 0.1.8, the only new or changed production files are `HLSPlaylist.swift`, `HLSVideoDownload.swift`, `ActionViewController.swift` and `SafariDownloadTransfer.swift`; there are no production-source deletions. All **13 icon/source-asset hashes are unchanged**, and all **six native icon PNGs match the reviewed 0.1.8 output byte for byte**. The actual IPA's compiled catalog SHA-256 is `f1d73b7a955400fb17f0605779af9f6b96c868e92eb28c1c4df1ede783683be0`; its native layered hierarchy and dark appearance passed inspection. The downloaded HLS runtime evidence agrees with the successful log and the sample-preservation result above.
+
 ### Release gate and remaining device checks
 
-The gate must retain earlier browser/input/core coverage, simulator and device app-and-extension builds, strict IPA inspection and all six native icon renders, then add parser and native transfer/remux coverage for this new path. Before delivery, record the actual source commit, run, test results, output checks and downloaded IPA checksum here. Earlier passing counts below apply only to their recorded releases.
+The completed Apple gate retains earlier browser/input/core coverage, simulator and device app-and-extension builds, strict IPA inspection and all six native icon renders, with additional parser and native transfer/remux coverage. Independent downloaded-file checks passed, and the unsigned IPA is ready for personal signing. Earlier passing counts below apply only to their recorded releases.
 
 The remaining physical-phone check is to update with the verified 0.1.9 IPA, keep Save with Dylan, share the same individual post through Safari's page menu, and confirm a complete exported MP4 with expected picture, audio, duration and synchronization. Cancel, interruption, unsupported-format errors and Files export also require device checks. The original screenshot's undisclosed manifest remains unverified.
 

@@ -1,11 +1,8 @@
 name: Build private iPhone IPA
 
-# One-time private release build for the reviewed Safari HLS branch.
+# Intentionally manual: pushing code does not start a billable macOS job.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - build/ios-0.1.9-safari-hls
 
 permissions:
   contents: read

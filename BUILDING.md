@@ -2,11 +2,11 @@
 
 This native iPhone project targets iOS 17 or later and uses Swift 5 language mode with Apple's SwiftUI, UIKit, WebKit, Foundation, AVFoundation and JavaScriptCore. The downloader runs on the phone; the build computer is not a download server.
 
-**Version 0.1.9, app build 10** adds foreground assembly of the selected X post's unencrypted fMP4 HLS VOD in Safari's Save with Dylan action. Source fragments are downloaded on the phone and exported to MP4 with native passthrough, preserving compressed video/audio quality. The approved adaptive icon, app name, identifiers and saved-data layout are retained. **The 0.1.9 Apple build, native tests and downloaded-artifact checks are pending.** Earlier release evidence below does not verify the new code.
+**Version 0.1.9, app build 10** adds foreground assembly of the selected X post's unencrypted fMP4 HLS VOD in Safari's Save with Dylan action. Source fragments are downloaded on the phone and exported to MP4 with native passthrough, preserving compressed video/audio quality. The approved adaptive icon, app name, identifiers and saved-data layout are retained. **The 0.1.9 Apple build and downloaded-artifact checks passed in build #17.** This unsigned IPA is ready for the existing personal-signing setup; the user's exact source and physical-phone download remain unverified.
 
 ## Updating the installed app to 0.1.9
 
-1. After the release gate passes, save `DylanDownloader-0.1.9-unsigned.ipa` to **Files** on the iPhone.
+1. Save `DylanDownloader-0.1.9-unsigned.ipa` to **Files** on the iPhone.
 2. Import it from **AltStore Classic → My Apps** using the existing account and signing setup.
 3. **Keep the app extension** if AltStore asks. Removing it removes Save with Dylan from browser Share actions. An extension consumes an additional App ID under AltStore's documented [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open Dylan Downloader once. In Safari, open the post and use the **page-menu button to the left of the address bar → Share → Save with Dylan** (or the toolbar Share button in other layouts). X's **Share post via…** sends only a URL. Chrome's address-bar Share can look up public files. Select an available source, tap **Download file**, keep the action open, then **Save to Files**.
@@ -19,7 +19,7 @@ The new path applies only to the Safari action's open-page result for the unique
 
 MPEG-TS, DASH, blob-only players, encrypted streams, unfinished/live playlists and unsupported timeline or initialization changes fail explicitly. The containing app's background queue and browser stream support are unchanged. The existing scanner and exact-post ownership rules are retained; no Safari credentials, new login, hosted media server or third-party runtime dependency is introduced.
 
-The required release gate retains earlier core/browser/input tests, both simulator and device app-and-extension compilations, strict IPA checks and all six native icon renders. New parser and native transfer/remux checks must cover the supported stream path and its rejection/cancellation cases. Actual counts, source commit, checksum and run evidence will be recorded in `VERIFICATION.md` after a successful build. A green native fixture cannot establish that the user's undisclosed X manifest or their physical iPhone download succeeds.
+The completed release gate retains earlier core/browser/input tests, both simulator and device app-and-extension compilations, strict IPA checks and all six native icon renders. It adds 16 portable parser/policy tests and nine native HLS tests covering assembly, byte ranges, missing/truncated media, required audio, cancellation, redirects and unsupported MPEG-TS. All 82 portable and 24 native tests passed. `VERIFICATION.md` records the exact source and evidence. A green native fixture cannot establish that the user's undisclosed X manifest or their physical iPhone download succeeds.
 
 ## Retained adaptive icon, introduced in 0.1.8
 
@@ -38,6 +38,16 @@ To choose the appearance after installing, hold an empty Home Screen area and se
 The existing Safari scanner still reads only bounded media metadata from the open page. Complete-file transfers validate the actual response, reject pictures masquerading as videos and preserve bytes. The new HLS path changes the MP4 container while passing compressed tracks through without re-encoding. Both export through Files. The extension stays under `PlugIns/` with identifier `app.dylan.downloader.safari-action`, `APPLICATION_EXTENSION_API_ONLY=YES`, and no App Groups or private app-launch trick.
 
 The required gate includes all earlier parser/file-validation and native WebKit/browser tests plus shared-link core tests and five native input/policy tests. The latter exercise URL representations, preferred page payloads, invalid/ambiguous input, timeout/cancellation, and video discovery after many pictures. Both app and action must compile for simulator and iPhone, and the IPA must pass strict checks of metadata, executables and shared resources. Matching Chrome's input shape does not prove physical Chrome Share dispatch or the user's authenticated media access.
+
+## Verified build: 0.1.9
+
+[Build #17](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41002874603), source `927b2f763bbfd3df281ecd1d4725302a1f6a5fd1`, passed **82 portable tests and 24 native simulator tests: 106 tests, zero failures**, all six native icon renders and both simulator/device app-and-extension builds. It completed **October 29, 2026 at 11:37:14 PM CDT**, in **11m6s**, using Xcode 26.3 (`17C529`), Swift 6.2.4 and the iOS 26.2 SDK. The first 0.1.9 attempt and test/evidence-only repairs are recorded in `VERIFICATION.md`.
+
+The downloaded `DylanDownloader-0.1.9-unsigned.ipa` is **7,132,098 bytes**, SHA-256 `5b5e3ed30cb4d072b1c7e4ae27f27c65f96c595ee546eff5ce4ac4923e8edd0b`. Its archive checksum/CRC, build record, unsigned app/extension structure, shared resources and compiled native icon passed independent inspection. All **20 production-source hashes** and **13 icon/source-asset hashes** matched. Only the HLS parser/engine and the Safari action/transfer integration are new or changed production files relative to 0.1.8; all icon assets and six native appearance PNGs match that reviewed release.
+
+The native HLS fixture produced a 2-second 160×90 MP4 with video and audio, selected the highest advertised variant and made credential-free requests. All **24 compressed video samples** and their codec matched the source; input/output SHA-256 was `c61c1581e2387d0e20bbce63e3745e4e3daaef99e0dfabd6b713e0728f953953`. This is controlled native-fixture evidence, not a download of the user's undisclosed X source.
+
+Private IPA artifact `12954990367` includes the IPA, checksum file and build record and expires **November 5, 2026 at 10:37:01 PM CST**. Keep the Save with Dylan extension when personally signing. Physical iPhone installation of 0.1.9, export and the exact reported post still require device verification.
 
 ## Previous verified build: 0.1.8
 
@@ -182,7 +192,7 @@ The script validates the project and assets, runs the portable core tests, compi
 
 On success, `dist/` contains:
 
-- `DylanDownloader-0.1.9-unsigned.ipa` — the arm64 iPhone app and embedded browser Share action, ready for your signing tool after successful verification.
+- `DylanDownloader-0.1.9-unsigned.ipa` — the arm64 iPhone app and embedded browser Share action, ready for your signing tool.
 - `SHA256SUMS` — the IPA's SHA-256 checksum.
 - `build-record.json` — the Xcode/Swift/SDK versions, source hashes, and checks that ran. It explicitly records that installation and iPhone behavior are still untested.
 
@@ -228,7 +238,7 @@ Use **AltStore Classic** to sign a personal IPA. Keep the existing Dylan Downloa
 - **Remote AltServer:** [Classic 2.3 and later](https://faq.altstore.io/release-notes/altstore) supports installation and refresh without your home computer running. In AltStore Settings, follow **Set up Remote AltServer**, then connect to **Wi-Fi and LocalDevVPN** as its [official guide](https://faq.altstore.io/altstore-classic/remote-altservers) directs. AltStore's [iOS 27 announcement](https://bsky.app/profile/altstore.io/post/3mviuyldlt22q) confirms fully on-device setup; older systems may require the guide's computer-pairing step.
 - **Your configured home AltServer:** keep it reachable while signing or refreshing. This remains an alternative if you already use it; no Mac is required for the Windows route.
 
-Once 0.1.9 is verified, save its IPA in Files and select it with the add/import control in **AltStore Classic → My Apps**. Open Dylan Downloader after the update. Your media downloads run on the iPhone independently of either signing route.
+Save the verified 0.1.9 IPA in Files and select it with the add/import control in **AltStore Classic → My Apps**. Open Dylan Downloader after the update. Your media downloads run on the iPhone independently of either signing route.
 
 With a free Apple account, AltStore documents a seven-day app expiration and a three-active-app limit. Refresh before expiry using AltStore/AltServer; otherwise the app will stop opening until refreshed. See [AltStore's Getting Started guide](https://faq.altstore.io/altstore-classic/your-altstore) and [active-app limits](https://faq.altstore.io/altstore-classic/activating-apps). Account limits and installation steps can change; follow the current official instructions.
 
