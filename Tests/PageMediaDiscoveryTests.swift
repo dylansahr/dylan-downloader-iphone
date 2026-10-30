@@ -142,4 +142,67 @@ final class PageMediaDiscoveryTests: XCTestCase {
         ["version": 1, "pageURL": page, "title": "Fixture", "mode": mode,
          "postID": postID, "matchedPost": true, "items": rows, "capped": false]
     }
+
+    func testObservedPlayerWithoutSourceRemainsVisibleEvidenceWithoutGuessedURL() throws {
+        var payload = snapshot(page: post, mode: "xPost", rows: [])
+        payload["xVideoState"] = "sourcePending"
+        payload["xVideoCount"] = 1
+        let result = try PageMediaDiscovery.parse(payload)
+        XCTAssertEqual(result.xVideoState, .sourcePending)
+        XCTAssertEqual(result.xVideoCount, 1)
+        XCTAssertTrue(result.candidates.isEmpty)
+        XCTAssertTrue(result.explanation.contains("video player was found"))
+        XCTAssertTrue(SafariPageRecovery.needsPublicVideoLookup(result))
+    }
+
+    func testUnusablePlayerSourceIsNotClaimedToBeAMissingVideo() throws {
+        var payload = snapshot(page: post, mode: "xPost", rows: [[
+            "url": "https://untrusted.example/player", "kind": "video"
+        ]])
+        payload["xVideoState"] = "sourceAvailable"
+        payload["xVideoCount"] = 1
+        let result = try PageMediaDiscovery.parse(payload)
+        XCTAssertEqual(result.xVideoState, .sourceAvailable)
+        XCTAssertTrue(result.candidates.isEmpty)
+        XCTAssertTrue(result.explanation.contains("video player was found"))
+    }
+
+    func testPlayerDiagnosticsAreBoundedAndCannotClaimAnotherPost() throws {
+        var good = snapshot(page: post, mode: "xPost", rows: [])
+        good["xVideoState"] = "sourcePending"
+        good["xVideoCount"] = 1
+        let invalidCounts: [Any] = [true, -1, 0, 1.5, 21, "1"]
+        for badCount in invalidCounts {
+            var bad = good
+            bad["xVideoCount"] = badCount
+            XCTAssertThrowsError(try PageMediaDiscovery.parse(bad))
+        }
+        for change in ["unknown", "none"] {
+            var bad = good
+            bad["xVideoState"] = change
+            XCTAssertThrowsError(try PageMediaDiscovery.parse(bad))
+        }
+        var unmatched = good
+        unmatched["matchedPost"] = false
+        XCTAssertThrowsError(try PageMediaDiscovery.parse(unmatched))
+        for missing in ["xVideoState", "xVideoCount"] {
+            var bad = good
+            bad.removeValue(forKey: missing)
+            XCTAssertThrowsError(try PageMediaDiscovery.parse(bad))
+        }
+    }
+
+    func testMissingArticleAndLegacySnapshotRemainDistinctFromObservedPlayer() throws {
+        var unmatched = snapshot(page: post, mode: "xPost", rows: [])
+        unmatched["matchedPost"] = false
+        unmatched["xVideoState"] = "none"
+        unmatched["xVideoCount"] = 0
+        let unknown = try PageMediaDiscovery.parse(unmatched)
+        XCTAssertEqual(unknown.xVideoState, XPageVideoState.none)
+        XCTAssertEqual(unknown.xVideoCount, 0)
+        XCTAssertTrue(unknown.explanation.contains("could not identify"))
+        let legacy = try PageMediaDiscovery.parse(snapshot(page: post, mode: "xPost", rows: []))
+        XCTAssertNil(legacy.xVideoState)
+        XCTAssertTrue(legacy.candidates.isEmpty)
+    }
 }

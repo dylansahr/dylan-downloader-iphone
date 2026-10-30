@@ -1,8 +1,11 @@
 name: Build private iPhone IPA
 
-# Intentionally manual: pushing code does not start a billable macOS job.
+# One reviewed build branch is enabled temporarily for this authorized release.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - build/ios-0.1.10-photos-discovery
 
 permissions:
   contents: read
@@ -30,7 +33,7 @@ jobs:
         shell: bash
         run: python3 scripts/render_icon_previews.py
 
-      - name: Exercise HLS video assembly, browser sharing, scanner, and reported X link in an iPhone simulator
+      - name: Exercise Photos saving, original video preservation, sharing, and page discovery in an iPhone simulator
         shell: bash
         run: |
           bash scripts/test-browser-runtime.sh --live
@@ -45,7 +48,7 @@ jobs:
         with:
           name: DylanDownloader-iPhone-unsigned-${{ github.run_number }}
           path: |
-            dist/DylanDownloader-0.1.9-unsigned.ipa
+            dist/DylanDownloader-0.1.10-unsigned.ipa
             dist/build-record.json
             dist/SHA256SUMS
           if-no-files-found: error

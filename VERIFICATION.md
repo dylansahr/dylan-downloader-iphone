@@ -1,4 +1,60 @@
-# Verification record — iPhone preview 0.1.9
+# Verification record — iPhone preview 0.1.10
+
+## 0.1.10, app build 11 — browser discovery, Share icon and Photos delivery
+
+**Status: source changes await Apple validation. No verified 0.1.10 IPA is claimed.** The last verified baseline is 0.1.9, build #17; its complete evidence and all earlier history remain unchanged below.
+
+### New user report and limits of the screenshots
+
+The user reports that the installed update worked, then failed to detect a visibly playable X video. New screenshots `IMG_0364.jpeg` and `IMG_0365.jpeg` show the post and Safari's Share sheet, with no Save with Dylan entry visible. The user independently confirms the missing entry and requests that its white-box icon become the approved full-color Kimiko icon. They also require preservation of source quality/all frames and request Photos as the default video/GIF save destination.
+
+The screenshots do not include the app's new no-video message, the exact post URL, the actual shared item representations or the extension installation state. They do not establish a unique root cause or reproduce the undisclosed source. The screenshots are treated as debugging evidence; their pictured account/media is not fetched or reproduced.
+
+### Sharing eligibility and full-color icon
+
+The 0.1.9 extension omitted `NSExtensionActivationDictionaryVersion`. Apple's [activation-key reference](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/AppExtensionKeys.html) documents that the omitted/default version 1 requires all offered asset types to match. Version 2 permits a supported representation alongside unused preview types. The new rule uses version 2 and strict matching true while retaining one webpage/one web URL. It does not add text/image/movie eligibility or a catch-all predicate. The bounded input reader retains its existing page priority, URL validation and preview exclusion.
+
+The same extension bundle now uses `com.apple.share-services`. Apple documents that Share extensions inherit the containing app's icon, while a custom Action extension requires a template image. Reusing the approved app icon provides the full-color Kimiko entry without altering the artwork, adding another extension/App ID or creating a separate icon. [Apple's extension guide](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/ExtensionCreation.html) and [Share guide](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Share.html) also establish that the existing custom UIViewController and Safari preprocessing are supported. The entry moves to the Share sheet's app row, normally labeled Dylan Downloader; the inner window still says Save with Dylan.
+
+Four new native tests inspect the embedded extension, its version/executable/strict activation configuration and matching preprocessing script; exercise a real URL provider with PNG/text representations while asserting the previews are not read; retain page-payload priority among mixed attachments; and reject preview/text-only input. They test bundled metadata and actual input handling, not iOS's private eligibility matcher. The configuration report explicitly records physical Share-sheet visibility as untested. Static project/IPA checks enforce the new extension point, icon inheritance and exact activation keys.
+
+### Quality requirement
+
+Read-only review found no encoder, video resize, target bitrate, frame-rate cap, time scaling or trim range. Complete downloads move the original downloaded file; HLS inserts the full track ranges and uses only native passthrough. Missing/truncated fragments fail, and capacity/unsupported-format errors do not silently select a lower-quality conversion. The retained native HLS test demonstrates 24 compressed input/output video samples with equal SHA-256 and codec, plus audio presence.
+
+This evidence preserves the selected available source; it does not recover an uploader's undisclosed original. HLS selection ranks exposed resolution then bandwidth, not every possible frame-rate/codec tradeoff. Runtime output validation checks track presence, dimensions and duration, while the exact per-sample comparison is a fixture test rather than a production audit of every download. No transfer-engine edits were made solely for the quality assurance response.
+
+### X player detection and exact-post recovery
+
+The scanner now records whether a uniquely owned X player exists, how many were observed, and whether its source is pending or available. Safari preprocessing can wait up to two seconds for a missing article/player source to appear, completes once, and refuses to switch posts if navigation changes during that wait. It prefers an explicitly exposed complete MP4, then a trusted HTTPS HLS source, ahead of a blob URL. Recognized lazy-player containers can supply the existing strict GIF-poster mapping; ordinary thumbnails are never relabeled as videos.
+
+If the exact page still lacks a downloadable video, `SafariPageRecovery` performs one bounded anonymous public lookup. Returned candidates must pass the exact-post and trusted-CDN validation again. No other post or image-only result can replace the requested movie, and a failed lookup retains the original page evidence without a retry. The native browser likewise keeps an observed stream or pending player visible even when public lookup fails; an actually empty snapshot retains the original rate-limit/error message. Its queue remains complete-file-only, with an explicit Safari recovery button for supported X streams.
+
+The Share help screen checks only the app's own embedded extension, expected Share metadata, executable and scanner resource. It distinguishes missing, incomplete and included bundles. Included does not mean enabled or registered in iOS; the instructions direct the user to the app row's **More → Edit**, or to import the complete update with its extension kept. No private system settings are read or changed.
+
+### Photos delivery and source filenames
+
+For eligible media in the browser extension, **Download to Photos** downloads the original and then adds it to Photos after an explicit user tap. **Download for Files** remains a separate choice. Completed videos, GIFs and supported photos in the main app's Downloads list have **Save to Photos**, with **Share file** retained. Repeated taps are disabled while a Photos operation runs; a successful operation is remembered in that view/extension session to avoid duplicate additions. A failed import retains the downloaded file and offers retry or Files.
+
+`PhotoLibrarySaver` requests only add-only access, triggered by the save action. It copies the original file to private temporary staging before awaiting permission, then supplies that file directly to `PHAssetCreationRequest.addResource`, sets its original filename and uses `shouldMoveFile = false`. It neither reads existing Photos assets nor creates a `UIImage`, flattens a GIF, trims a video or invokes an encoder. Cancellation is checked before commitment; after PhotoKit begins the transaction, the app waits for the real outcome because PhotoKit does not provide an import-cancellation API. See Apple's [asset creation documentation](https://developer.apple.com/documentation/photos/phassetcreationrequest) and [add-only access level](https://developer.apple.com/documentation/photos/phaccesslevel/addonly).
+
+Download names now prefer a valid server-supplied or original URL filename, sanitize unsafe path characters, and preserve the source's name as closely as possible. Opaque names acquire the extension identified by the validated response format, so an MP4 is not left with a random unknown suffix. Both the app and browser extension share this policy. An assembled HLS file uses a stable post-based MP4 name because the playlist has no single original media-file name. The change is a filename correction, not a media conversion. No user-supplied media bytes or source-identifying metadata were added to repository fixtures.
+
+### Quality labels and Snapchat video filtering
+
+Candidate metadata can report dimensions, frame rate and bitrate. Quality labels distinguish source-reported information from URL hints and say when resolution is unknown. Display ordering ranks available reported/hinted quality while preserving distinct sources and existing selection IDs; it does not auto-select an unrelated movie or transcode it. Known response MIME types and extensions determine format labels, so an arbitrary identifier suffix is not displayed as a media format.
+
+Recognized Snapchat `/t/` and `/spotlight/` pages use video-focused discovery before deduplication and candidate limits, excluding cover pictures, logos and other page images. The same filter is used for native HTML discovery and the shared browser scanner. This is scoped to recognized video URLs; generic photo downloads retain their existing behavior, and every Snapchat page is not claimed to be supported.
+
+### New regression coverage awaiting Apple execution
+
+The source adds scanner fixtures for lazy players, HLS precedence, bounded hydration and exact-post isolation; core tests for diagnostic payloads, scoped fallback, filenames, quality metadata and Snapchat filtering; native tests for Share-bundle/input behavior and Photos resource handling; and nine recovery/UI-state tests. The latter preserve HLS/pending/blob evidence appropriately, keep a real empty-page rate limit, distinguish extension installation states, suppress repeated Photos taps, and retain the source file after a failed Photos add. New report labels include `safari-discovery-recovery`, `safari-extension-installation` and `photos-save-ui-state`. These are test definitions until the Apple build actually passes; no physical-phone outcome is inferred.
+
+### Required release and device checks
+
+The new source must pass the existing Apple gate plus the new regression coverage before an IPA is delivered. The downloaded IPA must match the build's checksum/source evidence and contain the updated extension with the retained reviewed app icon. Final test counts, source commit, run, artifact digests and readiness for personal signing are pending actual build results.
+
+Physical checks remain: update the existing app while retaining its extension, find the Kimiko entry in Safari's app row, share the same post, verify its complete video/audio/timing, grant add-only Photos permission if offered, and inspect Photos or the explicit Files fallback. No physical-phone success is claimed from metadata or synthetic fixtures alone.
 
 ## 0.1.9, app build 10 — Safari X fMP4 HLS downloads
 

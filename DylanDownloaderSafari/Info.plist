@@ -11,15 +11,18 @@
     <key>CFBundlePackageType</key><string>XPC!</string>
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>NSPhotoLibraryAddUsageDescription</key><string>Save the original video or GIF to Photos when you choose Download to Photos or Save to Photos.</string>
     <key>NSExtension</key>
     <dict>
-        <key>NSExtensionPointIdentifier</key><string>com.apple.ui-services</string>
+        <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
         <key>NSExtensionPrincipalClass</key><string>$(PRODUCT_MODULE_NAME).ActionViewController</string>
         <key>NSExtensionAttributes</key>
         <dict>
             <key>NSExtensionJavaScriptPreprocessingFile</key><string>SafariMedia</string>
             <key>NSExtensionActivationRule</key>
             <dict>
+                <key>NSExtensionActivationDictionaryVersion</key><integer>2</integer>
+                <key>NSExtensionActivationUsesStrictMatching</key><true/>
                 <key>NSExtensionActivationSupportsWebPageWithMaxCount</key><integer>1</integer>
                 <key>NSExtensionActivationSupportsWebURLWithMaxCount</key><integer>1</integer>
             </dict>

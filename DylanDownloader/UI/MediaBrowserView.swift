@@ -8,6 +8,7 @@ struct MediaBrowserView: View {
     let onQueued: () -> Void
     @State private var address = ""
     @State private var showXSignInHelp = false
+    @State private var showSafariHelp = false
     @FocusState private var addressFocused: Bool
 
     var body: some View {
@@ -20,7 +21,16 @@ struct MediaBrowserView: View {
             }
             if let error = model.errorMessage {
                 HStack(alignment: .top, spacing: 8) {
-                    DDNotice(message: error)
+                    VStack(alignment: .leading, spacing: 8) {
+                        DDNotice(message: error)
+                        if let url = model.currentURL, XPostDiscovery.isPostURL(url) {
+                            Button { showSafariHelp = true } label: {
+                                Label("Save from Safari", systemImage: "safari")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(minHeight: 44, alignment: .leading)
+                            }
+                        }
+                    }
                     Button { model.errorMessage = nil } label: {
                         Image(systemName: "xmark").frame(width: 36, height: 44)
                     }
@@ -63,6 +73,9 @@ struct MediaBrowserView: View {
         }
         .sheet(isPresented: $showXSignInHelp) {
             XSignInHelp()
+        }
+        .sheet(isPresented: $showSafariHelp) {
+            SafariDownloadHelp(pageURL: model.currentURL)
         }
     }
 
@@ -161,7 +174,7 @@ struct MediaBrowserView: View {
                 DDInfoNote(
                     icon: "info.circle",
                     title: "Some players don’t expose a file",
-                    message: "HLS, DASH, blob players and DRM-protected media aren’t supported. Account access and the site’s download options still apply."
+                    message: "This browser’s download list saves complete files. For a supported X video stream, tap Share in Safari and choose Dylan’s Kimiko icon. Some players still do not expose a supported source."
                 )
             }
             .padding(28)
@@ -189,7 +202,7 @@ private struct XSignInHelp: View {
                     DDInfoNote(
                         icon: "safari",
                         title: "If sign-in works in Safari",
-                        message: "Open your post in Safari and use Share → Save with Dylan. This update can read available media from that page without a second sign-in here."
+                        message: "Open your post in Safari, tap Share and choose Dylan’s Kimiko icon. Dylan can inspect media exposed by that page without a second sign-in here."
                     )
                     Button { showSafariHelp = true } label: {
                         Label("Save from Safari", systemImage: "square.and.arrow.up")
@@ -250,17 +263,20 @@ private struct BrowserMediaResults: View {
     let onQueued: () -> Void
     @State private var selectedIDs: Set<String> = []
     @State private var isAdding = false
+    @State private var showSafariHelp = false
 
     private var selected: [MediaCandidate] {
         model.candidates.filter { selectedIDs.contains($0.id) && $0.kind != .stream }
     }
 
     private var emptyResultTitle: String {
+        if model.isXScan, model.observedXVideoCount > 0 { return "Video player found" }
         if model.isReelScan { return "No downloadable Reel video found" }
         return model.isXScan ? "The post’s media wasn’t found" : "No source files found"
     }
 
     private var emptyResultMessage: String {
+        if !model.scanDescription.isEmpty { return model.scanDescription }
         if model.isReelScan { return InstagramReelDiscoveryError.noVideo.localizedDescription }
         return model.isXScan
             ? "X didn’t expose a downloadable file for this post. Some media needs an eligible signed-in account or age verification, and some players are unsupported."
@@ -271,9 +287,11 @@ private struct BrowserMediaResults: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    Text(model.scanDescription)
-                        .font(.subheadline)
-                        .foregroundStyle(DDTheme.muted)
+                    if !model.candidates.isEmpty {
+                        Text(model.scanDescription)
+                            .font(.subheadline)
+                            .foregroundStyle(DDTheme.muted)
+                    }
                     if model.candidates.isEmpty {
                         DDPanel {
                             DDInfoNote(
@@ -291,15 +309,24 @@ private struct BrowserMediaResults: View {
                                 message: "X serves this animation as a video. Downloading the MP4 keeps its source quality and frames."
                             )
                         }
-                        Button(action: addSelected) {
-                            HStack(spacing: 10) {
-                                if isAdding { ProgressView().tint(DDTheme.background) }
-                                else { Image(systemName: "arrow.down.to.line") }
-                                Text(isAdding ? "Adding files…" : (selected.isEmpty ? "Choose a file above" : (selected.count == 1 ? "Download selected file" : "Download \(selected.count) files")))
+                        if model.candidates.contains(where: { $0.kind != .stream }) {
+                            Button(action: addSelected) {
+                                HStack(spacing: 10) {
+                                    if isAdding { ProgressView().tint(DDTheme.background) }
+                                    else { Image(systemName: "arrow.down.to.line") }
+                                    Text(isAdding ? "Adding files…" : (selected.isEmpty ? "Choose a file above" : (selected.count == 1 ? "Download selected file" : "Download \(selected.count) files")))
+                                }
                             }
+                            .buttonStyle(DDPrimaryButtonStyle())
+                            .disabled(selected.isEmpty || isAdding)
+                        }
+                    }
+                    if model.isXScan && (model.candidates.isEmpty || model.candidates.contains(where: { $0.kind == .stream })) {
+                        Button { showSafariHelp = true } label: {
+                            Label("Save from Safari", systemImage: "safari")
+                                .frame(minHeight: 44)
                         }
                         .buttonStyle(DDPrimaryButtonStyle())
-                        .disabled(selected.isEmpty || isAdding)
                     }
                     DDInfoNote(
                         icon: "lock.shield",
@@ -329,6 +356,9 @@ private struct BrowserMediaResults: View {
         .interactiveDismissDisabled(isAdding)
         .onAppear(perform: selectFirst)
         .onChange(of: model.candidates.map(\.id)) { _, _ in selectFirst() }
+        .sheet(isPresented: $showSafariHelp) {
+            SafariDownloadHelp(pageURL: model.currentURL)
+        }
     }
 
     private func selectFirst() {
@@ -336,6 +366,7 @@ private struct BrowserMediaResults: View {
         // A Reel page may also contain recommendation videos. No exact
         // ownership is established by this DOM scan, so require a choice.
         if model.isReelScan { return }
+        if let page = model.currentURL, MediaDiscovery.isSnapchatVideoURL(page) { return }
         if model.isXScan {
             if let video = model.candidates.first(where: { $0.kind == .video || $0.kind == .audio }) {
                 selectedIDs = [video.id]
@@ -388,6 +419,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     @Published private(set) var scanDescription = ""
     @Published private(set) var isXScan = false
     @Published private(set) var isReelScan = false
+    @Published private(set) var observedXVideoCount = 0
     @Published var errorMessage: String?
     @Published var showCandidates = false
 
@@ -499,6 +531,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         }
         errorMessage = nil
         candidates = []
+        observedXVideoCount = 0
         isXScan = XPostDiscovery.isPostURL(pageURL)
         isReelScan = MediaDiscovery.isInstagramReelURL(pageURL)
         isScanning = true
@@ -564,20 +597,32 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
                         self.showCandidates = false
                         return
                     }
-                    self.candidates = snapshot.candidates
-                    if !self.candidates.contains(where: { $0.kind != .stream }), let publicDiscoveryError {
-                        // The DOM fallback makes no new request. If it has no
-                        // media, preserve the public lookup's original error,
-                        // particularly a rate limit, instead of suggesting a rescan.
-                        self.errorMessage = publicDiscoveryError.localizedDescription
-                        self.showCandidates = false
-                        return
-                    }
-                    self.scanDescription = snapshot.explanation
-                    self.showCandidates = true
+                    self.receivePageSnapshot(snapshot, publicDiscoveryError: publicDiscoveryError)
                 }
             }
         }
+    }
+
+    /// A failed public lookup must not erase a player observed on the exact
+    /// open post. The app's queue still accepts only complete source files;
+    /// detected streams remain visible with the Safari recovery route.
+    func receivePageSnapshot(_ snapshot: PageMediaResult, publicDiscoveryError: Error? = nil) {
+        candidates = snapshot.candidates
+        isXScan = snapshot.mode == .xPost
+        isReelScan = snapshot.mode == .instagramReel
+        observedXVideoCount = snapshot.xVideoCount
+        scanDescription = snapshot.explanation
+        if candidates.isEmpty, snapshot.xVideoCount == 0, snapshot.xVideoState != .sourcePending,
+           let publicDiscoveryError {
+            errorMessage = publicDiscoveryError.localizedDescription
+            showCandidates = false
+            return
+        }
+        errorMessage = nil
+        if isXScan, candidates.contains(where: HLSDownloadPolicy.canDownload) {
+            scanDescription = "Found this post’s video stream. Open the post in Safari, tap Share and choose Dylan’s Kimiko icon to assemble a supported stream as an MP4. This browser’s download list saves complete files."
+        }
+        showCandidates = true
     }
 
     private func cancelScan() {

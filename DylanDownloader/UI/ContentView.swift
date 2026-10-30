@@ -95,6 +95,14 @@ private struct AddLinkView: View {
         }
     }
 
+    private var requiresVideoChoice: Bool {
+        if isReelResult { return true }
+        if let inspectedURL, MediaDiscovery.isSnapchatVideoURL(inspectedURL) { return true }
+        return candidates.contains { candidate in
+            candidate.sourcePageURL.map(MediaDiscovery.isSnapchatVideoURL) ?? false
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
@@ -108,7 +116,7 @@ private struct AddLinkView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(DDPrimaryButtonStyle())
-                        Text("If you can view this post in Safari, use Share → Save with Dylan there.")
+                        Text("If you can view this post in Safari, tap Share and choose Dylan’s Kimiko plushie icon in the app row.")
                             .font(.footnote)
                             .foregroundStyle(DDTheme.muted)
                     } else if let postURL = failedReelURL {
@@ -236,7 +244,7 @@ private struct AddLinkView: View {
                     .buttonStyle(DDPrimaryButtonStyle())
                     .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isInspecting)
                 }
-                Text("If there’s a choice, pick a file. You can also use Share → Save with Dylan in Chrome or Safari.")
+                Text("If there’s a choice, pick a file. In Chrome or Safari, you can also tap Share and choose Dylan’s Kimiko plushie icon.")
                     .font(.caption)
                     .foregroundStyle(DDTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -343,9 +351,9 @@ private struct AddLinkView: View {
                 guard !Task.isCancelled, inspectionGeneration == generation,
                       inspectedURL == url, link == submittedLink else { return }
                 candidates = found
-                // Reel pages can contain other videos. Keep those choices
-                // unselected rather than assuming the first belongs to the Reel.
-                if !isReelResult, let first = found.first(where: { $0.kind != .stream }) { selectedIDs = [first.id] }
+                // Reel/Snapchat pages can include other videos. Keep these
+                // choices unselected because filtering does not prove ownership.
+                if !requiresVideoChoice, let first = found.first(where: { $0.kind != .stream }) { selectedIDs = [first.id] }
                 didInspect = true
                 if let single = MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: url) {
                     queueCandidates([single])

@@ -388,6 +388,47 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    func testSourceFilenamePreservesServerNameAndOriginalNameThroughGenericRedirect() {
+        let original = URL(string: "https://example.com/My%20Original%20Video.mp4?token=a%2Bb")!
+        let redirected = httpResponse("https://cdn.example.com/download?token=unchanged", mime: "video/mp4")
+        XCTAssertEqual(DownloadDiskStore.sourceFilename(response: redirected, originalURL: original, mimeType: nil), "My Original Video.mp4")
+        let provided = httpResponse("https://cdn.example.com/download", mime: "video/mp4", extra: ["Content-Disposition": "attachment; filename=\"Creator Original Name.mp4\""])
+        XCTAssertEqual(DownloadDiskStore.sourceFilename(response: provided, originalURL: original, mimeType: nil), "Creator Original Name.mp4")
+    }
+
+    func testOpaqueSnapchatCDNFilenameGetsAnActualMediaExtensionWithoutLosingItsName() {
+        let raw = "yRvGnh3tUg3aEsP74u48C.27.IRZXSOY"
+        XCTAssertEqual(DownloadDiskStore.filename(raw, mimeType: "video/mp4"), raw + ".mp4")
+        XCTAssertEqual(DownloadDiskStore.filename("Original.MP4", mimeType: "video/mp4"), "Original.MP4")
+        XCTAssertEqual(DownloadDiskStore.filename("Animation.GIF", mimeType: "image/gif"), "Animation.GIF")
+        XCTAssertEqual(DownloadDiskStore.filename("clip.m4v", mimeType: "video/mp4"), "clip.m4v")
+        let source = URL(string: "https://cf-st.sc-cdn.net/d/" + raw)!
+        XCTAssertEqual(DownloadDiskStore.sourceFilename(response: httpResponse(source.absoluteString, mime: "video/mp4"), originalURL: source, mimeType: nil), raw + ".mp4")
+        XCTAssertEqual(MediaCandidate(url: source, title: "Fixture", kind: .video, mimeType: "video/mp4").formatLabel, "MP4")
+        XCTAssertEqual(MediaCandidate(url: source, title: "Fixture", kind: .video).formatLabel, "Video")
+    }
+
+    func testAssembledVideoUsesAvailablePlaylistNameOrStablePostID() {
+        let post = URL(string: "https://x.com/example/status/2114152161034600804")!
+        let named = MediaCandidate(url: URL(string: "https://video.twimg.com/Holiday%20Clip.m3u8?token=a%2Bb")!, title: "Unrelated display title", kind: .stream, sourcePageURL: post)
+        let generic = MediaCandidate(url: URL(string: "https://video.twimg.com/master.m3u8?token=secret")!, title: "Title", kind: .stream, sourcePageURL: post)
+        XCTAssertEqual(DownloadDiskStore.assembledVideoFilename(for: named), "Holiday Clip.mp4")
+        XCTAssertEqual(DownloadDiskStore.assembledVideoFilename(for: generic), "X-video-2114152161034600804.mp4")
+    }
+
+    func testValidatedOpaqueFileUsesItsSignatureWhenServerOnlySaysBinaryData() throws {
+        try withStorage { disk, root in
+            let opaque = URL(string: "https://cdn.example.com/original.27.OPAQUE")!
+            let candidate = MediaCandidate(url: opaque, title: "Original", kind: .image)
+            let response = httpResponse(opaque.absoluteString, mime: "application/octet-stream", size: tinyGIF.count)
+            let saved = try disk.commit(temporaryURL: temporary(tinyGIF, under: root), item: DownloadItem(candidate: candidate), response: response)
+            XCTAssertEqual(saved.filename, "original.27.OPAQUE.gif")
+            let mp4Header = Data([0, 0, 0, 32]) + Data("ftypisom".utf8) + Data(repeating: 0, count: 20)
+            let local = try temporary(mp4Header, under: root)
+            XCTAssertEqual(DownloadDiskStore.sourceFilename(response: response, originalURL: opaque, mimeType: nil, fileURL: local), "original.27.OPAQUE.mp4")
+        }
+    }
+
     private func httpResponse(_ url: String, mime: String, size: Int? = nil, status: Int = 200, extra: [String: String] = [:]) -> HTTPURLResponse {
         var headers = extra
         headers["Content-Type"] = mime

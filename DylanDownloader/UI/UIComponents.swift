@@ -140,9 +140,9 @@ extension MediaCandidate {
     var ddTypeLabel: String {
         if XPostDiscovery.isGIFVideoURL(url) { return "X GIF · MP4 original" }
         if url.pathExtension.lowercased() == "gif" || mimeType?.lowercased() == "image/gif" { return "GIF image" }
-        let ext = url.pathExtension.uppercased()
-        if !ext.isEmpty && ext.count <= 8 && kind != .stream { return "\(kind.ddLabel) · \(ext)" }
-        return kind.ddLabel
+        let format = formatLabel
+        return format.caseInsensitiveCompare(kind.ddLabel) == .orderedSame
+            ? kind.ddLabel : "\(kind.ddLabel) · \(format)"
     }
 }
 
@@ -168,6 +168,17 @@ struct MediaCandidateRow: View {
                     Text(candidate.ddTypeLabel)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(candidate.kind == .stream ? DDTheme.warning : DDTheme.mint)
+                    if let quality = candidate.quality {
+                        Text(quality.displayLabel)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(DDTheme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                    } else if candidate.kind == .video || candidate.kind == .stream {
+                        Text("Resolution not reported")
+                            .font(.caption)
+                            .foregroundStyle(DDTheme.muted)
+                    }
                     Text(candidate.url.host ?? candidate.url.scheme ?? "Source")
                         .font(.caption)
                         .foregroundStyle(DDTheme.muted)
@@ -178,7 +189,9 @@ struct MediaCandidateRow: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     if candidate.kind == .stream {
-                        Text("This playback source cannot be saved by this version. Look for a direct file or the site’s own download option.")
+                        Text(HLSDownloadPolicy.canDownload(candidate)
+                             ? "Save this X stream from Safari: tap Share, then Dylan’s Kimiko icon. This download list accepts complete files."
+                             : "This download list accepts complete files. Some playback sources do not expose a supported download.")
                             .font(.caption)
                             .foregroundStyle(DDTheme.warning)
                             .fixedSize(horizontal: false, vertical: true)
@@ -200,9 +213,9 @@ struct MediaCandidateRow: View {
         }
         .buttonStyle(.plain)
         .disabled(candidate.kind == .stream)
-        .accessibilityLabel("\(candidate.ddTitle), \(candidate.ddTypeLabel), \(candidate.url.host ?? "source")")
-        .accessibilityValue(candidate.kind == .stream ? "Unsupported playback stream" : (isSelected ? "Selected" : "Not selected"))
-        .accessibilityHint(candidate.kind == .stream ? "Choose a direct media file instead." : "Double tap to change selection.")
+        .accessibilityLabel("\(candidate.ddTitle), \(candidate.ddTypeLabel), \(candidate.quality?.displayLabel ?? ""), \(candidate.url.host ?? "source")")
+        .accessibilityValue(candidate.kind == .stream ? "Playback stream" : (isSelected ? "Selected" : "Not selected"))
+        .accessibilityHint(candidate.kind == .stream ? "Use Safari’s Share menu to check supported X streams." : "Double tap to change selection.")
         .contextMenu {
             Button {
                 UIPasteboard.general.url = candidate.url
@@ -233,10 +246,10 @@ struct CandidateSelectionList: View {
                     .frame(minHeight: 44)
                 }
             }
-            Text("Choose the file you want. Different links may be different sizes or versions.")
+            Text("Higher reported resolutions appear first. Choose the file you want; quality labels describe the source and do not change it.")
                 .font(.footnote)
                 .foregroundStyle(DDTheme.muted)
-            ForEach(candidates) { candidate in
+            ForEach(MediaQuality.orderedCandidates(candidates)) { candidate in
                 MediaCandidateRow(candidate: candidate, isSelected: selectedIDs.contains(candidate.id)) {
                     if selectedIDs.contains(candidate.id) { selectedIDs.remove(candidate.id) }
                     else { selectedIDs.insert(candidate.id) }

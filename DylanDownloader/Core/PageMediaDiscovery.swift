@@ -5,12 +5,32 @@ enum PageMediaMode: String, Sendable {
     case xPost, instagramReel, generic
 }
 
+/// A player can be visible before X attaches its media source. This describes
+/// observed page state; it never authorizes a guessed download URL.
+enum XPageVideoState: String, Sendable {
+    case none, sourcePending, sourceAvailable
+}
+
 struct PageMediaResult: Sendable {
     let pageURL: URL
     let candidates: [MediaCandidate]
     let mode: PageMediaMode
     let explanation: String
     let capped: Bool
+    let xVideoState: XPageVideoState?
+    let xVideoCount: Int
+
+    init(pageURL: URL, candidates: [MediaCandidate], mode: PageMediaMode,
+         explanation: String, capped: Bool, xVideoState: XPageVideoState? = nil,
+         xVideoCount: Int = 0) {
+        self.pageURL = pageURL
+        self.candidates = candidates
+        self.mode = mode
+        self.explanation = explanation
+        self.capped = capped
+        self.xVideoState = xVideoState
+        self.xVideoCount = xVideoCount
+    }
 }
 
 enum PageMediaDiscoveryError: LocalizedError, Equatable {
@@ -73,6 +93,9 @@ enum PageMediaDiscovery {
         guard mode == expectedMode else { throw PageMediaDiscoveryError.invalidPayload }
 
         let candidates: [MediaCandidate]
+        var matchedXPost: Bool?
+        var xVideoState: XPageVideoState?
+        var xVideoCount = 0
         if mode == .xPost {
             guard rows.count <= 20,
                   let postID = XPostDiscovery.postID(for: pageURL),
@@ -80,16 +103,36 @@ enum PageMediaDiscovery {
                   let matchedPost = boolean(payload["matchedPost"]) else {
                 throw PageMediaDiscoveryError.invalidPayload
             }
+            matchedXPost = matchedPost
+            // Older snapshots do not have player diagnostics. If supplied,
+            // both fields must be well-formed and belong to the matched post.
+            if payload["xVideoState"] != nil || payload["xVideoCount"] != nil {
+                guard let rawState = payload["xVideoState"] as? String,
+                      let state = XPageVideoState(rawValue: rawState),
+                      let count = payload["xVideoCount"] as? NSNumber,
+                      CFGetTypeID(count) != CFBooleanGetTypeID(),
+                      count.doubleValue == Double(count.intValue),
+                      (0...20).contains(count.intValue),
+                      (state == .none) == (count.intValue == 0),
+                      matchedPost || (state == .none && count.intValue == 0) else {
+                    throw PageMediaDiscoveryError.invalidPayload
+                }
+                xVideoState = state
+                xVideoCount = count.intValue
+            }
             // A missing/ambiguous article is an honest empty result. Rows from
             // such a snapshot are never allowed to fall back to generic media.
             candidates = matchedPost ? parseXRows(rows, pageURL: pageURL, postID: postID) : []
         } else {
-            candidates = parseGenericRows(rows, pageURL: pageURL, reelOnly: mode == .instagramReel)
+            candidates = parseGenericRows(rows, pageURL: pageURL,
+                                          reelOnly: mode == .instagramReel || MediaDiscovery.isSnapchatVideoURL(pageURL))
         }
-        var explanation = explanation(for: candidates, mode: mode, pageURL: pageURL)
+        var explanation = explanation(for: candidates, mode: mode, pageURL: pageURL,
+                                      matchedXPost: matchedXPost, xVideoState: xVideoState)
         if capped, mode != .xPost { explanation += " Showing the first 250 sources." }
         return PageMediaResult(pageURL: pageURL, candidates: candidates, mode: mode,
-                               explanation: explanation, capped: capped)
+                               explanation: explanation, capped: capped,
+                               xVideoState: xVideoState, xVideoCount: xVideoCount)
     }
 
     static func isInstagramSignInURL(_ url: URL) -> Bool {
@@ -108,7 +151,7 @@ enum PageMediaDiscovery {
     }
 
     private static func parseGenericRows(_ rows: [[String: Any]], pageURL: URL, reelOnly: Bool) -> [MediaCandidate] {
-        var seen: Set<String> = []
+        var seen: [String: Int] = [:]
         var result: [MediaCandidate] = []
         for row in rows {
             // Preserve source origin before MIME/extension inference: a Reel
@@ -125,7 +168,6 @@ enum PageMediaDiscovery {
                 guard let safe = try? MediaDiscovery.validatedURL(rawURL), safe.scheme == "https" else { continue }
                 url = safe
             }
-            guard seen.insert(url.absoluteString).inserted else { continue }
             let mime = (row["mime"] as? String).map { String($0.prefix(150)) }
             var kind = MediaDiscovery.kind(for: url, mimeType: mime)
             if isBlob { kind = .stream }
@@ -135,9 +177,21 @@ enum PageMediaDiscovery {
             }
             let title = DownloadPolicy.cleanTitle(String((row["title"] as? String ?? "").prefix(300)))
             let source = (row["sourceURL"] as? String).flatMap { try? MediaDiscovery.validatedURL($0) } ?? pageURL
-            result.append(MediaCandidate(url: url, title: title, kind: kind, sourcePageURL: source, mimeType: mime))
+            let quality = kind == .video || kind == .stream || url.pathExtension.lowercased() == "gif"
+                ? MediaQuality.from(payload: row["quality"] as? [String: Any] ?? [:], url: url) : nil
+            var candidate = MediaCandidate(url: url, title: title, kind: kind, sourcePageURL: source, mimeType: mime, quality: quality)
+            if let index = seen[url.absoluteString] {
+                let richer = result[index].quality.map { $0.merged(with: quality) } ?? quality
+                if result[index].kind == .file && candidate.kind != .file {
+                    candidate.quality = richer
+                    result[index] = candidate
+                } else { result[index].quality = richer }
+                continue
+            }
+            seen[url.absoluteString] = result.count
+            result.append(candidate)
         }
-        return MediaDiscovery.reelCandidates(in: result, pageURL: pageURL)
+        return MediaQuality.orderedCandidates(MediaDiscovery.reelCandidates(in: result, pageURL: pageURL))
     }
 
     private static func parseXRows(_ rows: [[String: Any]], pageURL: URL, postID: String) -> [MediaCandidate] {
@@ -182,14 +236,24 @@ enum PageMediaDiscovery {
         return output
     }
 
-    private static func explanation(for candidates: [MediaCandidate], mode: PageMediaMode, pageURL: URL) -> String {
+    private static func explanation(for candidates: [MediaCandidate], mode: PageMediaMode, pageURL: URL,
+                                    matchedXPost: Bool? = nil, xVideoState: XPageVideoState? = nil) -> String {
         switch mode {
         case .xPost:
             if candidates.isEmpty {
-                return "X didn’t expose a file for this post. Profile pictures and other posts were ignored."
+                if matchedXPost == false {
+                    return "The scanner could not identify this post’s media on the page yet. Let the individual post finish loading, play the video, then share the Safari page again."
+                }
+                if xVideoState == .sourcePending {
+                    return "A video player was found in this post, but X has not exposed its source yet. Close this panel, play the video in Safari for a moment, then share the page again."
+                }
+                if xVideoState == .sourceAvailable {
+                    return "A video player was found in this post, but its current source is not a supported downloadable file. Play it in Safari, then share the page again."
+                }
+                return "No downloadable source was exposed in this scan. If this post shows a video, play it in Safari, then share the page again."
             }
             if !candidates.contains(where: { $0.kind != .stream }) {
-                return "This post exposes only an in-browser player or playback stream. This version cannot save it as a complete video."
+                return "This post has a video player or playback stream. Save with Dylan in Safari can assemble supported HLS streams; an in-browser-only player may still need to expose a downloadable source."
             }
             if candidates.contains(where: { $0.kind == .video && !XPostDiscovery.isGIFVideoURL($0.url) }) {
                 return "Found this post’s player file. This is the exposed source; a higher-quality version may exist."

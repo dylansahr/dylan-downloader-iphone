@@ -71,21 +71,42 @@ xcrun simctl bootstatus "$simulator_id" -b
 # repeated locally. The workflow uploads this entire directory even on failure.
 result_bundle="$output_dir/BrowserRuntime-$(date -u +%Y%m%dT%H%M%SZ).xcresult"
 printf '%s\n' "$result_bundle" > "$output_dir/result-bundle-path.txt"
-set +e
-xcodebuild \
+build_arguments=(
   -project "$project_root/DylanDownloader.xcodeproj" \
   -scheme "$scheme" \
   -configuration Debug \
   -destination "platform=iOS Simulator,id=$simulator_id" \
   -destination-timeout 60 \
   -derivedDataPath "$project_root/build/DerivedData-browser-runtime" \
-  -resultBundlePath "$result_bundle" \
   -parallel-testing-enabled NO \
   -maximum-concurrent-test-simulator-destinations 1 \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
-  test 2>&1 | tee "$output_dir/xcodebuild-browser-runtime.log"
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=
+)
+set +e
+xcodebuild "${build_arguments[@]}" build-for-testing 2>&1 | tee "$output_dir/xcodebuild-browser-runtime.log"
 test_status=${PIPESTATUS[0]}
 set -e
+if [[ "$test_status" -eq 0 ]]; then
+  # Only this disposable simulator test host receives read access. Production
+  # bundles request add-only access and never read the user's Photos library.
+  test_app="$project_root/build/DerivedData-browser-runtime/Build/Products/Debug-iphonesimulator/DylanDownloader.app"
+  python3 - "$test_app/Info.plist" <<'PY'
+from pathlib import Path
+import plistlib
+import sys
+path = Path(sys.argv[1])
+info = plistlib.loads(path.read_bytes())
+info['NSPhotoLibraryUsageDescription'] = 'Read only synthetic test assets in this disposable simulator to verify original video and GIF bytes.'
+path.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+PY
+  xcrun simctl install "$simulator_id" "$test_app"
+  xcrun simctl privacy "$simulator_id" grant photos app.dylan.downloader
+  xcrun simctl privacy "$simulator_id" grant photos-add app.dylan.downloader
+  set +e
+  xcodebuild "${build_arguments[@]}" -resultBundlePath "$result_bundle" test-without-building 2>&1 | tee -a "$output_dir/xcodebuild-browser-runtime.log"
+  test_status=${PIPESTATUS[0]}
+  set -e
+fi
 
 python3 - "$output_dir/xcodebuild-browser-runtime.log" "$output_dir" "$test_status" "$scheme" <<'PY'
 import json
@@ -118,6 +139,12 @@ expected = {
     'shared-url-input', 'shared-page-precedence', 'shared-input-invalid',
     'shared-input-cancel', 'shared-link-video-policy',
     'hls-vod-passthrough',
+    'share-action-configuration', 'shared-mixed-representations',
+    'shared-page-with-previews', 'shared-previews-rejected',
+    'x-source-precedence', 'x-lazy-player', 'x-post-ownership',
+    'x-delayed-source', 'x-bounded-retry',
+    'safari-discovery-recovery', 'safari-extension-installation', 'photos-save-ui-state',
+    'generic-quality-choices', 'photos-gif-original', 'photos-video-original', 'photos-save-policy',
 }
 if scheme == 'BrowserRuntimeDiagnostics':
     expected |= {'legacy-default-wk-x-baseline', 'production-https-control', 'production-reported-x-post'}

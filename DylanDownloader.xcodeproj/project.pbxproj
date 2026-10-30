@@ -54,6 +54,13 @@
 			"path" = "DylanDownloader/Core/MediaDiscovery.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"D78E088CBDC7501831DB61A9" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "MediaQuality.swift";
+			"path" = "DylanDownloader/Core/MediaQuality.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"02B106EC21F1D9C0A659E500" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -66,6 +73,20 @@
 			"lastKnownFileType" = "sourcecode.swift";
 			"name" = "PageMediaDiscovery.swift";
 			"path" = "DylanDownloader/Core/PageMediaDiscovery.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"C0243217CFB26610EC6220E7" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "PhotoLibrarySaver.swift";
+			"path" = "DylanDownloader/Core/PhotoLibrarySaver.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"67065206B08EF3310A72CA71" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "SafariPageRecovery.swift";
+			"path" = "DylanDownloader/Core/SafariPageRecovery.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"6D32DD78BA89668DEBBDD794" = {
@@ -187,11 +208,39 @@
 			"path" = "RuntimeTests/BrowserRuntimeTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"BE3E0BFFED254F0C94775491" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "ExtensionActivationTests.swift";
+			"path" = "RuntimeTests/ExtensionActivationTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"08AFAFF38FA968D72D4B4B3D" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"name" = "HLSVideoDownloadTests.swift";
 			"path" = "RuntimeTests/HLSVideoDownloadTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"6E6B743E28F30107BA36157F" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "PhotoLibrarySaveTests.swift";
+			"path" = "RuntimeTests/PhotoLibrarySaveTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"2FCD21DB5934F5A16BB97859" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "SafariRecoveryTests.swift";
+			"path" = "RuntimeTests/SafariRecoveryTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"38C3EF072E3613DD438A76F2" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "XPageScannerTests.swift";
+			"path" = "RuntimeTests/XPageScannerTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"81F31879437340D5CD6ED968" = {
@@ -223,8 +272,11 @@
 				"52453B51D0AEB19F3C9E53FA",
 				"5DDB4B8239F3FAE1D34928A0",
 				"3EC80E05CF4921DF892B770B",
+				"D78E088CBDC7501831DB61A9",
 				"02B106EC21F1D9C0A659E500",
 				"6AB91433A9ACAECE62B251A3",
+				"C0243217CFB26610EC6220E7",
+				"67065206B08EF3310A72CA71",
 				"6D32DD78BA89668DEBBDD794",
 				"57BEE9DCF6E06B1B5DA62B0B",
 				"FBE49544A63B25BE9CB029D1",
@@ -282,7 +334,11 @@
 			"isa" = "PBXGroup";
 			"children" = (
 				"268556FBD6E377103FACC17F",
+				"BE3E0BFFED254F0C94775491",
 				"08AFAFF38FA968D72D4B4B3D",
+				"6E6B743E28F30107BA36157F",
+				"2FCD21DB5934F5A16BB97859",
+				"38C3EF072E3613DD438A76F2",
 			);
 			"name" = "RuntimeTests";
 			"sourceTree" = "<group>";
@@ -327,6 +383,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "3EC80E05CF4921DF892B770B";
 		};
+		"8C7A2B88D282A15B0AED0502" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "D78E088CBDC7501831DB61A9";
+		};
 		"B8088BD3AA9475A7CD753779" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "02B106EC21F1D9C0A659E500";
@@ -334,6 +394,14 @@
 		"2B6128DB37CE0E5918F5A75B" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "6AB91433A9ACAECE62B251A3";
+		};
+		"5EF529F9486717A958D562C1" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "C0243217CFB26610EC6220E7";
+		};
+		"0FE7724FBB18DD3CA4946ED1" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "67065206B08EF3310A72CA71";
 		};
 		"2E5ABB8CD7E4FB3706AB7AA7" = {
 			"isa" = "PBXBuildFile";
@@ -400,8 +468,11 @@
 				"4FF2B8FB95163BE9A860ABE3",
 				"25D080B5C3E602A6F195D746",
 				"41FB3783E4689B26C68A68A7",
+				"8C7A2B88D282A15B0AED0502",
 				"B8088BD3AA9475A7CD753779",
 				"2B6128DB37CE0E5918F5A75B",
+				"5EF529F9486717A958D562C1",
+				"0FE7724FBB18DD3CA4946ED1",
 				"2E5ABB8CD7E4FB3706AB7AA7",
 				"A9B8CF0A26562C43C10011E0",
 				"A3F81EF6CD0E8734ECE41D94",
@@ -460,6 +531,18 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "6D32DD78BA89668DEBBDD794";
 		};
+		"D5C26C6A91B07930F7000391" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "67065206B08EF3310A72CA71";
+		};
+		"0448CF5A040B6F3B2034903A" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "D78E088CBDC7501831DB61A9";
+		};
+		"E79B3CC122E3E018682E1392" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "C0243217CFB26610EC6220E7";
+		};
 		"A2A6A255FCED71796C2B643D" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "52453B51D0AEB19F3C9E53FA";
@@ -495,6 +578,9 @@
 				"4F867F58C130794438D87BCB",
 				"78A152612619D11EDEE23815",
 				"FB751BFA5B5583ACF71CE1A6",
+				"D5C26C6A91B07930F7000391",
+				"0448CF5A040B6F3B2034903A",
+				"E79B3CC122E3E018682E1392",
 				"A2A6A255FCED71796C2B643D",
 				"DC0E282A8501F2CA337D895E",
 				"C1A3162DDE586F0F61A29BD3",
@@ -542,16 +628,36 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "268556FBD6E377103FACC17F";
 		};
+		"F81EDE83C89003FD50B832BA" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "BE3E0BFFED254F0C94775491";
+		};
 		"440A2D8B2C662CB9D551D61E" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "08AFAFF38FA968D72D4B4B3D";
+		};
+		"EC2B19261BB093D616A8D8F0" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "6E6B743E28F30107BA36157F";
+		};
+		"C780A803167C14462469B787" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "2FCD21DB5934F5A16BB97859";
+		};
+		"787386DFFED0E50BFFFE0A51" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "38C3EF072E3613DD438A76F2";
 		};
 		"74E4851FCB755ACDB71D1905" = {
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = 2147483647;
 			"files" = (
 				"B7AD79256C8B70C790020CB5",
+				"F81EDE83C89003FD50B832BA",
 				"440A2D8B2C662CB9D551D61E",
+				"EC2B19261BB093D616A8D8F0",
+				"C780A803167C14462469B787",
+				"787386DFFED0E50BFFFE0A51",
 			);
 			"runOnlyForDeploymentPostprocessing" = 0;
 		};
@@ -597,7 +703,7 @@
 				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
 				"ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME" = "AccentColor";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "10";
+				"CURRENT_PROJECT_VERSION" = "11";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloader/Info.plist";
@@ -605,7 +711,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"MARKETING_VERSION" = "0.1.9";
+				"MARKETING_VERSION" = "0.1.10";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "app.dylan.downloader";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -622,8 +728,8 @@
 			"buildSettings" = {
 				"APPLICATION_EXTENSION_API_ONLY" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "10";
-				"MARKETING_VERSION" = "0.1.9";
+				"CURRENT_PROJECT_VERSION" = "11";
+				"MARKETING_VERSION" = "0.1.10";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloaderSafari/Info.plist";
@@ -696,7 +802,7 @@
 				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
 				"ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME" = "AccentColor";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "10";
+				"CURRENT_PROJECT_VERSION" = "11";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloader/Info.plist";
@@ -704,7 +810,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"MARKETING_VERSION" = "0.1.9";
+				"MARKETING_VERSION" = "0.1.10";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "app.dylan.downloader";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -721,8 +827,8 @@
 			"buildSettings" = {
 				"APPLICATION_EXTENSION_API_ONLY" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
-				"CURRENT_PROJECT_VERSION" = "10";
-				"MARKETING_VERSION" = "0.1.9";
+				"CURRENT_PROJECT_VERSION" = "11";
+				"MARKETING_VERSION" = "0.1.10";
 				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "DylanDownloaderSafari/Info.plist";

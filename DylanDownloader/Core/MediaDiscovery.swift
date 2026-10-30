@@ -78,6 +78,16 @@ enum MediaDiscovery {
 
     static func isInstagramReelURL(_ url: URL) -> Bool { instagramReelID(for: url) != nil }
 
+    static func isSnapchatVideoURL(_ url: URL) -> Bool {
+        guard url.absoluteString.utf8.count <= 8_192,
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443,
+              let host = parts.host?.lowercased(), ["snapchat.com", "www.snapchat.com", "story.snapchat.com"].contains(host),
+              parts.percentEncodedPath == parts.path else { return false }
+        return firstCapture(pattern: #"^/(?:spotlight|t)/([A-Za-z0-9_-]{1,128})/?$"#, in: parts.path) != nil
+    }
+
     static func instagramReelID(for url: URL) -> String? {
         guard url.absoluteString.utf8.count <= 8_192,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -92,7 +102,7 @@ enum MediaDiscovery {
     /// as the requested video. Other pages, including photo carousels, retain
     /// their complete result list. The original signed media URLs are kept.
     static func reelCandidates(in candidates: [MediaCandidate], pageURL: URL) -> [MediaCandidate] {
-        guard isInstagramReelURL(pageURL) else { return candidates }
+        guard isInstagramReelURL(pageURL) || isSnapchatVideoURL(pageURL) else { return candidates }
         return candidates.compactMap { reelCandidate($0) }
     }
 
@@ -137,6 +147,7 @@ enum MediaDiscovery {
     static func inspect(_ url: URL, videosOnly: Bool = false) async throws -> [MediaCandidate] {
         let safeURL = try validatedURL(url.absoluteString)
         let requestedReelURL = isInstagramReelURL(safeURL) ? safeURL : nil
+        let requestedSnapchatURL = isSnapchatVideoURL(safeURL) ? safeURL : nil
         if videosOnly, PageMediaDiscovery.isInstagramSignInURL(safeURL) {
             throw DownloaderError.authenticationRequired
         }
@@ -152,7 +163,8 @@ enum MediaDiscovery {
         if directKind == .stream { throw DownloaderError.unsupportedStream }
         let fileExtensions = ["pdf", "zip", "gz", "7z", "rar", "txt", "csv", "json", "epub", "doc", "docx", "xlsx", "pptx"]
         if directKind != .file || fileExtensions.contains(safeURL.pathExtension.lowercased()) {
-            return [MediaCandidate(url: safeURL, title: title(for: safeURL), kind: directKind)]
+            return [MediaCandidate(url: safeURL, title: title(for: safeURL), kind: directKind,
+                                   quality: directKind == .video || safeURL.pathExtension.lowercased() == "gif" ? MediaQuality.from(url: safeURL) : nil)]
         }
         let fetched = try await BoundedPageLoader.fetch(safeURL)
         guard let finalURL = fetched.response.url else { throw DownloaderError.invalidResponse }
@@ -161,6 +173,7 @@ enum MediaDiscovery {
         }
         // Apply the same rule after a short link redirects onto X.
         if XPostDiscovery.isWebsiteURL(finalURL) {
+            guard requestedSnapchatURL == nil else { throw DownloaderError.noMedia }
             guard requestedReelURL == nil else { throw InstagramReelDiscoveryError.noVideo }
             guard XPostDiscovery.isPostURL(finalURL) else { throw XPostDiscoveryError.choosePost }
             return try await XPostDiscovery.inspect(finalURL)
@@ -168,13 +181,18 @@ enum MediaDiscovery {
         if fetched.isDirectFile {
             let detectedKind = kind(for: finalURL, mimeType: fetched.response.mimeType)
             let resolvedKind = detectedKind == .file ? (DownloadDiskStore.sniffKind(fetched.data) ?? .file) : detectedKind
-            let reelPageURL = requestedReelURL ?? (isInstagramReelURL(finalURL) ? finalURL : nil)
+            let reelPageURL = requestedReelURL ?? requestedSnapchatURL
+                ?? (isInstagramReelURL(finalURL) || isSnapchatVideoURL(finalURL) ? finalURL : nil)
             let candidate = MediaCandidate(url: finalURL,
                                            title: DownloadPolicy.cleanTitle(fetched.response.suggestedFilename ?? title(for: finalURL)),
-                                           kind: resolvedKind, sourcePageURL: reelPageURL, mimeType: fetched.response.mimeType)
+                                           kind: resolvedKind, sourcePageURL: reelPageURL, mimeType: fetched.response.mimeType,
+                                           quality: resolvedKind == .video || finalURL.pathExtension.lowercased() == "gif" ? MediaQuality.from(url: finalURL) : nil)
             if let reelPageURL {
                 let found = reelCandidates(in: [candidate], pageURL: reelPageURL)
-                guard !found.isEmpty else { throw InstagramReelDiscoveryError.noVideo }
+                guard !found.isEmpty else {
+                    if isInstagramReelURL(reelPageURL) { throw InstagramReelDiscoveryError.noVideo }
+                    throw DownloaderError.noMedia
+                }
                 return found
             }
             return [candidate]
@@ -217,6 +235,8 @@ enum MediaDiscovery {
         if let requestedURL, let requestedID = instagramReelID(for: requestedURL),
            instagramReelID(for: safePageURL) != requestedID { return [] }
         let isReelPage = isInstagramReelURL(safePageURL)
+        let isVideoPage = isReelPage || isSnapchatVideoURL(safePageURL)
+            || requestedURL.map(isSnapchatVideoURL) == true
         let rawMarkup = replacing(pattern: "(?is)<!--.*?-->", in: html, with: "")
         let markup = replacing(pattern: "(?is)<(script|style)\\b[^>]*>.*?</\\1\\s*>", in: rawMarkup, with: "")
         let pageTitle = firstCapture(pattern: "(?is)<title\\b[^>]*>(.*?)</title\\s*>", in: markup)
@@ -229,16 +249,19 @@ enum MediaDiscovery {
         }
         var output: [MediaCandidate] = []
         var seen: [String: Int] = [:]
-        func append(_ raw: String?, kind suggestedKind: MediaKind?, mime: String? = nil, title candidateTitle: String? = nil) {
-            if isReelPage, suggestedKind == .image || suggestedKind == .audio { return }
-            guard output.count < DownloadPolicy.maximumCandidates, let raw = raw,
+        func append(_ raw: String?, kind suggestedKind: MediaKind?, mime: String? = nil,
+                    title candidateTitle: String? = nil, quality: MediaQuality? = nil) {
+            if isVideoPage, suggestedKind == .image || suggestedKind == .audio { return }
+            guard let raw = raw,
                   let resolved = resolve(raw, relativeTo: baseURL) else { return }
             let inferred = kind(for: resolved, mimeType: mime)
             let resolvedKind = inferred == .stream ? MediaKind.stream : (suggestedKind ?? inferred)
             var candidate = MediaCandidate(url: resolved,
                                            title: DownloadPolicy.cleanTitle(candidateTitle ?? pageTitle, fallback: title(for: resolved)),
-                                           kind: resolvedKind, sourcePageURL: safePageURL, mimeType: mime)
-            if isReelPage {
+                                           kind: resolvedKind, sourcePageURL: safePageURL, mimeType: mime,
+                                           quality: resolvedKind == .video || resolvedKind == .stream || resolved.pathExtension.lowercased() == "gif"
+                                            ? (quality ?? MediaQuality.from(url: resolved)) : nil)
+            if isVideoPage {
                 // Filter before inserting or counting a row. Covers and page
                 // images cannot exhaust the cap before the video is reached.
                 guard let accepted = reelCandidate(candidate) else { return }
@@ -249,9 +272,12 @@ enum MediaDiscovery {
                 candidate = accepted
             }
             if let index = seen[candidate.id] {
+                let richer = output[index].quality.map { $0.merged(with: candidate.quality) } ?? candidate.quality
                 if output[index].kind == .file && candidate.kind != .file { output[index] = candidate }
+                output[index].quality = richer
                 return
             }
+            guard output.count < DownloadPolicy.maximumCandidates else { return }
             seen[candidate.id] = output.count
             output.append(candidate)
         }
@@ -264,6 +290,10 @@ enum MediaDiscovery {
             }
         }
         let mediaTitle = metadata["og:title"]?.first ?? pageTitle
+        let ogVideoURLs = Set(["og:video", "og:video:url", "og:video:secure_url"].flatMap { metadata[$0] ?? [] })
+        let ogQuality = ogVideoURLs.count == 1 ? MediaQuality.from(attributes: [
+            "width": metadata["og:video:width"]?.first ?? "", "height": metadata["og:video:height"]?.first ?? ""
+        ]) : nil
         for key in ["og:video", "og:video:url", "og:video:secure_url", "twitter:player:stream"] {
             let mime = key.hasPrefix("twitter") ? metadata["twitter:player:stream:content_type"]?.first : metadata["og:video:type"]?.first
             if ["text/html", "application/xhtml+xml"].contains(DownloadPolicy.mime(mime)) { continue }
@@ -272,7 +302,10 @@ enum MediaDiscovery {
                 // declared media type or actual media extension earns a row.
                 guard let url = resolve(value, relativeTo: baseURL) else { continue }
                 let inferred = kind(for: url, mimeType: mime)
-                if inferred == .video || inferred == .stream { append(value, kind: inferred, mime: mime, title: mediaTitle) }
+                if inferred == .video || inferred == .stream {
+                    append(value, kind: inferred, mime: mime, title: mediaTitle,
+                           quality: key.hasPrefix("og:") ? ogQuality : nil)
+                }
             }
         }
         for key in ["og:audio", "og:audio:url", "og:audio:secure_url"] {
@@ -292,10 +325,13 @@ enum MediaDiscovery {
             switch name {
             case "video", "audio":
                 mediaContext = name == "video" ? .video : .audio
-                append(attrs["src"], kind: mediaContext, mime: attrs["type"])
+                // HTML width/height on <video> describe its layout, not the
+                // coded source. Explicit data-quality metadata is separate.
+                let qualityAttrs = attrs.filter { !["width", "height"].contains($0.key) }
+                append(attrs["src"], kind: mediaContext, mime: attrs["type"], quality: MediaQuality.from(attributes: qualityAttrs))
                 if name == "video" { append(attrs["poster"], kind: .image, title: pageTitle + " · poster") }
             case "source":
-                append(attrs["src"], kind: mediaContext, mime: attrs["type"])
+                append(attrs["src"], kind: mediaContext, mime: attrs["type"], quality: MediaQuality.from(attributes: attrs))
                 for source in srcset(attrs["srcset"]) { append(source, kind: .image, mime: attrs["type"]) }
             case "img":
                 let imageTitle = attrs["alt"].flatMap { $0.isEmpty ? nil : $0 } ?? pageTitle
@@ -305,10 +341,10 @@ enum MediaDiscovery {
             case "link":
                 let rel = (attrs["rel"] ?? "").lowercased().split(separator: " ")
                 if rel.contains("image_src") { append(attrs["href"], kind: .image) }
-                if rel.contains("enclosure") { append(attrs["href"], kind: nil, mime: attrs["type"]) }
+                if rel.contains("enclosure") { append(attrs["href"], kind: nil, mime: attrs["type"], quality: MediaQuality.from(attributes: attrs)) }
             case "a":
                 if let href = attrs["href"], let url = resolve(href, relativeTo: baseURL), kind(for: url) != .file {
-                    append(href, kind: nil, title: attrs["title"])
+                    append(href, kind: nil, title: attrs["title"], quality: MediaQuality.from(attributes: attrs))
                 }
             default: break
             }
@@ -323,9 +359,10 @@ enum MediaDiscovery {
             let candidateKind: MediaKind? = type.contains("videoobject") ? .video : type.contains("audioobject") ? .audio : type.contains("imageobject") ? .image : nil
             let candidateTitle = object["name"] as? String ?? object["headline"] as? String ?? pageTitle
             let mime = object["encodingFormat"] as? String
+            let quality = MediaQuality.from(payload: object)
             let content = object["contentUrl"] ?? object["contentURL"]
-            if let value = content as? String { append(value, kind: candidateKind, mime: mime, title: candidateTitle) }
-            if let values = content as? [String] { for value in values { append(value, kind: candidateKind, mime: mime, title: candidateTitle) } }
+            if let value = content as? String { append(value, kind: candidateKind, mime: mime, title: candidateTitle, quality: quality) }
+            if let values = content as? [String] { for value in values { append(value, kind: candidateKind, mime: mime, title: candidateTitle, quality: quality) } }
             if candidateKind == .image, let url = object["url"] as? String { append(url, kind: .image, mime: mime, title: candidateTitle) }
             for key in object.keys.sorted() {
                 if let child = object[key], child is [String: Any] || child is [Any] { walkJSON(child, depth: depth + 1) }
@@ -338,7 +375,7 @@ enum MediaDiscovery {
                   let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { continue }
             walkJSON(json)
         }
-        return output
+        return MediaQuality.orderedCandidates(output)
     }
 
     static func title(for url: URL) -> String {

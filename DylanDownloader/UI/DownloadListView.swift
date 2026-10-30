@@ -1,6 +1,44 @@
 import SwiftUI
 import UIKit
 
+/// A Photos add operation continues to its real outcome once submitted. One
+/// pending operation and remembered successes prevent repeated taps from
+/// adding duplicate assets while this Downloads view is in use.
+@MainActor
+final class DownloadPhotoSaveState: ObservableObject {
+    typealias SaveOperation = @Sendable (URL) async throws -> String
+    @Published private(set) var savingID: UUID?
+    @Published private(set) var savedIDs: Set<UUID> = []
+    @Published var errorMessage: String?
+    private let saveOperation: SaveOperation
+    private var task: Task<Void, Never>?
+
+    init(saveOperation: @escaping SaveOperation = { try await PhotoLibrarySaver.save($0) }) {
+        self.saveOperation = saveOperation
+    }
+
+    func save(id: UUID, url: URL) {
+        guard savingID == nil, !savedIDs.contains(id) else { return }
+        savingID = id
+        errorMessage = nil
+        let operation = saveOperation
+        task = Task { @MainActor [weak self] in
+            do {
+                _ = try await operation(url)
+                guard let self else { return }
+                self.savedIDs.insert(id)
+                self.savingID = nil
+                self.task = nil
+            } catch {
+                guard let self else { return }
+                self.errorMessage = error.localizedDescription + " The downloaded file is still available; Share file can save a copy to Files."
+                self.savingID = nil
+                self.task = nil
+            }
+        }
+    }
+}
+
 @MainActor
 struct DownloadListView: View {
     @EnvironmentObject private var downloads: DownloadStore
@@ -8,6 +46,7 @@ struct DownloadListView: View {
     @State private var filter = DownloadFilter.all
     @State private var sharedFile: SharedDownloadFile?
     @State private var showClearConfirmation = false
+    @StateObject private var photoSave = DownloadPhotoSaveState()
 
     private enum DownloadFilter: String, CaseIterable, Identifiable {
         case all = "All"
@@ -49,14 +88,24 @@ struct DownloadListView: View {
                 }
                 .pickerStyle(.segmented)
 
+                if let error = photoSave.errorMessage {
+                    DDNotice(message: error)
+                }
+
                 if visibleItems.isEmpty {
                     emptyState
                 } else {
                     LazyVStack(spacing: 14) {
                         ForEach(visibleItems) { item in
+                            let fileURL = downloads.fileURL(for: item)
                             DownloadItemCard(
                                 item: item,
-                                hasFile: downloads.fileURL(for: item) != nil,
+                                hasFile: fileURL != nil,
+                                canSaveToPhotos: fileURL.map(PhotoLibrarySaver.canSave) ?? false,
+                                isSavingToPhotos: photoSave.savingID == item.id,
+                                savedToPhotos: photoSave.savedIDs.contains(item.id),
+                                photoSaveBusy: photoSave.savingID != nil,
+                                saveToPhotos: { saveToPhotos(item) },
                                 share: { share(item) },
                                 cancel: { downloads.cancel(item.id) },
                                 retry: { downloads.retry(item.id) },
@@ -68,9 +117,9 @@ struct DownloadListView: View {
                 }
 
                 DDInfoNote(
-                    icon: "folder",
-                    title: "Save a copy wherever you want",
-                    message: "On a completed download, tap Share file, then Save to Files. Clearing history removes the list entries; the saved files stay in the app’s Downloads folder."
+                    icon: "photo.on.rectangle",
+                    title: "Save videos and GIFs to Photos",
+                    message: "Tap Save to Photos on a completed video, GIF or photo. Dylan adds the downloaded file without converting it. Share file → Save to Files remains available. Clearing history leaves saved files and Photos copies in place."
                 )
                 .padding(.horizontal, 3)
             }
@@ -137,11 +186,29 @@ struct DownloadListView: View {
         }
         sharedFile = SharedDownloadFile(url: fileURL)
     }
+
+    private func saveToPhotos(_ item: DownloadItem) {
+        guard item.status == .completed, let url = downloads.fileURL(for: item),
+              FileManager.default.fileExists(atPath: url.path) else {
+            downloads.notice = "The downloaded file is no longer available. Download it again before saving to Photos."
+            return
+        }
+        guard PhotoLibrarySaver.canSave(url) else {
+            downloads.notice = "Photos does not support this file type. Use Share file → Save to Files to keep the original."
+            return
+        }
+        photoSave.save(id: item.id, url: url)
+    }
 }
 
 private struct DownloadItemCard: View {
     let item: DownloadItem
     let hasFile: Bool
+    let canSaveToPhotos: Bool
+    let isSavingToPhotos: Bool
+    let savedToPhotos: Bool
+    let photoSaveBusy: Bool
+    let saveToPhotos: () -> Void
     let share: () -> Void
     let cancel: () -> Void
     let retry: () -> Void
@@ -200,6 +267,11 @@ private struct DownloadItemCard: View {
                         .font(.caption)
                         .foregroundStyle(DDTheme.muted)
                 }
+                if let quality = item.candidate.quality {
+                    Text(quality.displayLabel)
+                        .font(.caption)
+                        .foregroundStyle(DDTheme.muted)
+                }
 
                 if item.status == .downloading {
                     VStack(alignment: .leading, spacing: 8) {
@@ -240,6 +312,19 @@ private struct DownloadItemCard: View {
                         Text("\(ddBytes(item.receivedBytes)) · \(item.createdAt.formatted(date: .abbreviated, time: .shortened))")
                             .font(.caption)
                             .foregroundStyle(DDTheme.muted)
+                        if canSaveToPhotos {
+                            Button(action: saveToPhotos) {
+                                HStack(spacing: 8) {
+                                    if isSavingToPhotos { ProgressView().tint(DDTheme.background) }
+                                    else { Image(systemName: savedToPhotos ? "checkmark.circle.fill" : "photo.on.rectangle") }
+                                    Text(isSavingToPhotos ? "Saving to Photos…" : (savedToPhotos ? "Saved to Photos" : "Save to Photos"))
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(DDPrimaryButtonStyle())
+                            .disabled(photoSaveBusy || savedToPhotos)
+                            .accessibilityHint("Adds the downloaded video, animated GIF or photo to Photos without converting it.")
+                        }
                         Button(action: share) {
                             Label("Share file", systemImage: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity)
@@ -292,6 +377,10 @@ private struct DownloadItemCard: View {
                 Label("Copy source link", systemImage: "link")
             }
             if !isActive {
+                if item.status == .completed, hasFile, canSaveToPhotos {
+                    Button(savedToPhotos ? "Saved to Photos" : "Save to Photos", systemImage: "photo.on.rectangle", action: saveToPhotos)
+                        .disabled(photoSaveBusy || savedToPhotos)
+                }
                 Button("Remove from history", systemImage: "trash", role: .destructive, action: remove)
             }
         }

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// use a public lookup; neither route imports the browser's login.
 @MainActor
 final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
-    private enum Stage: Equatable { case loading, choices, downloading, ready, exporting, empty, failed }
+    private enum Stage: Equatable { case loading, choices, downloading, ready, savingPhotos, savedPhotos, exporting, empty, failed }
     private var stage: Stage = .loading
     private var result: PageMediaResult?
     private var selectedIndex: Int?
@@ -14,6 +14,9 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
     private var file: SafariDownloadedFile?
     private var hasFinished = false
     private var receivedLink = false
+    private var saveToPhotosWhenReady = false
+    private var hasSavedToPhotos = false
+    private var photoSave: Task<Void, Never>?
     private var choiceButtons: [UIButton] = []
 
     private let background = UIColor(red: 0.03, green: 0.10, blue: 0.14, alpha: 1)
@@ -30,6 +33,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let choices = UIStackView()
     private let primary = UIButton(type: .system)
+    private let filesButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
 
     override func viewDidLoad() {
@@ -40,6 +44,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
 
     deinit {
         lookup?.cancel()
+        photoSave?.cancel()
         transfer?.cleanup()
     }
 
@@ -54,7 +59,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         stack.spacing = 18
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
-        let actions = UIStackView(arrangedSubviews: [primary, closeButton])
+        let actions = UIStackView(arrangedSubviews: [primary, filesButton, closeButton])
         actions.axis = .vertical
         actions.spacing = 4
         actions.translatesAutoresizingMaskIntoConstraints = false
@@ -98,7 +103,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         recoveryLabel.numberOfLines = 0
         recoveryLabel.adjustsFontForContentSizeCategory = true
         recoveryLabel.accessibilityIdentifier = "DylanSafariPageInstructions"
-        recoveryLabel.text = "Try sharing the open Safari page:\n\n1. Open the post in Safari and play the video.\n2. Tap the page-menu button to the left of the address bar, then Share. Some Safari layouts show a Share button directly.\n3. Choose Save with Dylan.\n\nX’s ‘Share post via…’ sends only a link. The Safari page scanner can check media exposed by the open page; some videos still cannot be saved."
+        recoveryLabel.text = "Try sharing the open Safari page:\n\n1. Open the post in Safari and play the video.\n2. Tap the page-menu button to the left of the address bar, then Share. Some Safari layouts show a Share button directly.\n3. Choose Dylan’s Kimiko icon in the apps row. If it is missing, swipe across to More and enable Dylan Downloader.\n\nX’s ‘Share post via…’ sends only a link. Safari can also share the open page’s media information."
         progressLabel.font = .preferredFont(forTextStyle: .subheadline)
         progressLabel.textColor = muted
         progressLabel.numberOfLines = 0
@@ -118,6 +123,14 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         primary.configuration = primaryConfiguration
         primary.addTarget(self, action: #selector(primaryTapped), for: .touchUpInside)
         primary.accessibilityIdentifier = "SafariDownloadPrimary"
+        var filesConfiguration = UIButton.Configuration.plain()
+        filesConfiguration.baseForegroundColor = mint
+        filesConfiguration.image = UIImage(systemName: "folder")
+        filesConfiguration.imagePadding = 10
+        filesConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
+        filesButton.configuration = filesConfiguration
+        filesButton.addTarget(self, action: #selector(filesTapped), for: .touchUpInside)
+        filesButton.accessibilityIdentifier = "SafariSaveToFiles"
         var closeConfiguration = UIButton.Configuration.plain()
         closeConfiguration.baseForegroundColor = mint
         closeConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
@@ -126,7 +139,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         closeButton.accessibilityIdentifier = "SafariDownloadClose"
         let footer = UILabel()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        footer.text = "Source files keep their quality. X GIFs may be MP4 videos. Downloads here are saved to Files.\n\nDylan Downloader " + version
+        footer.text = "Original quality and frame rate are kept. X GIFs may be MP4 videos. Save videos and GIFs directly to Photos, or choose Files.\n\nDylan Downloader " + version
         footer.font = .preferredFont(forTextStyle: .footnote)
         footer.textColor = muted
         footer.numberOfLines = 0
@@ -150,7 +163,17 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
                     self?.receivedLink = false
                     self?.inputLabel.text = "Open page scanned"
                     self?.inputLabel.isHidden = false
-                    self?.receive(page)
+                    if SafariPageRecovery.needsPublicVideoLookup(page) {
+                        self?.sourceLabel.text = "From " + (page.pageURL.host ?? "your browser")
+                        self?.show(.loading, message: "Checking this post for a downloadable video…")
+                    }
+                    let recovered = try await SafariPageRecovery.resolve(page)
+                    try Task.checkCancellation()
+                    guard self?.hasFinished == false else { return }
+                    if recovered.candidates != page.candidates {
+                        self?.inputLabel.text = "Open page and public link checked"
+                    }
+                    self?.receive(recovered)
                 case .link(let url):
                     self?.receivedLink = true
                     self?.inputLabel.text = "Link shared"
@@ -172,7 +195,11 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         }
     }
 
-    private func receive(_ page: PageMediaResult) {
+    private func receive(_ original: PageMediaResult) {
+        let page = PageMediaResult(pageURL: original.pageURL,
+                                   candidates: MediaQuality.orderedCandidates(original.candidates),
+                                   mode: original.mode, explanation: original.explanation, capped: original.capped,
+                                   xVideoState: original.xVideoState, xVideoCount: original.xVideoCount)
         result = page
         selectedIndex = nil
         sourceLabel.text = "From " + (page.pageURL.host ?? "your browser")
@@ -201,7 +228,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
             configuration.baseForegroundColor = .white
             configuration.cornerStyle = .medium
             configuration.title = DownloadPolicy.cleanTitle(candidate.title)
-            configuration.subtitle = detail(for: candidate)
+            configuration.subtitle = detail(for: candidate, index: index)
             configuration.titleLineBreakMode = .byWordWrapping
             configuration.subtitleLineBreakMode = .byWordWrapping
             configuration.imagePadding = 12
@@ -218,16 +245,18 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         }
     }
 
-    private func detail(for candidate: MediaCandidate) -> String {
-        if HLSDownloadPolicy.canDownload(candidate) { return "HLS video · Assemble as MP4" }
-        if candidate.kind == .stream { return "Streaming playback · Cannot save in this version" }
-        let format: String
-        if XPostDiscovery.isGIFVideoURL(candidate.url) { format = "MP4 animation" }
-        else {
-            let suffix = candidate.url.pathExtension.uppercased()
-            format = suffix.isEmpty ? candidate.kind.rawValue.capitalized : suffix
+    private func detail(for candidate: MediaCandidate, index: Int) -> String {
+        let format = HLSDownloadPolicy.canDownload(candidate) ? "HLS · Assemble as MP4"
+            : candidate.kind == .stream ? "Unsupported playback stream"
+            : XPostDiscovery.isGIFVideoURL(candidate.url) ? "MP4 animation" : candidate.formatLabel
+        let isVideo = candidate.kind == .video || candidate.kind == .stream
+        var parts = isVideo ? [candidate.quality?.displayLabel ?? "Quality not provided", format] : [format]
+        parts.append(candidate.url.host ?? "Source file")
+        if isVideo && candidate.quality == nil {
+            let name = DownloadPolicy.cleanTitle(String(candidate.url.lastPathComponent.prefix(70)))
+            parts.append("Source \(index + 1)" + (name.isEmpty ? "" : " · " + name))
         }
-        return format + " · " + (candidate.url.host ?? "Source file")
+        return parts.joined(separator: " · ")
     }
 
     @objc private func choose(_ sender: UIButton) {
@@ -244,20 +273,28 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     private func updateControls() {
-        let working = stage == .loading || stage == .downloading
+        let working = stage == .loading || stage == .downloading || stage == .savingPhotos
         if working { spinner.startAnimating() } else { spinner.stopAnimating() }
         choices.isHidden = !(stage == .choices || stage == .empty)
         recoveryLabel.isHidden = !receivedLink || (stage != .empty && stage != .failed)
         progressView.isHidden = stage != .downloading
-        progressLabel.isHidden = !(stage == .downloading || stage == .ready || stage == .exporting)
-        primary.isHidden = stage == .loading || stage == .downloading || stage == .empty || stage == .failed
+        progressLabel.isHidden = !(stage == .downloading || stage == .ready || stage == .savingPhotos || stage == .savedPhotos || stage == .exporting)
+        primary.isHidden = stage == .loading || stage == .downloading || stage == .savingPhotos || stage == .savedPhotos || stage == .empty || stage == .failed
         primary.isEnabled = (stage == .choices && selectedIndex != nil) || stage == .ready
-        primary.configuration?.title = stage == .ready || stage == .exporting ? "Save to Files" : "Download file"
-        primary.configuration?.image = UIImage(systemName: stage == .ready || stage == .exporting ? "folder" : "arrow.down.to.line")
+        let readyForPhotos = file.map { PhotoLibrarySaver.canSave($0.url) } ?? false
+        let selectedForPhotos = selectedCandidate.map { prefersPhotos($0) } ?? false
+        primary.configuration?.title = stage == .ready || stage == .exporting
+            ? (readyForPhotos ? "Save to Photos" : "Save to Files")
+            : (selectedForPhotos ? "Download to Photos" : "Download file")
+        primary.configuration?.image = UIImage(systemName: stage == .ready || stage == .exporting
+            ? (readyForPhotos ? "photo.on.rectangle" : "folder") : "arrow.down.to.line")
         primary.configuration?.imagePadding = 10
-        closeButton.configuration?.title = stage == .downloading ? "Cancel download" : (stage == .ready ? "Discard and close" : "Close")
-        closeButton.isEnabled = stage != .exporting
-        isModalInPresentation = stage == .downloading || stage == .exporting
+        filesButton.isHidden = !((stage == .choices && selectedForPhotos) || (stage == .ready && readyForPhotos) || stage == .savedPhotos)
+        filesButton.isEnabled = stage == .choices || stage == .ready || stage == .savedPhotos
+        filesButton.configuration?.title = stage == .choices ? "Download for Files" : "Save to Files"
+        closeButton.configuration?.title = stage == .downloading ? "Cancel download" : (stage == .ready ? "Discard and close" : (stage == .savedPhotos ? "Done" : "Close"))
+        closeButton.isEnabled = stage != .exporting && stage != .savingPhotos
+        isModalInPresentation = stage == .downloading || stage == .exporting || stage == .savingPhotos
         for (index, button) in choiceButtons.enumerated() {
             let unsupported = result.map { !canDownload($0.candidates[index]) } ?? true
             button.configuration?.image = UIImage(systemName: unsupported ? "play.slash" : (selectedIndex == index ? "checkmark.circle.fill" : "circle"))
@@ -267,9 +304,37 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     @objc private func primaryTapped() {
-        if stage == .ready { exportFile(); return }
+        if stage == .ready {
+            if let file, PhotoLibrarySaver.canSave(file.url) { saveToPhotos() }
+            else { exportFile() }
+            return
+        }
+        let photos = selectedCandidate.map { prefersPhotos($0) } ?? false
+        startSelectedDownload(saveToPhotos: photos)
+    }
+
+    private var selectedCandidate: MediaCandidate? {
+        guard let page = result, let index = selectedIndex, page.candidates.indices.contains(index) else { return nil }
+        return page.candidates[index]
+    }
+
+    private func prefersPhotos(_ candidate: MediaCandidate) -> Bool {
+        if HLSDownloadPolicy.canDownload(candidate) || PhotoLibrarySaver.canSave(candidate.url) { return true }
+        // An opaque CDN path can still be a valid video. Its actual file
+        // signature/type is checked before Photos is offered after download.
+        return (candidate.kind == .video || candidate.kind == .image)
+            && MediaDiscovery.kind(for: candidate.url) == .file
+    }
+
+    @objc private func filesTapped() {
+        if stage == .choices { startSelectedDownload(saveToPhotos: false) }
+        else if stage == .ready || stage == .savedPhotos { exportFile() }
+    }
+
+    private func startSelectedDownload(saveToPhotos: Bool) {
         guard stage == .choices, let page = result, let index = selectedIndex,
               page.candidates.indices.contains(index) else { return }
+        saveToPhotosWhenReady = saveToPhotos
         progressView.progress = 0
         progressLabel.text = "Starting…"
         let isHLS = HLSDownloadPolicy.canDownload(page.candidates[index])
@@ -306,9 +371,32 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         case .success(let saved):
             file = saved
             progressLabel.text = saved.url.lastPathComponent + " · " + ByteCountFormatter.string(fromByteCount: saved.byteCount, countStyle: .file)
-            show(.ready, message: "Your source file is ready. Save it to a folder in Files.")
+            let supportsPhotos = PhotoLibrarySaver.canSave(saved.url)
+            show(.ready, message: supportsPhotos
+                 ? "Your original file is ready. Save it directly to Photos, or choose Files."
+                 : "This file’s format cannot be added directly to Photos. You can keep the original in Files.")
+            if saveToPhotosWhenReady && supportsPhotos { saveToPhotos() }
         case .failure(let error):
             show(.failed, message: Self.message(for: error))
+        }
+    }
+
+    private func saveToPhotos() {
+        guard stage == .ready, !hasSavedToPhotos, photoSave == nil,
+              let file, FileManager.default.fileExists(atPath: file.url.path) else { return }
+        show(.savingPhotos, message: "Saving the original file to Photos…")
+        photoSave = Task { @MainActor [weak self] in
+            do {
+                _ = try await PhotoLibrarySaver.save(file.url)
+                guard let self, !self.hasFinished else { return }
+                self.hasSavedToPhotos = true
+                self.photoSave = nil
+                self.show(.savedPhotos, message: "Saved to Photos. The original file and its filename were kept.")
+            } catch {
+                guard let self, !self.hasFinished else { return }
+                self.photoSave = nil
+                self.show(.ready, message: error.localizedDescription + " Your download is still ready; you can retry Photos or save it to Files.")
+            }
         }
     }
 
@@ -326,7 +414,9 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         guard !hasFinished else { return }
-        show(.ready, message: "The file is still ready. Tap Save to Files to choose a destination; it will not download again.")
+        show(hasSavedToPhotos ? .savedPhotos : .ready, message: hasSavedToPhotos
+             ? "Already saved to Photos. You can also save a copy to Files."
+             : "The file is still ready. Choose Photos or Files; it will not download again.")
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
@@ -336,7 +426,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
 
     @objc private func closeTapped() {
         if stage == .ready {
-            let alert = UIAlertController(title: "Discard this file?", message: "It has not been saved to Files yet.", preferredStyle: .alert)
+            let alert = UIAlertController(title: "Discard this file?", message: "It has not been saved to Photos or Files yet.", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "Keep file", style: .cancel))
             alert.addAction(UIAlertAction(title: "Discard", style: .destructive) { [weak self] _ in self?.finishExtension() })
             present(alert, animated: true)
@@ -350,6 +440,8 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         hasFinished = true
         lookup?.cancel()
         lookup = nil
+        photoSave?.cancel()
+        photoSave = nil
         transfer?.cleanup()
         transfer = nil
         file = nil

@@ -16,7 +16,7 @@ enum SharedBrowserInput {
         var errorDescription: String? {
             switch self {
             case .noLink:
-                return "Open one video or post in your browser, then use its Share button → Save with Dylan."
+                return "Open one video or post in your browser, tap Share, then choose Dylan’s Kimiko plushie icon in the app row."
             case .tooManyItems:
                 return "Share one page or file at a time so Dylan can find the right download."
             case .invalidPage:

@@ -7,8 +7,8 @@ let package = Package(
     products: [.library(name: "DylanDownloaderCore", targets: ["DylanDownloaderCore"])],
     targets: [
         .target(name: "DylanDownloaderCore", path: "DylanDownloader/Core",
-                exclude: ["DownloadStore.swift", "SharedBrowserInput.swift", "HLSVideoDownload.swift"], sources: ["Models.swift", "MediaDiscovery.swift", "XPostDiscovery.swift", "DownloadStorage.swift", "PageMediaDiscovery.swift", "SharedLinkDiscovery.swift", "HLSPlaylist.swift"]),
-        .testTarget(name: "CoreTests", dependencies: ["DylanDownloaderCore"], path: "Tests", sources: ["CoreTests.swift", "XPostDiscoveryTests.swift", "PageMediaDiscoveryTests.swift", "SharedLinkDiscoveryTests.swift", "HLSPlaylistTests.swift"])
+                exclude: ["DownloadStore.swift", "SharedBrowserInput.swift", "HLSVideoDownload.swift", "PhotoLibrarySaver.swift"], sources: ["Models.swift", "MediaDiscovery.swift", "XPostDiscovery.swift", "DownloadStorage.swift", "PageMediaDiscovery.swift", "SharedLinkDiscovery.swift", "HLSPlaylist.swift", "SafariPageRecovery.swift", "MediaQuality.swift"]),
+        .testTarget(name: "CoreTests", dependencies: ["DylanDownloaderCore"], path: "Tests", sources: ["CoreTests.swift", "XPostDiscoveryTests.swift", "PageMediaDiscoveryTests.swift", "SharedLinkDiscoveryTests.swift", "HLSPlaylistTests.swift", "SafariPageRecoveryTests.swift", "MediaQualityTests.swift"])
     ],
     swiftLanguageVersions: [.v5]
 )

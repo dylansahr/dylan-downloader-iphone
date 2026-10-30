@@ -8,7 +8,7 @@ enum SharedLinkDiscoveryError: LocalizedError, Equatable {
         case .invalidSharedURL:
             return "Share one complete HTTPS webpage or file link. A search, app link, or message containing several links cannot be downloaded."
         case .noVideo:
-            return "This link did not provide a downloadable video or GIF. Pictures and page previews were ignored."
+            return "This shared link did not expose a downloadable video or GIF. A video may still be visible on the open page. Pictures and page previews were ignored."
         case .tooManySources:
             return "This page contains too many sources. Share the individual video or post."
         }
@@ -111,7 +111,7 @@ enum SharedLinkDiscovery {
             (MediaDiscovery.isInstagramReelURL(page) ? .instagramReel : .generic)
         let explanation: String
         if accepted.allSatisfy({ $0.kind == .stream }) {
-            explanation = "This link exposes only playback streams. This version cannot save them as a complete video."
+            explanation = "This link exposes a playback stream rather than a complete video file. Supported X streams can be saved through Safari’s open-page action."
         } else if accepted.allSatisfy({ $0.sourcePageURL == nil }) {
             explanation = "Found the file from your shared link. Choose it, then tap Download file."
         } else if mode == .xPost {
@@ -131,7 +131,7 @@ enum SharedLinkDiscovery {
             case .choosePost, .rateLimited, .responseTooLarge, .tokenUnavailable:
                 return error.localizedDescription
             case .noDirectVideo:
-                return "X did not provide a complete video file through this link. This version cannot save playback streams."
+                return "X’s public lookup did not expose a complete video file. Play the post in Safari, then use Safari’s Share menu and choose Dylan’s Kimiko icon to check its video stream."
             case .unavailable, .noAttachments:
                 return "The public lookup could not find this X post’s file. Your browser login is not included with a shared link."
             }
@@ -146,7 +146,7 @@ enum SharedLinkDiscovery {
             case .noMedia:
                 return SharedLinkDiscoveryError.noVideo.localizedDescription
             case .unsupportedStream:
-                return "This link is a playback stream. This version cannot save it as a complete video."
+                return "This shared link is a playback stream. Open the original post in Safari, tap Share and choose Dylan’s Kimiko icon to check whether it can be saved."
             case .invalidURL, .insecureURL:
                 return SharedLinkDiscoveryError.invalidSharedURL.localizedDescription
             default:

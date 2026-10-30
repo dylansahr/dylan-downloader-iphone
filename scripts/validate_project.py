@@ -199,7 +199,9 @@ def main():
                 and extension_info.get("CFBundleVersion") == "$(CURRENT_PROJECT_VERSION)",
                 "The Safari action must share the app's marketing/build versions.")
         extension = extension_info.get("NSExtension", {})
-        require(extension.get("NSExtensionPointIdentifier") == "com.apple.ui-services", "The Safari action uses the wrong extension point.")
+        require(extension.get("NSExtensionPointIdentifier") == "com.apple.share-services", "The browser Share extension uses the wrong extension point.")
+        require(not any(key in extension_info for key in ("CFBundleIconFile", "CFBundleIconFiles", "CFBundleIcons", "CFBundleSymbolName")),
+                "The Share extension must inherit the containing app's reviewed icon without an override.")
         require(extension.get("NSExtensionPrincipalClass") == "$(PRODUCT_MODULE_NAME).ActionViewController",
                 "The Safari action principal class is incorrect.")
         require("NSExtensionMainStoryboard" not in extension, "The Safari action uses its reviewed programmatic controller.")
@@ -207,10 +209,15 @@ def main():
         require(attributes.get("NSExtensionJavaScriptPreprocessingFile") == "SafariMedia", "The Safari preprocessor resource is incorrect.")
         activation = attributes.get("NSExtensionActivationRule", {})
         require(isinstance(activation, dict)
+                and activation.get("NSExtensionActivationDictionaryVersion") == 2
+                and activation.get("NSExtensionActivationUsesStrictMatching") is True
                 and activation.get("NSExtensionActivationSupportsWebPageWithMaxCount") == 1
-                and set(activation) == {"NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount"}
+                and set(activation) == {
+                    "NSExtensionActivationDictionaryVersion", "NSExtensionActivationUsesStrictMatching",
+                    "NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount"
+                }
                 and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount") == 1,
-                "The browser action must explicitly support one webpage and one web URL.")
+                "The browser Share extension must use strict version-2 matching for one webpage or web URL, including mixed representations.")
         require("NSAppTransportSecurity" not in extension_info and "UIBackgroundModes" not in extension_info,
                 "The foreground Safari action must retain HTTPS defaults without background modes.")
         require(not list((ROOT / "DylanDownloaderSafari").glob("*.entitlements")),

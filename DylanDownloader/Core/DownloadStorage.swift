@@ -95,14 +95,8 @@ struct DownloadDiskStore {
         guard !isSymbolicLink(directory) else { throw DownloaderError.storageUnavailable }
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
         protect(directory)
-        let disposition = response.value(forHTTPHeaderField: "Content-Disposition") ?? ""
-        let hasProvidedName = disposition.range(of: #"(?:^|;)\s*filename\*?\s*="#,
-                                                options: [.regularExpression, .caseInsensitive]) != nil
-        let pathName = response.url?.lastPathComponent ?? item.candidate.url.lastPathComponent
-        // Foundation on different platforms can return a generic "Unknown"
-        // suggested filename even when the resource has a useful path name.
-        let rawName = hasProvidedName ? (response.suggestedFilename ?? pathName) : (pathName.isEmpty ? "download" : pathName)
-        let suggested = Self.filename(rawName, mimeType: response.mimeType ?? item.candidate.mimeType)
+        let suggested = Self.sourceFilename(response: response, originalURL: item.candidate.url,
+                                            mimeType: item.candidate.mimeType, fileURL: temporaryURL)
         let source = URL(fileURLWithPath: suggested)
         let ext = source.pathExtension
         let stem = ext.isEmpty ? suggested : String(suggested.dropLast(ext.count + 1))
@@ -215,6 +209,70 @@ struct DownloadDiskStore {
         return nil
     }
 
+    /// A provided filename wins. A generic redirect endpoint must not erase
+    /// the useful filename carried by the original media URL.
+    static func sourceFilename(response: HTTPURLResponse, originalURL: URL, mimeType: String?, fileURL: URL? = nil) -> String {
+        let responseMIME = DownloadPolicy.mime(response.mimeType)
+        let effectiveMIME = fileURL.flatMap { detectedMIME(at: $0) }
+            ?? (["", "application/octet-stream", "binary/octet-stream"].contains(responseMIME) ? mimeType : response.mimeType)
+        let disposition = response.value(forHTTPHeaderField: "Content-Disposition") ?? ""
+        let hasProvidedName = disposition.range(of: #"(?:^|;)\s*filename\*?\s*="#,
+                                                options: [.regularExpression, .caseInsensitive]) != nil
+        if hasProvidedName, let provided = response.suggestedFilename,
+           !provided.isEmpty, provided.lowercased() != "unknown" {
+            return filename(provided, mimeType: effectiveMIME)
+        }
+        let original = originalURL.lastPathComponent
+        let final = response.url?.lastPathComponent ?? ""
+        let raw: String
+        if !original.isEmpty, isGenericEndpointName(final), !isGenericEndpointName(original) {
+            raw = original
+        } else {
+            raw = final.isEmpty ? original : final
+        }
+        return filename(raw.isEmpty ? "download" : raw, mimeType: effectiveMIME)
+    }
+
+    /// Only identify unambiguous signatures from an already validated local
+    /// file. This reads a few bytes and never transforms the media.
+    private static func detectedMIME(at url: URL) -> String? {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        guard let prefix = try? file.read(upToCount: 32) else { return nil }
+        let bytes = [UInt8](prefix)
+        if bytes.starts(with: [0x47, 0x49, 0x46, 0x38]) { return "image/gif" }
+        if bytes.starts(with: [0x89, 0x50, 0x4e, 0x47]) { return "image/png" }
+        if bytes.starts(with: [0xff, 0xd8, 0xff]) { return "image/jpeg" }
+        if bytes.count >= 12, String(bytes: bytes[4..<8], encoding: .ascii) == "ftyp" {
+            let brand = String(bytes: bytes[8..<12], encoding: .ascii) ?? ""
+            if brand == "qt  " { return "video/quicktime" }
+            if ["avif", "avis"].contains(brand) { return "image/avif" }
+            if ["heic", "heix", "hevc", "hevx", "mif1"].contains(brand) { return "image/heic" }
+            if ["M4A ", "M4B "].contains(brand) { return "audio/mp4" }
+            if ["isom", "iso2", "iso3", "iso4", "iso5", "iso6", "avc1", "mp41", "mp42", "M4V "].contains(brand) { return "video/mp4" }
+        }
+        return nil
+    }
+
+    /// HLS has a playlist rather than an original complete-file name. Preserve
+    /// a descriptive playlist stem; use the exact post ID for generic names.
+    static func assembledVideoFilename(for candidate: MediaCandidate) -> String {
+        let raw = candidate.url.deletingPathExtension().lastPathComponent
+        let stem: String
+        if isGenericEndpointName(raw) {
+            let postID = candidate.sourcePageURL.flatMap { XPostDiscovery.postID(for: $0) }
+            stem = postID.map { "X-video-" + $0 } ?? "video"
+        } else {
+            stem = raw.lowercased().hasSuffix(".mp4") ? String(raw.dropLast(4)) : raw
+        }
+        return safeFilename(stem + ".mp4")
+    }
+
+    private static func isGenericEndpointName(_ raw: String) -> Bool {
+        let stem = URL(fileURLWithPath: raw).deletingPathExtension().lastPathComponent.lowercased()
+        return raw.isEmpty || ["download", "file", "video", "media", "stream", "master", "playlist", "index", "unknown"].contains(stem)
+    }
+
     static func safeFilename(_ original: String) -> String {
         let basename = original.replacingOccurrences(of: "\\", with: "/").split(separator: "/").last.map(String.init) ?? "download"
         let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "<>:\"/\\|?*"))
@@ -231,8 +289,21 @@ struct DownloadDiskStore {
     static func filename(_ original: String, mimeType: String?) -> String {
         var name = safeFilename(original)
         let extensions = ["video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "image/gif": "gif", "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/avif": "avif", "image/heic": "heic", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "aac", "audio/flac": "flac", "audio/ogg": "ogg", "audio/wav": "wav", "application/pdf": "pdf", "application/zip": "zip"]
-        if URL(fileURLWithPath: name).pathExtension.isEmpty, let ext = extensions[DownloadPolicy.mime(mimeType)] {
-            name = fittedName(stem: name, extension: ext)
+        if let ext = extensions[DownloadPolicy.mime(mimeType)] {
+            let current = URL(fileURLWithPath: name).pathExtension.lowercased()
+            let compatible: Set<String>
+            switch ext {
+            case "mp4": compatible = ["mp4", "m4v"]
+            case "jpg": compatible = ["jpg", "jpeg"]
+            case "mov": compatible = ["mov", "qt"]
+            case "heic": compatible = ["heic", "heif"]
+            default: compatible = [ext]
+            }
+            if !compatible.contains(current) {
+                // CDN identifiers often contain dots without a real media
+                // extension. Keep that complete name and append its type.
+                name = fittedName(stem: name, extension: ext)
+            }
         }
         return name
     }

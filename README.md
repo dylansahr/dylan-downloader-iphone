@@ -2,17 +2,17 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Version 0.1.9, app build 10 — Safari X video streams.** This update adds a Save with Dylan path for an unencrypted, completed fMP4 HLS video exposed by the selected X post. It assembles the source fragments on the iPhone and uses native passthrough export to produce an MP4 without re-encoding the compressed video or audio. When a master playlist exposes variants, it selects the highest declared video resolution/bandwidth and that variant's default audio rendition. This does not establish the highest quality X may hold outside the exposed playlist.
+**Version 0.1.10, app build 11 — browser discovery, Photos saving and source-quality labels.** This release addresses a visible X player being missed, a browser sharing entry that can disappear when a URL includes preview representations, and the white-box Share icon. The source changes await Apple validation; **0.1.10 is not yet a verified IPA**. The previous verified baseline is 0.1.9, [build #17](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41002874603), which passed 82 portable and 24 native tests.
 
-**Version 0.1.9/build 10 is verified and ready for personal signing.** [Build #17](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41002874603) passed **82 portable tests and 24 native tests: 106 tests, zero failures**, plus both app/extension builds and all six native icon renders. The downloaded IPA passed checksum, bundle and compiled-icon inspection; all 20 production-source and 13 icon/source-asset hashes matched. The native HLS fixture produced a complete video with audio and preserved all 24 compressed video samples exactly. This verifies the implementation against a controlled fixture; the user's exact X manifest and a physical-phone download remain unverified. See `VERIFICATION.md` for the evidence and checksum.
+The existing extension is now an iOS **Share extension**. Look for the approved **Kimiko icon in the Share sheet's app row**, normally labeled **Dylan Downloader**; some layouts may retain **Save with Dylan**. The window inside still says Save with Dylan. This uses the containing app's existing icon, including its supported system appearances, and keeps the same extension identifier. No extra extension or App ID is added.
 
-The user's new screenshot confirms that **0.1.8 is installed** and Safari's **Open page scanned** route works. Its disabled **X video · playback stream** row identifies an exposed secure X video stream; 0.1.8 could not assemble it. The screenshot does not reveal the exact manifest URL, so this specific post has not been reproduced. The previous verified release, 0.1.8 [build #15](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40997305597), passed 66 package tests, 15 native simulator tests and six native icon renders; its complete historical evidence is retained in `VERIFICATION.md`.
+The sharing rule now accepts a supported page/URL representation alongside unused preview formats. Input remains limited and validated: previews are not downloads, multiple distinct links are rejected, and browser cookies are not imported. Seeing a player without an accessible media URL must produce a source/loading explanation rather than claim that the post has no video. The exact new screenshot's post URL has not been supplied, so its source has not been reproduced.
 
-The approved light, dark and Clear icon, app identifiers and saved-data layout are retained. The page scanner still restricts X results to the selected post; the action does not import Safari or Chrome cookies. Stream assembly is confined to the Safari action. The main app's background queue and embedded browser still accept complete media files, not HLS streams. Downloads run on the phone without a hosted downloader or a running Windows computer.
+The approved icon artwork, app identifiers and saved-data layout are retained. Complete-file downloads preserve source bytes. The existing HLS route uses native passthrough and preserves the selected source's compressed video/audio without resizing, setting a lower bitrate, capping frame rate or converting GIF animations. Available quality depends on the variants the source exposes. The Share window offers **Download to Photos** for supported videos/GIFs, and the main Downloads list has **Save to Photos**. The original file resource and filename are supplied to Photos; Files remains available when preferred or when Photos cannot import a format.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.9-unsigned.ipa` to **Files** on your iPhone.
+1. Save `DylanDownloader-0.1.10-unsigned.ipa` to **Files** on your iPhone.
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open **Dylan Downloader** once, then use the Chrome or Safari steps below.
@@ -28,9 +28,9 @@ Light keeps a white background, and Dark uses black around the character. Clear 
 ## Save from Chrome: quick steps
 
 1. Open the individual video, post, or direct media file in **Chrome** on the iPhone.
-2. Tap the browser's **Share** button, then **Save with Dylan** in the actions list. Scroll down if necessary; check **Edit Actions** if it is hidden.
-3. Choose the source file and tap **Download file**. Keep this window open.
-4. Tap **Save to Files**, choose a folder, and save.
+2. Tap the browser's **Share** button and find the **Kimiko icon in the app row**, normally named **Dylan Downloader** (or Save with Dylan). Swipe that row to **More**, then **Edit**, if it is hidden.
+3. Choose the video or GIF and tap **Download to Photos**. Keep this window open.
+4. Allow Dylan to add to Photos if asked, then wait for **Saved to Photos**. For a file copy instead, use **Download for Files** and **Save to Files**.
 
 The URL-sharing path can save direct files, public X attachments and videos/GIFs exposed in a public webpage. It uses the same bounded media lookup as the app, with video-focused filtering before the candidate limit. It does not run a browser player, inherit Chrome cookies, decrypt protected media, or promise every X/Instagram link will work. The new stream route requires the selected X post's open-page payload from Safari; sharing only a link does not provide that payload.
 
@@ -39,9 +39,9 @@ Chrome's source shares a URL through an `NSItemProvider` with the public URL typ
 ## Save from Safari: quick steps
 
 1. Open the individual post in **Safari** on the iPhone. Use the account that can already view it, then play or reveal the media.
-2. Tap Safari's **page-menu button to the left of the address bar → Share → Save with Dylan**. Some layouts have a direct Share button in the toolbar. X's **Share post via…** sends only a link. If the action is missing, check **Edit Actions** and that AltStore kept the app extension.
-3. Choose the source file or supported X HLS video and tap **Download**. Keep this window open while it downloads and prepares the MP4.
-4. Tap **Save to Files**, choose a folder, and save. These exports are separate from the containing app's Downloads list.
+2. Tap Safari's **page-menu button to the left of the address bar → Share**, then the **Kimiko icon in the app row**, normally named **Dylan Downloader** (or Save with Dylan). Some layouts have a direct Share button. Swipe the app row to **More → Edit** if necessary, and keep the app extension when installing. X's **Share post via…** sends only a link.
+3. Choose the video/GIF or supported X HLS source and tap **Download to Photos**. Keep this window open while it downloads and prepares the original media.
+4. Allow add-only Photos access if asked and wait for **Saved to Photos**. **Download for Files** and **Save to Files** remain available. Browser exports are separate from the containing app's Downloads list.
 
 The action reads bounded media metadata from that page only when chosen. It does not read passwords, cookies, browsing history, or page-body text, and it does not submit another login. Its native file request cannot inherit Safari authentication cookies. An exposed signed/direct media URL can work; a file that requires additional cookie authentication may still be denied.
 
@@ -49,13 +49,17 @@ The action shows **Open page scanned** when it receives the scanner's page data.
 
 For X, only the uniquely identified post's own media is considered. Recognized GIF players can expose a complete MP4 through the existing verified mapping. Direct MP4 files are saved unchanged. Supported fMP4 HLS streams are assembled into MP4, including the selected audio rendition when the master playlist declares one. A bare media-playlist URL exposes only that rendition, not all higher-quality or separate-audio choices. MPEG-TS HLS, DASH, `blob:`-only players, encrypted or unfinished/live streams, and playlists with changing initialization data or discontinuous timelines remain unsupported. For a Reel or ordinary webpage, sources require an explicit choice because other videos may appear.
 
-The action downloads to its own temporary storage and exports to Files. It does not require App Groups, a remote server, or the main app to be running. Keep it open through download and export; it is not a background download queue. Cancel stops the transfer, and canceling the Files picker keeps the completed temporary file available for another export attempt until the action is closed.
+The Share extension downloads to its own temporary storage and adds eligible media to Photos or exports a copy to Files. It does not require App Groups, a remote server, or the main app to be running. Keep it open through download and export; it is not a background download queue. Cancel stops the transfer, and canceling the Files picker keeps the completed temporary file available for another export attempt until the action is closed.
+
+If Dylan is absent from the Share app row, swipe to **More → Edit** and enable it. The app's **Save from your browser** help shows whether its Share extension is included, missing or incomplete. Included does not prove that iOS has enabled it. If it is absent from More as well, import the complete update again and keep the extension.
+
+A visible X player can appear before its media URL. The scanner waits briefly for that source and can try one bounded public lookup for the exact post. It preserves the visible-player explanation if no file can be resolved, rather than claiming that no video exists. Other posts, replies and quote cards remain excluded.
 
 ## Paste a public post or direct file
 
 1. Paste the individual post link in **Add link → Download**. A single verified public attachment starts downloading automatically. If choices appear, select the file and tap **Download file** or **Download N files**.
 2. If public X lookup cannot provide the file, tap **Save from Safari** for the steps above. The main Download lookup is anonymous even if the app's browser is signed in. If the embedded browser already works for you, open the post there and use **Find media** to inspect that session's page.
-3. In **Downloads**, tap **Share file → Save to Files**.
+3. In **Downloads**, tap **Save to Photos** for a completed supported video, GIF or photo. **Share file → Save to Files** remains available.
 
 X serves these GIF animations as MP4 files. This app saves that original without converting colors, dimensions, or frames. It does not convert the MP4 into a `.gif` file.
 
@@ -72,13 +76,13 @@ The public download route still works without an account when X exposes a usable
 ## What this first version is for
 
 - Save direct HTTPS video, audio, GIF, image, and other file links.
-- Share a public video/page or direct file from Chrome through **Share → Save with Dylan**.
+- Share a public video/page or direct file from Chrome through **Share → Dylan Downloader (Kimiko icon)**.
 - Save an exposed source from Safari through the same action, including supported fMP4 HLS video from the selected X post.
 - Look for accessible media links in ordinary webpages.
 - Open a webpage in the app's browser, sign in there if necessary, and look for media exposed by that page.
 - Keep complete-file downloads byte for byte; assemble supported X HLS into MP4 without re-encoding the compressed media.
 - Keep a download queue with progress, cancel, retry, and a saved history.
-- Export completed files through the iPhone share menu, including **Save to Files**.
+- Add completed videos, GIFs and photos directly to **Photos**, retaining **Share file → Save to Files** for originals in other formats.
 
 This is an initial native implementation. It does not yet include the desktop app's yt-dlp/gallery-dl website extractors, video-to-GIF conversion, or extraction of audio from video. A native GIF stays a GIF; an animation served as MP4 stays MP4. There is no claim that every social-media post or website works.
 
@@ -89,11 +93,15 @@ This is an initial native implementation. It does not yet include the desktop ap
 3. Tap **Download**. One supported direct file starts automatically; otherwise choose from the results and tap **Download file** or **Download N files**.
 4. If the page needs interaction or your own login, open it in **Browser** and tap **Find media** after the media appears.
 5. Open **Downloads** to see progress and any error.
-6. When it finishes, tap **Share file** and choose **Save to Files** or another destination offered by iOS.
+6. When it finishes, use **Save to Photos** for supported videos, GIFs and photos, or **Share file → Save to Files** for any original file.
 
 The app's saved originals also appear in **Files → Browse → On My iPhone → Dylan Downloader → Downloads** when the app has created its documents folder. Files exported elsewhere remain separate copies.
 
 ## Quality and format
+
+Quality labels show resolution, frame rate and bitrate only when the source reports them or its URL contains an identifiable hint. Hints are labeled, and unknown resolution stays unknown. Higher available quality sorts first, but different links can be different videos; review the source before choosing. These labels do not resize, upscale or re-encode anything.
+
+For recognized Snapchat video links, discovery filters out cover images, logos and unrelated pictures before filling the result list. Filenames use the server/original source name when safe; an opaque suffix is paired with the validated media extension, so an MP4 is saved as an MP4 rather than an unknown file type.
 
 Complete-file downloads keep the exact bytes delivered by the source. The Safari HLS path combines source fragments and repackages their compressed tracks into MP4 using passthrough, so the container bytes change while the video/audio is not re-encoded. It does not resize frames, reduce frame rate, remove GIF frames or add watermarks. Selection uses only the renditions declared by the exposed playlist; it cannot guarantee the uploader's original or undisclosed higher-quality versions.
 
@@ -105,7 +113,7 @@ There is no video-to-GIF converter in this first iPhone version. Keeping a sourc
 - **X/Twitter post:** public attachment lookup selects the highest-bitrate complete MP4 exposed for each video or GIF. If unavailable, the browser inspects only the selected post's player. A normal video's browser fallback may expose a playback-quality MP4; the app warns when original variant details are unavailable. GIFs can use the verified complete-file mapping from the selected player's GIF poster.
 - **Instagram Reel:** recognized Reel links exclude cover/profile pictures and retain video or unsupported-stream results. If no video file is found, use **Open Reel in Browser**, play the Reel if Instagram permits it, then tap **Find media**. Video sources start unselected and show their source page; other videos may appear, so choose the Reel's video yourself. The app also rejects a detected image returned for a video download. This guard does not provide full Instagram extraction or guarantee that the reported Reel can be downloaded.
 - **Ordinary webpage:** the app looks for actual media links in video/audio/source elements, media metadata, supported structured metadata, and images exposed by the page.
-- **Page requiring login:** if it works in Safari, use **Share → Save with Dylan** on that page. The action can save exposed files that do not need additional cookie authentication. The app's separate embedded browser remains available for supported sessions; a website may reject it or require an unsupported sign-in flow.
+- **Page requiring login:** if it works in Safari, use **Share → Dylan Downloader (Kimiko icon)** on that page. The action can save exposed files that do not need additional cookie authentication. The app's separate embedded browser remains available for supported sessions; a website may reject it or require an unsupported sign-in flow.
 - **X HLS in Safari:** the selected post's secure `.m3u8` can be saved when it is completed, unencrypted fMP4 with supported continuous tracks. The main app queue, URL-only sharing and other websites do not gain general HLS support.
 - **Other streaming-only players:** MPEG-TS HLS, DASH `.mpd`, browser-only `blob:`, encrypted/live playlists and unsupported timeline changes still require more support.
 - **Protected content:** there is no payment, account-permission, or DRM bypass.
@@ -144,6 +152,8 @@ See `BUILDING.md` for exact build steps and `VERIFICATION.md` for the current re
 - [Apple: Xcode system requirements](https://developer.apple.com/xcode/system-requirements/)
 - [Apple: background downloads](https://developer.apple.com/documentation/foundation/downloading-files-in-the-background)
 - [Google: Share tabs in Chrome on iPhone](https://support.google.com/chrome/answer/10051760?co=GENIE.Platform%3DiOS&hl=en)
+- [Apple: extension icon inheritance and templates](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/ExtensionCreation.html)
+- [Apple: extension activation dictionary versions](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/AppExtensionKeys.html)
 - [Apple: Safari extension webpage preprocessing](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/ExtensionScenarios.html)
 - [Apple: making Documents available through Files](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/LaunchServicesKeys.html)
 - [AltStore Classic: Windows installation](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows)

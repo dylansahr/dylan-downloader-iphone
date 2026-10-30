@@ -14,6 +14,17 @@ struct MediaCandidate: Identifiable, Hashable, Codable, Sendable {
     var kind: MediaKind
     var sourcePageURL: URL?
     var mimeType: String?
+    var quality: MediaQuality?
+
+    var formatLabel: String {
+        let mimeLabels = ["video/mp4": "MP4", "video/quicktime": "MOV", "video/webm": "WEBM",
+                          "image/gif": "GIF", "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP",
+                          "image/avif": "AVIF", "image/heic": "HEIC", "audio/mpeg": "MP3", "audio/mp4": "M4A"]
+        if let label = mimeLabels[DownloadPolicy.mime(mimeType)] { return label }
+        let suffix = url.pathExtension.lowercased()
+        let known = Set(["mp4", "m4v", "mov", "webm", "mkv", "avi", "gif", "jpeg", "jpg", "png", "webp", "avif", "heic", "svg", "mp3", "m4a", "aac", "wav", "ogg", "flac", "opus", "pdf", "zip"])
+        return known.contains(suffix) ? suffix.uppercased() : kind.rawValue.capitalized
+    }
 }
 
 enum DownloadStatus: String, Codable, Sendable {
@@ -74,7 +85,7 @@ enum DownloaderError: LocalizedError {
         case .insecureURL:
             return "This version requires a secure HTTPS link. Try the site's HTTPS address or choose a secure media link in the browser."
         case .unsupportedStream:
-            return "This is a streaming playlist or an in-browser blob, not a downloadable original file. This version cannot assemble HLS/DASH streams or unlock protected media. Try a direct MP4, GIF, image, or audio link."
+            return "This download list accepts complete source files. For a supported X video stream, play the post in Safari and choose Dylan’s Kimiko icon from Share. Other streams and protected players may remain unavailable."
         case .noMedia:
             return "No downloadable original was found in this page's HTML. Try the in-app browser, start the video, and inspect the page again. Some sites only provide unsupported streams."
         case .pageTooLarge:

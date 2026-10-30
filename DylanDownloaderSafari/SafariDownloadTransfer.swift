@@ -57,7 +57,9 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
                     guard let size = (attributes[.size] as? NSNumber)?.int64Value, size > 0 else {
                         throw DownloaderError.emptyFile
                     }
-                    finish(.success(SafariDownloadedFile(url: url, byteCount: size)))
+                    let namedURL = directory.appendingPathComponent(DownloadDiskStore.assembledVideoFilename(for: candidate))
+                    if namedURL != url { try FileManager.default.moveItem(at: url, to: namedURL) }
+                    finish(.success(SafariDownloadedFile(url: namedURL, byteCount: size)))
                 } catch {
                     finish(.failure(error))
                 }
@@ -224,13 +226,8 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
             let byteCount = try DownloadDiskStore.validate(temporaryURL: location,
                                                           response: response,
                                                           expectedKind: candidate.kind)
-            let pathName = response.url?.lastPathComponent ?? candidate.url.lastPathComponent
-            let disposition = response.value(forHTTPHeaderField: "Content-Disposition") ?? ""
-            let namedByServer = disposition.range(of: #"(?:^|;)\s*filename\*?\s*="#,
-                                                   options: [.regularExpression, .caseInsensitive]) != nil
-            let rawName = namedByServer ? (response.suggestedFilename ?? pathName) : (pathName.isEmpty ? "download" : pathName)
-            let filename = DownloadDiskStore.filename(rawName,
-                                                     mimeType: response.mimeType ?? candidate.mimeType)
+            let filename = DownloadDiskStore.sourceFilename(response: response, originalURL: candidate.url,
+                                                           mimeType: candidate.mimeType, fileURL: location)
             let destination = directory.appendingPathComponent(filename, isDirectory: false)
             try FileManager.default.moveItem(at: location, to: destination)
             let file = SafariDownloadedFile(url: destination, byteCount: byteCount)

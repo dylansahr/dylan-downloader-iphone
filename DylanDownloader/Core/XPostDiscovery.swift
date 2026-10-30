@@ -211,11 +211,11 @@ enum XPostDiscoveryError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unavailable:
-            return "X did not return usable media for this post. It may require sign-in or age verification, or be unavailable."
+            return "X’s public lookup did not return usable media for this post. A video may still be visible in your signed-in Safari page."
         case .noAttachments:
-            return "No downloadable media was exposed for this X post. If you can view it in Browser, play it and use Find media."
+            return "X’s public lookup did not return this post’s media. Play the video in Safari, then use Safari’s Share menu and choose Dylan’s Kimiko icon to inspect the open page."
         case .noDirectVideo:
-            return "X did not expose a complete MP4 for this post. This version cannot save streaming-only playback."
+            return "X’s public lookup did not expose a complete MP4 for this post. Play it in Safari, tap Share and choose Dylan’s Kimiko icon to check its video stream."
         case .responseTooLarge:
             return "X returned more media information than this app can inspect."
         case .rateLimited:

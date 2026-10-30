@@ -11,8 +11,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 APP_PREFIX = "Payload/DylanDownloader.app/"
 EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
-VERSION = "0.1.9"
-BUILD = "10"
+VERSION = "0.1.10"
+BUILD = "11"
 
 
 def require(condition, message):
@@ -30,6 +30,11 @@ def validate_bundle(archive, prefix, identifier, executable, package_type):
     require(info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"], "The bundle is not an iPhone device build: " + prefix)
     require(info.get("UIDeviceFamily") == [1], "Expected an iPhone bundle: " + prefix)
     require(info.get("MinimumOSVersion") == "17.0", "Unexpected minimum iOS version: " + prefix)
+    add_purpose = info.get("NSPhotoLibraryAddUsageDescription")
+    require(isinstance(add_purpose, str) and bool(add_purpose.strip()) and len(add_purpose.encode("utf-8")) <= 2048,
+            "An add-only Photos purpose string is required: " + prefix)
+    require("NSPhotoLibraryUsageDescription" not in info,
+            "A release bundle must not contain the test host's Photos read-access purpose string: " + prefix)
     with archive.open(prefix + executable) as stream:
         header = stream.read(32)
     require(len(header) == 32 and struct.unpack("<II", header[:8]) == (0xfeedfacf, 0x0100000c),
@@ -65,16 +70,23 @@ def validate(path):
         extension_info = validate_bundle(archive, EXTENSION_PREFIX, "app.dylan.downloader.safari-action", "DylanDownloaderSafari", "XPC!")
         require(extension_info.get("CFBundleDisplayName") == "Save with Dylan", "Unexpected Safari action name")
         extension = extension_info.get("NSExtension", {})
-        require(extension.get("NSExtensionPointIdentifier") == "com.apple.ui-services", "Incorrect Safari Action extension point")
+        require(extension.get("NSExtensionPointIdentifier") == "com.apple.share-services", "Incorrect browser Share extension point")
+        require(not any(key in extension_info for key in ("CFBundleIconFile", "CFBundleIconFiles", "CFBundleIcons", "CFBundleSymbolName")),
+                "The Share extension must inherit the containing app's reviewed Kimiko icon without an override")
         require(extension.get("NSExtensionPrincipalClass") == "DylanDownloaderSafari.ActionViewController", "Incorrect Safari Action principal class")
         attributes = extension.get("NSExtensionAttributes", {})
         require(attributes.get("NSExtensionJavaScriptPreprocessingFile") == "SafariMedia", "Incorrect Safari preprocessor filename")
         activation = attributes.get("NSExtensionActivationRule", {})
         require(isinstance(activation, dict)
+                and activation.get("NSExtensionActivationDictionaryVersion") == 2
+                and activation.get("NSExtensionActivationUsesStrictMatching") is True
                 and activation.get("NSExtensionActivationSupportsWebPageWithMaxCount") == 1
-                and set(activation) == {"NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount"}
+                and set(activation) == {
+                    "NSExtensionActivationDictionaryVersion", "NSExtensionActivationUsesStrictMatching",
+                    "NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount"
+                }
                 and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount") == 1,
-                "Browser action must explicitly activate for a webpage and for a web URL")
+                "Browser action must use strict version-2 matching for one webpage or web URL, including mixed representations")
         require(APP_PREFIX + "Assets.car" in entries, "Compiled app asset catalog is missing")
         primary_icon = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
         require(primary_icon.get("CFBundleIconName") == "AppIcon"
@@ -97,7 +109,7 @@ def main():
     args = parser.parse_args()
     try:
         info = validate(args.ipa)
-        print(f"Validated unsigned iPhone IPA: {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']} build {info['CFBundleVersion']}, including Save with Dylan action, compiled primary icon and matching JavaScript/privacy resources, and both arm64 executables (iOS 17+).")
+        print(f"Validated unsigned iPhone IPA: {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']} build {info['CFBundleVersion']}, including browser Share extension, compiled primary icon and matching JavaScript/privacy resources, and both arm64 executables (iOS 17+).")
         return 0
     except (OSError, ValueError, KeyError, struct.error, plistlib.InvalidFileException, zipfile.BadZipFile) as error:
         print("IPA validation failed: " + str(error), file=sys.stderr)

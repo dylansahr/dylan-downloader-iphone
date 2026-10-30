@@ -268,7 +268,8 @@ final class HLSVideoDownloadTests: XCTestCase {
     }
 }
 
-private final class HLSNativeFixture: @unchecked Sendable {
+// Shared only inside the native test target for HLS and Photos roundtrips.
+final class HLSNativeFixture: @unchecked Sendable {
     let identifier = UUID().uuidString
     let directory: URL
     var base: URL { URL(string: "https://video.twimg.com/fixture/\(identifier)/")! }
