@@ -59,10 +59,6 @@ runtime_id="$(cat "$output_dir/selected-runtime.txt")"
 device_type="$(cat "$output_dir/selected-device.txt")"
 simulator_id="$(xcrun simctl create "DylanBrowserRuntime-${GITHUB_RUN_ID:-local}-$$" "$device_type" "$runtime_id")"
 cleanup() {
-  if [[ -n "${permission_monitor_pid:-}" ]]; then
-    kill "$permission_monitor_pid" >/dev/null 2>&1 || true
-    wait "$permission_monitor_pid" >/dev/null 2>&1 || true
-  fi
   xcrun simctl shutdown "$simulator_id" >/dev/null 2>&1 || true
   xcrun simctl delete "$simulator_id" >/dev/null 2>&1 || true
 }
@@ -76,17 +72,29 @@ import sys
 
 simulator, log_name = sys.argv[1:]
 log = Path(log_name)
-status = 0
-with log.open('w') as output:
-    try:
-        result = subprocess.run(['xcrun', 'simctl', 'bootstatus', simulator, '-b'],
-                                stdout=output, stderr=subprocess.STDOUT, timeout=180)
-        status = result.returncode
-    except subprocess.TimeoutExpired:
-        output.write('\nThe disposable simulator did not finish booting within 180 seconds.\n')
-        status = 124
-print(log.read_text(errors='replace'), end='')
-raise SystemExit(status)
+for attempt in (1, 2):
+    attempt_log = log.with_name(log.stem + '-attempt-' + str(attempt) + log.suffix)
+    status = 0
+    with attempt_log.open('w') as output:
+        try:
+            result = subprocess.run(['xcrun', 'simctl', 'bootstatus', simulator, '-b'],
+                                    stdout=output, stderr=subprocess.STDOUT, timeout=180)
+            status = result.returncode
+        except subprocess.TimeoutExpired:
+            output.write('\nThe disposable simulator did not finish booting within 180 seconds.\n')
+            status = 124
+    boot_output = attempt_log.read_text(errors='replace')
+    print(boot_output, end='', flush=True)
+    with log.open('a') as combined:
+        combined.write('Boot attempt ' + str(attempt) + '\n' + boot_output)
+    # A zero process status does not override an explicit migration failure.
+    if status == 0 and 'Data Migration Failed' not in boot_output:
+        break
+    if attempt == 2:
+        raise SystemExit('The disposable simulator did not boot cleanly after one restart; refusing to run fixtures.')
+    print('Restarting only the newly created simulator after its failed first boot.', flush=True)
+    subprocess.run(['xcrun', 'simctl', 'shutdown', simulator], check=True, timeout=30)
+    subprocess.run(['xcrun', 'simctl', 'boot', simulator], check=True, timeout=30)
 PY
 
 # A unique result path avoids deleting previous evidence when the command is
@@ -104,7 +112,6 @@ build_arguments=(
   -maximum-concurrent-test-simulator-destinations 1 \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=
 )
-permission_status=0
 set +e
 xcodebuild "${build_arguments[@]}" build-for-testing 2>&1 | tee "$output_dir/xcodebuild-browser-runtime.log"
 test_status=${PIPESTATUS[0]}
@@ -122,100 +129,115 @@ info = plistlib.loads(path.read_bytes())
 info['NSPhotoLibraryUsageDescription'] = 'Read only synthetic test assets in this disposable simulator to verify original video and GIF bytes.'
 path.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
 PY
+  # Preserve Xcode's generated execution environment, but tell it to use the
+  # already-installed host. Otherwise test-without-building can reinstall the
+  # app and discard its prelaunch permission grant.
+  python3 - "$project_root/build/DerivedData-browser-runtime/Build/Products" "$scheme" "$output_dir" <<'PYXCTESTRUN'
+import json
+from pathlib import Path
+import plistlib
+import sys
+
+products, scheme, output = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+candidates = [path for path in products.glob(scheme + '_*.xctestrun')
+              if not path.stem.endswith('-preinstalled')]
+if len(candidates) != 1:
+    raise SystemExit('Expected exactly one generated xctestrun for ' + scheme + ': ' + str(candidates))
+source = candidates[0]
+configuration = plistlib.loads(source.read_bytes())
+if 'TestConfigurations' in configuration:
+    targets = [target for group in configuration['TestConfigurations']
+               for target in group.get('TestTargets', [])]
+else:
+    targets = [value for key, value in configuration.items()
+               if not key.startswith('__') and isinstance(value, dict)]
+if len(targets) != 1:
+    raise SystemExit('The disposable fixture configuration must contain exactly one hosted test target.')
+target = targets[0]
+bundle_path = target.get('TestBundlePath', '')
+host_path = target.get('TestHostPath', '')
+if (not bundle_path.endswith('/BrowserRuntimeTests.xctest')
+        or not host_path.endswith(('/DylanDownloader.app', '/DylanDownloader.app/DylanDownloader'))
+        or target.get('IsUITestBundle', False)):
+    raise SystemExit('Unexpected generated fixture host or bundle; refusing to replace its artifact paths.')
+for key in ('TestBundlePath', 'TestHostPath', 'UITargetAppPath'):
+    target.pop(key, None)
+target['UseDestinationArtifacts'] = True
+target['TestHostBundleIdentifier'] = 'app.dylan.downloader'
+target['TestBundleDestinationRelativePath'] = '__TESTHOST__/PlugIns/BrowserRuntimeTests.xctest'
+destination = source.with_name(source.stem + '-preinstalled.xctestrun')
+destination.write_bytes(plistlib.dumps(configuration, fmt=plistlib.FMT_BINARY))
+(output / 'preinstalled-xctestrun-path.txt').write_text(str(destination) + '\n')
+(output / 'preinstalled-xctestrun.json').write_text(json.dumps({
+    'source': str(source), 'destination': str(destination),
+    'useDestinationArtifacts': True, 'testHostBundleIdentifier': target['TestHostBundleIdentifier'],
+    'testBundleDestinationRelativePath': target['TestBundleDestinationRelativePath'],
+    'testingEnvironmentPreserved': True,
+}, indent=2) + '\n')
+print('Prepared installed-host xctestrun:', destination.name)
+PYXCTESTRUN
   xcrun simctl install "$simulator_id" "$test_app"
-  # xcodebuild may reinstall the host before launching tests. Grant only after
-  # a running fixture identifies the exact simulator and host bundle. A full
-  # photos grant covers import + readback; do not follow it with photos-add.
-  python3 - "$simulator_id" "$output_dir/xcodebuild-browser-runtime.log" "$output_dir/photos-fixture-permission.json" >"$output_dir/photos-fixture-permission.log" 2>&1 <<'PY' &
+  installed_app="$(xcrun simctl get_app_container "$simulator_id" app.dylan.downloader app)"
+  python3 - "$installed_app" <<'PYINSTALLED'
+from pathlib import Path
+import plistlib
+import sys
+
+app = Path(sys.argv[1])
+info = plistlib.loads((app / 'Info.plist').read_bytes())
+if (info.get('CFBundleIdentifier') != 'app.dylan.downloader'
+        or not info.get('NSPhotoLibraryUsageDescription')
+        or not info.get('NSPhotoLibraryAddUsageDescription')
+        or not (app / 'PlugIns/BrowserRuntimeTests.xctest').is_dir()):
+    raise SystemExit('The installed disposable fixture host is missing its expected identity, privacy purpose, or test bundle.')
+print('Verified the installed disposable host and BrowserRuntimeTests bundle.')
+PYINSTALLED
+  # Only this freshly installed, not-yet-launched host receives full fixture
+  # access. A full photos grant covers add-only import and original readback.
+  # Never grant while the host runs: changing Photos access can terminate it.
+  python3 - "$simulator_id" "$output_dir/photos-fixture-permission.json" <<'PYPERMISSION'
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 import subprocess
 import sys
-import time
 import uuid
 
-simulator, log_name, record_name = sys.argv[1:]
-expected_uuid = uuid.UUID(simulator)
-expected_bundle = 'app.dylan.downloader'
-marker = 'DYLAN_PHOTOS_FIXTURE_AUTH_REQUEST '
-decoder = json.JSONDecoder()
-deadline = time.monotonic() + 180
-record = Path(record_name)
-pending = ''
-
-def save(value):
-    value['fixtureOnly'] = True
-    value['recordedUTC'] = datetime.now(timezone.utc).isoformat()
-    record.write_text(json.dumps(value, indent=2) + '\n')
-
-with Path(log_name).open() as log:
-    log.seek(0, 2)
-    while time.monotonic() < deadline:
-        chunk = log.read()
-        if not chunk:
-            time.sleep(0.1)
-            continue
-        pending = (pending + chunk)[-131072:]
-        offset = pending.find(marker)
-        if offset < 0:
-            continue
-        start = offset + len(marker)
-        try:
-            request, consumed = decoder.raw_decode(pending, start)
-        except json.JSONDecodeError:
-            continue
-        pending = pending[start + consumed:]
-        try:
-            valid = (isinstance(request, dict) and request.get('fixtureOnly') is True
-                     and request.get('bundleIdentifier') == expected_bundle
-                     and uuid.UUID(request.get('simulatorUDID', '')) == expected_uuid)
-        except (ValueError, TypeError, AttributeError):
-            valid = False
-        if not valid:
-            save({'status': 'rejected-target', 'request': request})
-            raise SystemExit('Refused a Photos permission request outside the disposable test host.')
-        result = subprocess.run(
-            ['xcrun', 'simctl', 'privacy', simulator, 'grant', 'photos', expected_bundle],
-            text=True, capture_output=True, timeout=20)
-        save({'status': 'granted' if result.returncode == 0 else 'grant-failed',
-              'simulatorUDID': simulator, 'bundleIdentifier': expected_bundle,
-              'service': 'photos', 'request': request, 'returnCode': result.returncode,
-              'diagnostic': result.stderr.strip()[:2000]})
-        if result.returncode:
-            raise SystemExit('The Photos fixture permission grant failed: ' + result.stderr.strip())
-        print('Granted Photos access to the running fixture in the disposable simulator.', flush=True)
-        break
-    else:
-        save({'status': 'no-request-before-timeout'})
-        raise SystemExit('No running Photos fixture requested its permission grant within the bound.')
-PY
-  permission_monitor_pid=$!
-
+simulator, record_name = sys.argv[1:]
+uuid.UUID(simulator)
+bundle = 'app.dylan.downloader'
+result = subprocess.run(['xcrun', 'simctl', 'privacy', simulator, 'grant', 'photos', bundle],
+                        text=True, capture_output=True, timeout=20)
+Path(record_name).write_text(json.dumps({
+    'fixtureOnly': True, 'recordedUTC': datetime.now(timezone.utc).isoformat(),
+    'status': 'granted' if result.returncode == 0 else 'grant-failed',
+    'mode': 'before-launch-preinstalled-host', 'simulatorUDID': simulator,
+    'bundleIdentifier': bundle, 'service': 'photos', 'returnCode': result.returncode,
+    'diagnostic': result.stderr.strip()[:2000],
+}, indent=2) + '\n')
+if result.returncode:
+    raise SystemExit('The prelaunch Photos fixture permission grant failed: ' + result.stderr.strip())
+print('Granted Photos fixture access before launching the preinstalled test host.')
+PYPERMISSION
+  test_run="$(cat "$output_dir/preinstalled-xctestrun-path.txt")"
   set +e
-  xcodebuild "${build_arguments[@]}" -resultBundlePath "$result_bundle" \
+  xcodebuild -xctestrun "$test_run" \
+    -destination "platform=iOS Simulator,id=$simulator_id" -destination-timeout 60 \
+    -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
+    -resultBundlePath "$result_bundle" \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
     -maximum-test-execution-time-allowance 180 test-without-building 2>&1 | tee -a "$output_dir/xcodebuild-browser-runtime.log"
   test_status=${PIPESTATUS[0]}
   set -e
-  if kill -0 "$permission_monitor_pid" >/dev/null 2>&1; then
-    kill "$permission_monitor_pid" >/dev/null 2>&1 || true
-  fi
-  set +e
-  wait "$permission_monitor_pid"
-  permission_status=$?
-  set -e
-  permission_monitor_pid=""
-  cat "$output_dir/photos-fixture-permission.log"
 fi
 
-python3 - "$output_dir/xcodebuild-browser-runtime.log" "$output_dir" "$test_status" "$scheme" "$permission_status" <<'PY'
+python3 - "$output_dir/xcodebuild-browser-runtime.log" "$output_dir" "$test_status" "$scheme" <<'PY'
 import json
 from pathlib import Path
 import re
 import sys
 
-log, out, status, scheme, permission_status = Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4], int(sys.argv[5])
+log, out, status, scheme = Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
 text = log.read_text(errors='replace')
 reports = []
 decoder = json.JSONDecoder()
@@ -251,10 +273,9 @@ expected = {
 if scheme == 'BrowserRuntimeDiagnostics':
     expected |= {'legacy-default-wk-x-baseline', 'production-https-control', 'production-reported-x-post'}
 missing = sorted(expected - {r['label'] for r in reports})
-driver_status = status if status else (1 if missing or permission_status else 0)
-(out / 'driver-summary.json').write_text(json.dumps({'xcodebuildExitCode': status, 'driverExitCode': driver_status, 'permissionWatcherExitCode': permission_status, 'scheme': scheme, 'reports': reports, 'missingReports': missing, 'note': 'Legacy WK baseline is diagnostic only; fixed production live probes assert document commit and visible body. Shared scanner, item-provider intake, and link policy checks use local fixtures, not a real Chrome or Safari extension host. No physical-device behavior is asserted.'}, indent=2) + '\n')
+driver_status = status if status else (1 if missing else 0)
+(out / 'driver-summary.json').write_text(json.dumps({'xcodebuildExitCode': status, 'driverExitCode': driver_status, 'photosAuthorizationMode': 'before-launch-preinstalled-host', 'scheme': scheme, 'reports': reports, 'missingReports': missing, 'note': 'Legacy WK baseline is diagnostic only; fixed production live probes assert document commit and visible body. Shared scanner, item-provider intake, and link policy checks use local fixtures, not a real Chrome or Safari extension host. No physical-device behavior is asserted.'}, indent=2) + '\n')
 print('Browser runtime exit code:', status)
-print('Photos permission watcher exit code:', permission_status)
 for report in reports:
     print(report['label'] + ': ' + str(report['outcome']))
 if missing:

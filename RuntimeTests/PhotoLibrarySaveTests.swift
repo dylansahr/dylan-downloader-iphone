@@ -102,31 +102,19 @@ final class PhotoLibrarySaveTests: XCTestCase {
             throw NSError(domain: "PhotosFixturePermissions", code: 3,
                           userInfo: [NSLocalizedDescriptionKey: "The Photos fixture must run in its expected simulator test host."])
         }
-        var readStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-        var addStatus = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-        let requestedWhileRunning = readStatus != .authorized || addStatus != .authorized
-        let request: [String: Any] = ["fixtureOnly": true, "simulatorUDID": simulator,
-            "bundleIdentifier": bundle, "readWriteStatus": readStatus.rawValue, "addOnlyStatus": addStatus.rawValue]
-        let data = try JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])
-        print("DYLAN_PHOTOS_FIXTURE_AUTH_REQUEST " + String(decoding: data, as: UTF8.self))
-        if requestedWhileRunning {
-            // The CI watcher grants full Photos access to this exact running
-            // test host. It never edits TCC storage or widens production access.
-            let deadline = Date().addingTimeInterval(45)
-            repeat {
-                try await Task.sleep(nanoseconds: 200_000_000)
-                readStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-                addStatus = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-                if readStatus == .authorized && addStatus == .authorized { break }
-            } while Date() < deadline
-        }
-        XCTAssertEqual(readStatus, .authorized, "The running disposable test host must have full Photos fixture access.")
+        // The driver installs this disposable host once, grants fixture access
+        // before launch, then uses Xcode's UseDestinationArtifacts mode. This
+        // test never prompts or changes permissions in the running process.
+        let readStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        let addStatus = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        XCTAssertEqual(readStatus, .authorized, "The preinstalled disposable test host must have full Photos fixture access.")
         XCTAssertEqual(addStatus, .authorized, "Full Photos fixture access must also permit the production add-only save path.")
         guard readStatus == .authorized, addStatus == .authorized else {
-            throw NSError(domain: "PhotosFixturePermissions", code: 1)
+            throw NSError(domain: "PhotosFixturePermissions", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "The prelaunch fixture Photos grant was not preserved."])
         }
         report("photos-fixture-authorization", ["readWriteStatus": readStatus.rawValue,
-            "addOnlyStatus": addStatus.rawValue, "requestedWhileRunning": requestedWhileRunning])
+            "addOnlyStatus": addStatus.rawValue, "authorizationMode": "before-launch-preinstalled-host"])
         #else
         throw NSError(domain: "PhotosFixturePermissions", code: 2,
                       userInfo: [NSLocalizedDescriptionKey: "Photos fixtures require the disposable simulator."])
