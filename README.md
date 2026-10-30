@@ -2,7 +2,7 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Version 0.1.10, app build 11 — browser discovery, Photos saving and source-quality labels.** This release addresses a visible X player being missed, a browser sharing entry that can disappear when a URL includes preview representations, and the white-box Share icon. The source changes await Apple validation; **0.1.10 is not yet a verified IPA**. The previous verified baseline is 0.1.9, [build #17](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41002874603), which passed 82 portable and 24 native tests.
+**Version 0.1.10, app build 11 — implemented, not released.** The source changes cover browser discovery, the Kimiko Share icon, direct Photos saving, preserved filenames and source-quality labels. **Verification is blocked and no 0.1.10 IPA is available.** The changes remain on the isolated build branch; `main` stays at the last verified 0.1.9 release, [build #17](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41002874603), which passed 82 portable and 24 native tests.
 
 The existing extension is now an iOS **Share extension**. Look for the approved **Kimiko icon in the Share sheet's app row**, normally labeled **Dylan Downloader**; some layouts may retain **Save with Dylan**. The window inside still says Save with Dylan. This uses the containing app's existing icon, including its supported system appearances, and keeps the same extension identifier. No extra extension or App ID is added.
 
@@ -10,9 +10,13 @@ The sharing rule now accepts a supported page/URL representation alongside unuse
 
 The approved icon artwork, app identifiers and saved-data layout are retained. Complete-file downloads preserve source bytes. The existing HLS route uses native passthrough and preserves the selected source's compressed video/audio without resizing, setting a lower bitrate, capping frame rate or converting GIF animations. Available quality depends on the variants the source exposes. The Share window offers **Download to Photos** for supported videos/GIFs, and the main Downloads list has **Save to Photos**. The original file resource and filename are supplied to Photos; Files remains available when preferred or when Photos cannot import a format.
 
-## Update your installed app
+The gate expects **109 portable tests and 46 native tests**; these are not passing totals. Build #19 supplied partial evidence of **44 passing native tests out of 46**, with two failures. The latest [build #24](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41024332650) failed twice without a runner name, job steps, native test execution or artifacts in the available API records. Log retrieval returned `BlobNotFound`, so the actual failure reason requires the GitHub Actions web annotation. Exact Photos original-byte/filename checks and the complete release gate remain unverified.
 
-1. Save `DylanDownloader-0.1.10-unsigned.ipa` to **Files** on your iPhone.
+The configured runner uses Xcode 26.3, device SDK 26.2 and an explicitly selected iOS 26.1/iPhone 16 simulator. Synthetic Photos verification uses a disposable Debug installation with one permission grant before ordinary project/scheme test execution; production code still requests add-only access. The instructions below describe the implemented 0.1.10 behavior and apply only after a verified IPA becomes available.
+
+## Update after 0.1.10 is verified
+
+1. Once a verified build is available, save `DylanDownloader-0.1.10-unsigned.ipa` to **Files** on your iPhone.
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open **Dylan Downloader** once, then use the Chrome or Safari steps below.

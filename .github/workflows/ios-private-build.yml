@@ -1,18 +1,15 @@
 name: Build private iPhone IPA
 
-# One reviewed build branch is enabled temporarily for this authorized release.
+# Intentionally manual: pushing code does not start a billable macOS job.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - build/ios-0.1.10-photos-discovery
 
 permissions:
   contents: read
 
 concurrency:
   group: ios-private-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   unsigned-ipa:

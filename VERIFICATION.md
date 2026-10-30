@@ -2,7 +2,7 @@
 
 ## 0.1.10, app build 11 — browser discovery, Share icon and Photos delivery
 
-**Status: source changes await Apple validation. No verified 0.1.10 IPA is claimed.** The last verified baseline is 0.1.9, build #17; its complete evidence and all earlier history remain unchanged below.
+**Status: IMPLEMENTED, NOT RELEASED. Verification is blocked and no 0.1.10 IPA is available.** Source is retained on the isolated build branch; `main` remains at the last verified 0.1.9 release, build #17. Its evidence and all earlier history remain unchanged below. A complete 0.1.10 gate, exact Photos byte/filename preservation and physical-device behavior are not claimed as verified.
 
 ### New user report and limits of the screenshots
 
@@ -46,13 +46,32 @@ Candidate metadata can report dimensions, frame rate and bitrate. Quality labels
 
 Recognized Snapchat `/t/` and `/spotlight/` pages use video-focused discovery before deduplication and candidate limits, excluding cover pictures, logos and other page images. The same filter is used for native HTML discovery and the shared browser scanner. This is scoped to recognized video URLs; generic photo downloads retain their existing behavior, and every Snapchat page is not claimed to be supported.
 
-### New regression coverage awaiting Apple execution
+### Regression coverage and partial execution evidence
 
-The source adds scanner fixtures for lazy players, HLS precedence, bounded hydration and exact-post isolation; core tests for diagnostic payloads, scoped fallback, filenames, quality metadata and Snapchat filtering; native tests for Share-bundle/input behavior and Photos resource handling; and nine recovery/UI-state tests. The latter preserve HLS/pending/blob evidence appropriately, keep a real empty-page rate limit, distinguish extension installation states, suppress repeated Photos taps, and retain the source file after a failed Photos add. New report labels include `safari-discovery-recovery`, `safari-extension-installation` and `photos-save-ui-state`. These are test definitions until the Apple build actually passes; no physical-phone outcome is inferred.
+The source adds scanner fixtures for lazy players, HLS precedence, bounded hydration and exact-post isolation; core tests for diagnostic payloads, scoped fallback, filenames, quality metadata and Snapchat filtering; native tests for Share-bundle/input behavior and Photos resource handling; and nine recovery/UI-state tests. The latter preserve HLS/pending/blob evidence appropriately, keep a real empty-page rate limit, distinguish extension installation states, suppress repeated Photos taps, and retain the source file after a failed Photos add. New report labels include `safari-discovery-recovery`, `safari-extension-installation` and `photos-save-ui-state`. Build #19 recorded 44 passing native tests out of 46, with two failures. That is partial execution evidence, not a successful release gate. Exact Photos original-resource byte and filename checks remain pending, and no physical-phone outcome is inferred.
+
+### Blocked Apple validation and runner isolation
+
+[Build #24](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41024332650), source `46f502db54becc13b8ae8dd0c2a7259906016585`, is the latest attempted validation and **failed in both attempts before any recorded runner work**. The source expects **109 portable and 46 native tests**; these are not successful execution totals.
+
+| Attempt | Job ID | Reported duration | Available result |
+| --- | --- | --- | --- |
+| 1 | `123958744473` | 8 seconds | Failed; empty runner name and step list; no artifacts |
+| 2 | `123960317121` | 10 seconds | Failed; empty runner name and step list; no artifacts |
+
+Neither attempt ran native tests. Log retrieval returned `BlobNotFound`, and the available API response does not expose the actual failure annotation. No account, billing, runner-capacity or code cause is inferred from that absence. The next required diagnostic step is the error annotation on the GitHub Actions web page; another build or a claimed fix would lack that evidence. There is no 0.1.10 IPA or artifact digest to verify or deliver.
+
+[Build #23](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41023563995), source `905a99c70a68d63d85e3c5716bf9e79ec70ece64`, established a healthy iOS 26.1/iPhone 16 boot, then failed when Xcode rejected `UseDestinationArtifacts` as a physical-device-only option. It did not complete the release gate. Build #24 removes that unsupported test configuration and restores ordinary project/scheme `test-without-building`.
+
+Repeated startup attempts on the hosted iOS 26.2/iPhone Air simulator encountered first-boot migration failures. The current workflow keeps Xcode **26.3** and the iPhone/device SDK **26.2**, while explicitly selecting **iOS 26.1 and iPhone 16** through `DYLAN_SIMULATOR_RUNTIME_VERSION` and `DYLAN_SIMULATOR_DEVICE_NAME`. It fails when that requested installed configuration is unavailable. Each run creates a fresh owned simulator; a strict boot gate permits only one bounded restart, rejects explicit migration failure even with a zero process status, and stops if the second boot is not clean.
+
+The runner uses `build-for-testing`, then adds a read-purpose string only to the compiled Debug simulator host for synthetic Photos original-resource readback. The script installs and verifies that host, makes one full Photos grant before launch, and invokes the ordinary project/scheme `test-without-building` command. Xcode controls the supported simulator installation and launch sequence, and the native authorization report remains a required check of actual fixture access. No custom destination-artifact `.xctestrun`, live permission watcher or in-test grant mutation is used.
+
+These runner permissions do not change release behavior: `PhotoLibrarySaver` still requests add-only access on the explicit save action, and the shipped app and Share extension must both omit the read-purpose key. The strict release inspection rejects its presence. Test fixture readback is confined to synthetic resources in the fresh simulator; user media, source identifiers and Photos-library content are not placed in repository tests or documentation. No gate or assertion is credited as passed until the real run and required reports succeed.
 
 ### Required release and device checks
 
-The new source must pass the existing Apple gate plus the new regression coverage before an IPA is delivered. The downloaded IPA must match the build's checksum/source evidence and contain the updated extension with the retained reviewed app icon. Final test counts, source commit, run, artifact digests and readiness for personal signing are pending actual build results.
+Release remains blocked. First inspect the missing Actions web annotation and resolve the observed build-start failure; then run the complete unchanged gate, including the pending Photos original-byte/filename fixtures. Only a successful run may supply the final built source, actual passing counts and IPA. That IPA must then match its build checksum/source evidence and contain the updated Share extension, add-only production privacy declarations and reviewed icon. Until those checks complete, keep verified 0.1.9 as the main release and do not label the implemented source as an installable update.
 
 Physical checks remain: update the existing app while retaining its extension, find the Kimiko entry in Safari's app row, share the same post, verify its complete video/audio/timing, grant add-only Photos permission if offered, and inspect Photos or the explicit Files fallback. No physical-phone success is claimed from metadata or synthetic fixtures alone.
 

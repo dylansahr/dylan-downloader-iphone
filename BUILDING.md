@@ -1,10 +1,10 @@
 # Build and privately install Dylan Downloader for iPhone
 
-This native iPhone project targets iOS 17 or later and uses Swift 5 language mode with Apple's SwiftUI, UIKit, WebKit, Foundation, AVFoundation and JavaScriptCore. The downloader runs on the phone; the build computer is not a download server.
+This native iPhone project targets iOS 17 or later and uses Swift 5 language mode with Apple's SwiftUI, UIKit, WebKit, Foundation, AVFoundation, Photos and JavaScriptCore. The downloader runs on the phone; the build computer is not a download server.
 
-**Version 0.1.10, app build 11** repairs browser sharing eligibility and discovery and switches the single existing browser extension to an iOS Share extension so the system uses the approved Kimiko app icon. The app and extension identifiers remain unchanged. **Apple compilation and validation are pending; no verified 0.1.10 IPA is claimed yet.** Historical build evidence below belongs to its named release.
+**Version 0.1.10, app build 11 — implemented, not released.** Source changes repair browser sharing/discovery and add Photos delivery, filename handling and quality labels. The existing extension becomes an iOS Share extension using the approved Kimiko icon, with unchanged app and extension identifiers. **Verification is blocked; no 0.1.10 IPA was produced for delivery.** New source remains on the isolated build branch, while `main` retains verified 0.1.9. Historical evidence below belongs only to its named release.
 
-## Updating the installed app to 0.1.10
+## Updating after 0.1.10 is verified
 
 1. Once verified, save `DylanDownloader-0.1.10-unsigned.ipa` to **Files** on the iPhone.
 2. Import it from **AltStore Classic → My Apps** using the existing account and signing setup.
@@ -15,7 +15,7 @@ This native iPhone project targets iOS 17 or later and uses Swift 5 language mod
 
 ## Browser extension configuration and icon
 
-The extension remains `PlugIns/DylanDownloaderSafari.appex` with identifier `app.dylan.downloader.safari-action`; the identifier's historical suffix does not determine its extension type. `NSExtensionPointIdentifier` is now `com.apple.share-services`, with the same reviewed programmatic `ActionViewController`, shared scanner and safe-core sources. No new target, entitlement, dependency or separate icon asset is needed.
+The extension remains `PlugIns/DylanDownloaderSafari.appex` with identifier `app.dylan.downloader.safari-action`; the identifier's historical suffix does not determine its extension type. `NSExtensionPointIdentifier` is now `com.apple.share-services`, with the same reviewed programmatic `ActionViewController`, shared scanner and safe-core sources. The Share conversion requires no additional extension target, entitlement, third-party dependency or separate icon asset.
 
 Apple documents that iOS Share extensions use the containing app's icon. Action extensions instead use a template image, which cannot represent the approved full-color artwork. The existing `DylanDownloader/AppIcon.icon` stays authoritative, with its reviewed white/dark backgrounds, foreground layer and native Clear/Tinted appearances. The conversion affects the Share-sheet placement and icon source; a physical Safari icon rendering is still a device check. See [Apple's extension creation guide](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/ExtensionCreation.html) and [Share extension UI guide](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Share.html).
 
@@ -41,7 +41,21 @@ Filename selection preserves a safe server/original URL name and appends the ver
 
 ## 0.1.10 release gate
 
-The release must retain all earlier core/native browser/HLS checks, app-and-extension builds for simulator and iPhone, six native icon renders, source/resource hashes and strict downloaded-IPA inspection. New discovery, recovery, filename/quality and Photos integration evidence will be recorded after Apple CI runs. The exact new X post, Share-sheet visibility/icon and Photos delivery on the user's physical phone remain unverified.
+The release must retain all earlier core/native browser/HLS checks, app-and-extension builds for simulator and iPhone, six native icon renders, source/resource hashes and strict downloaded-IPA inspection. It has not passed that complete gate. Build #19 recorded **44 passing native tests out of 46**, with two failures; this is partial evidence only. Exact native Photos original-byte and filename checks remain pending.
+
+[Build #24](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/41024332650), source `46f502db54becc13b8ae8dd0c2a7259906016585`, failed in both attempts without a runner name or any job steps in the available records. Attempt 1 lasted eight seconds and attempt 2 ten seconds. Neither ran native tests or produced artifacts; log retrieval returned `BlobNotFound`. The API evidence does not establish the cause. The next diagnostic step is to inspect the GitHub Actions web annotation before another build attempt. No final IPA checksum, successful release count or readiness for personal signing is claimed. The exact X post, Share-sheet behavior and Photos delivery on the physical phone remain unverified.
+
+### Current Apple test runner
+
+The expected gate contains **109 portable tests and 46 native tests**. Those counts describe the source's intended coverage and are not a pass claim. Xcode remains **26.3**, and the iPhone/device build uses SDK **26.2**. CI sets `DYLAN_SIMULATOR_RUNTIME_VERSION=26.1` and `DYLAN_SIMULATOR_DEVICE_NAME=iPhone 16` explicitly after repeated first-boot migration failures on the 26.2/iPhone Air configuration. The runner fails if the requested installed runtime or compatible device type is unavailable; it does not silently select another image.
+
+The script creates one fresh simulator owned by this run and waits for a clean boot. A nonzero boot status or an explicit migration-failure log permits one bounded restart of that same simulator; a second failure stops the gate. Cleanup removes only that run's simulator. It then uses `build-for-testing` to produce the Debug test host and Xcode's test execution configuration.
+
+Only the compiled **Debug simulator host** receives `NSPhotoLibraryUsageDescription` so the native fixtures can read back their own synthetic originals. The script installs that host, checks its identity/resources, and makes a single full Photos permission grant **before launch**. It then invokes ordinary project/scheme `test-without-building`, retaining Xcode's supported simulator installation and launch behavior. The required native authorization report verifies the fixture's actual access. The runner neither watches nor clicks permission dialogs or changes permission while tests run.
+
+Build #23 demonstrated a healthy boot of iOS 26.1 on iPhone 16, but Xcode rejected the attempted destination-artifact configuration because that option is restricted to physical devices. The current runner removes that configuration and uses the normal simulator test path. This correction is not a claim that the complete gate has passed.
+
+This is test-only access in a disposable simulator. Production `PhotoLibrarySaver` continues to request `.addOnly` and does not fetch existing assets. Both Release bundles contain the add-only purpose, and strict project/IPA inspection rejects `NSPhotoLibraryUsageDescription` in the shipped app or Share extension. Native tests still require their expected reports and successful outcomes; changing the simulator and launch sequence does not remove the Photos, media-preservation, browser or extension gates.
 
 ## Verified build: 0.1.9
 
