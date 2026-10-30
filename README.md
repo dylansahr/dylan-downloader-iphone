@@ -2,21 +2,17 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Version 0.1.8, app build 9.** This update adds a native layered app icon from the approved character picture. Its background is white in Light and black in Dark; iOS can render Clear and Tinted appearances from the same icon. The character has its own transparent foreground layer, retaining its white fur. The app name, identifiers, saved-data layout, and all 18 production Swift/JavaScript files are unchanged from 0.1.7. Downloads run on the iPhone; your Windows PC can remain off.
+**Version 0.1.9, app build 10 — Safari X video streams.** This update adds a Save with Dylan path for an unencrypted, completed fMP4 HLS video exposed by the selected X post. It assembles the source fragments on the iPhone and uses native passthrough export to produce an MP4 without re-encoding the compressed video or audio. When a master playlist exposes variants, it selects the highest declared video resolution/bandwidth and that variant's default audio rendition. This does not establish the highest quality X may hold outside the exposed playlist.
 
-**Version 0.1.8/build 9 is ready for personal signing.** [Build #15](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40997305597) passed **66 package tests**, **15 native simulator tests**, all **six native icon renders**, and simulator/device builds for the app and Save with Dylan extension. The downloaded IPA passed checksum, structural and compiled-icon checks; all **18 production-source** and **13 icon/source-asset hashes** matched. The six rendered images exactly match the reviewed appearance previews. Physical iPhone installation and Home Screen behavior remain to be checked on the user’s phone.
+**The 0.1.9 Apple build, native tests and downloaded-IPA verification are pending.** Do not treat the earlier release's successful checks as verification of the new stream path. `VERIFICATION.md` records the release gate and will contain the actual build result and checksum.
 
-The previous 0.1.7 [build #12](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40989979175) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed its checksum and structural checks, all 18 production-source and 10 icon/source-asset hashes matched, and the compiled primary icon matched the approved artwork pixel for pixel. That evidence applies to 0.1.7/build 8; earlier 0.1.6 evidence is retained below.
+The user's new screenshot confirms that **0.1.8 is installed** and Safari's **Open page scanned** route works. Its disabled **X video · playback stream** row identifies an exposed secure X video stream; 0.1.8 could not assemble it. The screenshot does not reveal the exact manifest URL, so this specific post has not been reproduced. The last verified release, 0.1.8 [build #15](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40997305597), passed 66 package tests, 15 native simulator tests and six native icon renders; its complete historical evidence is retained in `VERIFICATION.md`.
 
-The action first uses an exposed webpage payload when a browser supplies one. When it receives only a URL, it looks for publicly available media or a directly linked file. This does not transfer Chrome's login or guarantee that every video player exposes a downloadable file. The Safari page-scanner route remains available. Preview images, avatars and Reel covers are not substituted for videos.
-
-The user's screen recording establishes that the previous update opens from Chrome and accepts its URL. It also shows X's **Share post via…** menu being used in Safari, which again sends a link. It does not show Safari's open-page scanner being invoked. The 0.1.6 sharing update clarified that distinction; 0.1.8 changes the icon appearances only and adds no authenticated Chrome downloads or streaming assembly.
-
-The previous 0.1.6 [build #11](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40985499050) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed structural and checksum validation; all **18 production source hashes** and **10 original icon/source-asset hashes** matched the build record. The verified IPA is ready for personal signing. See `VERIFICATION.md` for the source commit, exact checksum, and remaining physical-device checks.
+The approved light, dark and Clear icon, app identifiers and saved-data layout are retained. The page scanner still restricts X results to the selected post; the action does not import Safari or Chrome cookies. Stream assembly is confined to the Safari action. The main app's background queue and embedded browser still accept complete media files, not HLS streams. Downloads run on the phone without a hosted downloader or a running Windows computer.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.8-unsigned.ipa` to **Files** on your iPhone.
+1. Once the release checks pass, save `DylanDownloader-0.1.9-unsigned.ipa` to **Files** on your iPhone.
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open **Dylan Downloader** once, then use the Chrome or Safari steps below.
@@ -36,7 +32,7 @@ Light keeps a white background, and Dark uses black around the character. Clear 
 3. Choose the source file and tap **Download file**. Keep this window open.
 4. Tap **Save to Files**, choose a folder, and save.
 
-The URL-sharing path can save direct files, public X attachments and videos/GIFs exposed in a public webpage. It uses the same bounded media lookup as the app, with video-focused filtering before the candidate limit. It does not run a browser player, inherit Chrome cookies, decrypt protected media, assemble HLS/DASH streams, or promise every X/Instagram link will work. If a page needs your account, try the Safari page route below; that still requires an exposed complete file.
+The URL-sharing path can save direct files, public X attachments and videos/GIFs exposed in a public webpage. It uses the same bounded media lookup as the app, with video-focused filtering before the candidate limit. It does not run a browser player, inherit Chrome cookies, decrypt protected media, or promise every X/Instagram link will work. The new stream route requires the selected X post's open-page payload from Safari; sharing only a link does not provide that payload.
 
 Chrome's source shares a URL through an `NSItemProvider` with the public URL type. The native input tests exercise that shape, but do not constitute a test of the installed Chrome app or its actual Share menu. A valid page-preprocessing payload is preferred if a browser supplies one. Malformed page payloads, multiple different shared URLs and insecure/app links fail explicitly. Closing the action cancels lookup; a stalled input provider has a bounded timeout.
 
@@ -44,14 +40,14 @@ Chrome's source shares a URL through an `NSItemProvider` with the public URL typ
 
 1. Open the individual post in **Safari** on the iPhone. Use the account that can already view it, then play or reveal the media.
 2. Tap Safari's **page-menu button to the left of the address bar → Share → Save with Dylan**. Some layouts have a direct Share button in the toolbar. X's **Share post via…** sends only a link. If the action is missing, check **Edit Actions** and that AltStore kept the app extension.
-3. Choose the source file and tap **Download**. Keep this window open while it downloads.
+3. Choose the source file or supported X HLS video and tap **Download**. Keep this window open while it downloads and prepares the MP4.
 4. Tap **Save to Files**, choose a folder, and save. These exports are separate from the containing app's Downloads list.
 
 The action reads bounded media metadata from that page only when chosen. It does not read passwords, cookies, browsing history, or page-body text, and it does not submit another login. Its native file request cannot inherit Safari authentication cookies. An exposed signed/direct media URL can work; a file that requires additional cookie authentication may still be denied.
 
 The action shows **Open page scanned** when it receives the scanner's page data. **Link shared** means it received only an address and is using public lookup. Seeing a playable video in the browser does not by itself make that link downloadable. Apple documents the [Safari page-menu Share control](https://support.apple.com/guide/iphone/iph1fbef4daa/ios).
 
-For X, only the uniquely identified post's own media is considered. Recognized GIF players can expose a complete MP4 through the existing verified mapping. Direct MP4 players can be saved unchanged, but the page's player URL is not proof of the highest available quality. HLS, DASH and `blob:`-only players remain unsupported. For a Reel or ordinary webpage, sources require an explicit choice because other videos may appear.
+For X, only the uniquely identified post's own media is considered. Recognized GIF players can expose a complete MP4 through the existing verified mapping. Direct MP4 files are saved unchanged. Supported fMP4 HLS streams are assembled into MP4, including the selected audio rendition when the master playlist declares one. A bare media-playlist URL exposes only that rendition, not all higher-quality or separate-audio choices. MPEG-TS HLS, DASH, `blob:`-only players, encrypted or unfinished/live streams, and playlists with changing initialization data or discontinuous timelines remain unsupported. For a Reel or ordinary webpage, sources require an explicit choice because other videos may appear.
 
 The action downloads to its own temporary storage and exports to Files. It does not require App Groups, a remote server, or the main app to be running. Keep it open through download and export; it is not a background download queue. Cancel stops the transfer, and canceling the Files picker keeps the completed temporary file available for another export attempt until the action is closed.
 
@@ -77,10 +73,10 @@ The public download route still works without an account when X exposes a usable
 
 - Save direct HTTPS video, audio, GIF, image, and other file links.
 - Share a public video/page or direct file from Chrome through **Share → Save with Dylan**.
-- Save an exposed source from Safari through the same action, using the page you already opened there.
+- Save an exposed source from Safari through the same action, including supported fMP4 HLS video from the selected X post.
 - Look for accessible media links in ordinary webpages.
 - Open a webpage in the app's browser, sign in there if necessary, and look for media exposed by that page.
-- Keep original downloaded file bytes without resizing, reducing frame rate, or converting the media.
+- Keep complete-file downloads byte for byte; assemble supported X HLS into MP4 without re-encoding the compressed media.
 - Keep a download queue with progress, cancel, retry, and a saved history.
 - Export completed files through the iPhone share menu, including **Save to Files**.
 
@@ -99,7 +95,7 @@ The app's saved originals also appear in **Files → Browse → On My iPhone →
 
 ## Quality and format
 
-Downloads keep the file delivered by the source. The app does not transcode video, change image dimensions, remove GIF frames, or add watermarks. The website still determines what quality is available. When several files are discovered, choose the source or variant you want; the app cannot infer that every thumbnail or preview is the full-quality original.
+Complete-file downloads keep the exact bytes delivered by the source. The Safari HLS path combines source fragments and repackages their compressed tracks into MP4 using passthrough, so the container bytes change while the video/audio is not re-encoded. It does not resize frames, reduce frame rate, remove GIF frames or add watermarks. Selection uses only the renditions declared by the exposed playlist; it cannot guarantee the uploader's original or undisclosed higher-quality versions.
 
 There is no video-to-GIF converter in this first iPhone version. Keeping a source MP4 avoids a GIF conversion's color and timing limitations. Some formats are downloadable to Files even when Photos or the built-in player cannot display them.
 
@@ -110,13 +106,14 @@ There is no video-to-GIF converter in this first iPhone version. Keeping a sourc
 - **Instagram Reel:** recognized Reel links exclude cover/profile pictures and retain video or unsupported-stream results. If no video file is found, use **Open Reel in Browser**, play the Reel if Instagram permits it, then tap **Find media**. Video sources start unselected and show their source page; other videos may appear, so choose the Reel's video yourself. The app also rejects a detected image returned for a video download. This guard does not provide full Instagram extraction or guarantee that the reported Reel can be downloaded.
 - **Ordinary webpage:** the app looks for actual media links in video/audio/source elements, media metadata, supported structured metadata, and images exposed by the page.
 - **Page requiring login:** if it works in Safari, use **Share → Save with Dylan** on that page. The action can save exposed files that do not need additional cookie authentication. The app's separate embedded browser remains available for supported sessions; a website may reject it or require an unsupported sign-in flow.
-- **Streaming-only player:** HLS `.m3u8`, DASH `.mpd`, and browser-only `blob:` addresses are not ordinary media files and are not supported by this version.
+- **X HLS in Safari:** the selected post's secure `.m3u8` can be saved when it is completed, unencrypted fMP4 with supported continuous tracks. The main app queue, URL-only sharing and other websites do not gain general HLS support.
+- **Other streaming-only players:** MPEG-TS HLS, DASH `.mpd`, browser-only `blob:`, encrypted/live playlists and unsupported timeline changes still require more support.
 - **Protected content:** there is no payment, account-permission, or DRM bypass.
 - **Expired link:** reopen the source page to obtain a fresh link.
 
 Images found on ordinary pages can include thumbnails, icons, and advertisements. X pages use the separate post-only logic, and recognized Instagram Reel links use the video-only filter described above. Ordinary image downloads and Instagram `/p/` photo or mixed-carousel discovery keep their existing behavior. Page discovery remains a best-effort convenience, not a guarantee of full-site coverage.
 
-HTML inspection is limited to 2 MiB. The ordinary-page inspector returns up to 150 sources; the browser inspector returns up to 250. The queue keeps up to 300 records and runs up to three transfers at a time. There is no fixed 4 GiB media limit: actual download size is constrained by available phone storage and the source. Clearing finished history makes room for new queue records without deleting downloaded files.
+HTML inspection is limited to 2 MiB. The ordinary-page inspector returns up to 150 sources; the browser inspector returns up to 250. The queue keeps up to 300 records and runs up to three transfers at a time. Complete-file transfers have no fixed 4 GiB limit; available phone storage and the source constrain them. The foreground HLS path has additional manifest, segment, duration and storage bounds and requires the action to remain open. Clearing finished history makes room for new queue records without deleting downloaded files.
 
 ## Downloads and app lifecycle
 
@@ -128,7 +125,7 @@ Cancelled or failed jobs can be retried. A site may require you to inspect the p
 
 There is no app-operated account, analytics service, advertising service, or remote downloader. Requests go to the websites you open and their media hosts. Those websites receive ordinary network information and any session cookies appropriate to the requested host.
 
-Embedded-browser sign-ins stay in this app's WebKit storage. The app and Safari action do not import Safari's or another app's cookies. Eligible embedded-browser cookies can be used for a download you request there; cookies are not written into download-history JSON. The Safari action uses an ephemeral, cookie-free foreground session for its selected source file and keeps its temporary file only for export. Normal iPhone backups and exported Files locations follow your device/account settings.
+Embedded-browser sign-ins stay in this app's WebKit storage. The app and Safari action do not import Safari's or another app's cookies. Eligible embedded-browser cookies can be used for a download you request there; cookies are not written into download-history JSON. The Safari action uses an ephemeral, cookie-free foreground session for the selected file or supported X playlist and fragments. Its temporary output is kept only for export. Normal iPhone backups and exported Files locations follow your device/account settings.
 
 ## Installation routes
 
@@ -139,7 +136,7 @@ The [private source repository](https://github.com/Fureason/dylan-downloader-iph
 
 A free personal Apple account has a seven-day provisioning period. Refresh before it expires to keep the app launchable. [AltStore Classic 2.3 and later](https://faq.altstore.io/release-notes/altstore) supports [Remote AltServer](https://faq.altstore.io/altstore-classic/remote-altservers) installation and refresh over Wi-Fi with LocalDevVPN. AltStore also documents [fully on-device setup on iOS 27](https://bsky.app/profile/altstore.io/post/3mviuyldlt22q). Your configured home AltServer remains an alternative. Media downloads themselves run on the iPhone.
 
-See `BUILDING.md` for exact build steps and `VERIFICATION.md` for the completed Apple build and simulator checks, plus the checks still required on a physical iPhone.
+See `BUILDING.md` for exact build steps and `VERIFICATION.md` for the current release's build status and the checks still required on a physical iPhone.
 
 ## Official references
 

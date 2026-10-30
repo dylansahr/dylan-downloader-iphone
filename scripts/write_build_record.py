@@ -54,6 +54,18 @@ def main():
     # exits successfully. Local packaging alone must not claim runtime tests.
     if os.environ.get("DYLAN_BROWSER_RUNTIME_PASSED") == "1":
         record["checksPassed"].extend(["iOS simulator browser runtime tests", "native shared-item input, cancellation and video-selection fixture tests", "live X post page commit and nonblank content in the iOS simulator"])
+        hls_report = json.loads((root / "build/BrowserRuntime/hls-vod-passthrough.json").read_text())
+        if (hls_report.get("fixtureOnly") is not True
+                or hls_report.get("videoSamplesUnchanged") is not True
+                or hls_report.get("highestAdvertisedVariantSelected") is not True
+                or hls_report.get("allRequestsCredentialFree") is not True
+                or hls_report.get("videoTracks") != 1 or hls_report.get("audioTracks") != 1
+                or not hls_report.get("inputVideoSamples")
+                or hls_report.get("inputVideoSamples") != hls_report.get("outputVideoSamples")
+                or hls_report.get("inputVideoSampleSHA256") != hls_report.get("outputVideoSampleSHA256")):
+            raise ValueError("The native HLS passthrough fixture evidence is missing or invalid.")
+        record["hlsPassthroughFixture"] = hls_report
+        record["checksPassed"].append("native HLS VOD assembly with separate audio and compressed-video sample preservation")
     evidence = root / "build/icon-previews"
     compiled_icon = json.loads((evidence / "compiled-icon-record.json").read_text())
     if compiled_icon.get("status") != "passed":

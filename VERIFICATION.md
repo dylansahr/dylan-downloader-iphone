@@ -1,4 +1,41 @@
-# Verification record — iPhone preview 0.1.8
+# Verification record — iPhone preview 0.1.9
+
+## 0.1.9, app build 10 — Safari X fMP4 HLS downloads
+
+**Implementation and release verification are in progress. The new Apple build, native tests and downloaded-IPA checks are pending.** No test count, successful artifact or physical-phone result is claimed for 0.1.9 until recorded below. Historical 0.1.8-and-earlier evidence is retained unchanged after this section.
+
+### Reported failure and scope
+
+The user reports installing 0.1.8. Their October 29 screenshots (`IMG_0362.png` and `IMG_0363.jpeg`) show **Save with Dylan**, **Open page scanned**, the **X video · playback stream** row and the 0.1.8 version label. This establishes installation and Safari page-preprocessing activation on the physical phone. The code produces that row for a secure X CDN URL classified as a stream; blob-only media has a different label. The screenshot does not reveal the URL, manifest type, codecs or contents, and no exact-post reproduction is claimed.
+
+The 0.1.9 change adds a foreground Safari-action path for the selected X post's unencrypted, completed fMP4 HLS video. A master playlist's declared resolution/bandwidth determines the video selection, paired with that variant's default audio rendition. Source initialization data and fragments are assembled locally, and native passthrough export produces MP4 without re-encoding compressed tracks. A bare media playlist only describes its own rendition; it does not disclose every higher-quality or separate-audio choice.
+
+The approved native icon assets, existing scanner, exact-post ownership checks, credential boundaries, app identifiers and saved-data layout are retained. The main app's browser/background queue does not gain stream assembly. MPEG-TS HLS, DASH, blob-only media, encrypted or unfinished/live playlists, and unsupported timeline or initialization changes remain explicit failures. The action must remain open through transfer/export; no background HLS guarantee is made.
+
+### Primary-source design basis
+
+- [Apple's fMP4 authoring session](https://developer.apple.com/videos/play/wwdc2020/10011/) describes initialization (`ftyp`/`moov`) followed by fragment (`moof`/`mdat`) pairs and permits those segments in one file. The implementation therefore creates local assets before native export.
+- [RFC 8216](https://www.rfc-editor.org/rfc/rfc8216.html) defines initialization maps, variant/audio relationships, byte ranges, encryption markers and discontinuities. Unsupported features must be rejected rather than silently omitted.
+- [Apple's passthrough preset](https://developer.apple.com/documentation/avfoundation/avassetexportpresetpassthrough) preserves the asset's current format where permitted; compatibility and completed output still require validation. It is not returned by the general compatible-preset enumeration. [Apple's transform guidance](https://developer.apple.com/library/archive/qa/qa1744/_index.html) explains preserving track transforms during passthrough.
+- [Apple's export guide](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/AVFoundationPG/Articles/05_Export.html) excludes reading an HTTP live stream directly with AVAssetReader. [Offline HLS downloading](https://developer.apple.com/videos/play/wwdc2020/10655/) targets offline playback and does not itself establish a shareable MP4 export.
+
+### Manifest-only X research
+
+Public, non-adult technical examples were selected from yt-dlp's own issue tracker, not the user's pictured post/account. The Earth-orbit source appears in [issue 17105](https://github.com/yt-dlp/yt-dlp/issues/17105), and the gaming-video example in [issue 17738](https://github.com/yt-dlp/yt-dlp/issues/17738). Requests retrieved text playlists only; **no video, audio or initialization-segment bytes were fetched**. The successful captures support fMP4 as a contemporary X format without proving the user's exact source uses it.
+
+| Captured playlist | Result | SHA-256 |
+| --- | --- | --- |
+| Earth master | Four declared H.264 variants, 480×270 through 1920×1080; no audio group; video-only codec declarations | `ff8e064dce9054ac95245810c594f5db73b7bcab0dc9d697a79dc1405f850c08` |
+| Earth 1920×1080 media | One MP4 initialization map, 17 `.m4s` segments, 50 seconds, ENDLIST, no encryption or discontinuity | `08e60b383fd03209b8c98e815ba2a30a3ba154eabea822cd7237fce941f44e44` |
+| Gaming 720×1280 media | One MP4 initialization map, 10 `.m4s` segments, 29.4 seconds, ENDLIST, no encryption or discontinuity | `af0863d1b84b9b02b71cda3def8656ceefcc81bea55beb7362856adcef9cd27d` |
+
+The origin-only `Referer: https://x.com/` succeeded for both media captures on **October 29, 2026 at approximately 11:02 PM CDT**. Some requests returned 403, including an Earth master retry and the gaming audio playlist. Earth media also returned 403 once with a full-page Referer after an earlier success, so no universal header-based fix or availability guarantee is inferred. The gaming issue's successful download log documents separate video and 128 kbps audio; the audio manifest itself was not independently retrieved successfully. No full-post Referer, cookies or authenticated session is required by the new design.
+
+### Release gate and remaining device checks
+
+The gate must retain earlier browser/input/core coverage, simulator and device app-and-extension builds, strict IPA inspection and all six native icon renders, then add parser and native transfer/remux coverage for this new path. Before delivery, record the actual source commit, run, test results, output checks and downloaded IPA checksum here. Earlier passing counts below apply only to their recorded releases.
+
+The remaining physical-phone check is to update with the verified 0.1.9 IPA, keep Save with Dylan, share the same individual post through Safari's page menu, and confirm a complete exported MP4 with expected picture, audio, duration and synchronization. Cancel, interruption, unsupported-format errors and Files export also require device checks. The original screenshot's undisclosed manifest remains unverified.
 
 ## 0.1.8, app build 9 — dark and Liquid Glass icon appearances
 

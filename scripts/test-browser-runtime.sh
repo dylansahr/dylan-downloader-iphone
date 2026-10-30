@@ -112,6 +112,7 @@ expected = {
     'safari-stream-only', 'safari-reel-cover-filter',
     'shared-url-input', 'shared-page-precedence', 'shared-input-invalid',
     'shared-input-cancel', 'shared-link-video-policy',
+    'hls-vod-passthrough',
 }
 if scheme == 'BrowserRuntimeDiagnostics':
     expected |= {'legacy-default-wk-x-baseline', 'production-https-control', 'production-reported-x-post'}

@@ -177,11 +177,19 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         selectedIndex = nil
         sourceLabel.text = "From " + (page.pageURL.host ?? "your browser")
         makeChoices(page.candidates)
-        let downloadable = page.candidates.indices.filter { page.candidates[$0].kind != .stream }
+        let downloadable = page.candidates.indices.filter { canDownload(page.candidates[$0]) }
         if page.mode == .xPost, page.candidates.count == 1, downloadable.count == 1 {
             selectedIndex = downloadable.first
         }
-        show(downloadable.isEmpty ? .empty : .choices, message: page.explanation)
+        let hasHLS = page.candidates.contains(where: HLSDownloadPolicy.canDownload)
+        let explanation = hasHLS
+            ? "Found this post’s video stream. Download will check its format and assemble the exposed video and audio into an MP4. Keep this screen open."
+            : page.explanation
+        show(downloadable.isEmpty ? .empty : .choices, message: explanation)
+    }
+
+    private func canDownload(_ candidate: MediaCandidate) -> Bool {
+        candidate.kind != .stream || HLSDownloadPolicy.canDownload(candidate)
     }
 
     private func makeChoices(_ candidates: [MediaCandidate]) {
@@ -201,8 +209,8 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
             button.configuration = configuration
             button.contentHorizontalAlignment = .leading
             button.tag = index
-            button.isEnabled = candidate.kind != .stream
-            button.alpha = candidate.kind == .stream ? 0.6 : 1
+            button.isEnabled = canDownload(candidate)
+            button.alpha = canDownload(candidate) ? 1 : 0.6
             button.addTarget(self, action: #selector(choose(_:)), for: .touchUpInside)
             button.accessibilityIdentifier = "SafariMediaChoice\(index)"
             choices.addArrangedSubview(button)
@@ -211,6 +219,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     private func detail(for candidate: MediaCandidate) -> String {
+        if HLSDownloadPolicy.canDownload(candidate) { return "HLS video · Assemble as MP4" }
         if candidate.kind == .stream { return "Streaming playback · Cannot save in this version" }
         let format: String
         if XPostDiscovery.isGIFVideoURL(candidate.url) { format = "MP4 animation" }
@@ -223,7 +232,7 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
 
     @objc private func choose(_ sender: UIButton) {
         guard stage == .choices, let page = result,
-              page.candidates.indices.contains(sender.tag), page.candidates[sender.tag].kind != .stream else { return }
+              page.candidates.indices.contains(sender.tag), canDownload(page.candidates[sender.tag]) else { return }
         selectedIndex = sender.tag
         updateControls()
     }
@@ -250,8 +259,8 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
         closeButton.isEnabled = stage != .exporting
         isModalInPresentation = stage == .downloading || stage == .exporting
         for (index, button) in choiceButtons.enumerated() {
-            let stream = result?.candidates[index].kind == .stream
-            button.configuration?.image = UIImage(systemName: stream ? "play.slash" : (selectedIndex == index ? "checkmark.circle.fill" : "circle"))
+            let unsupported = result.map { !canDownload($0.candidates[index]) } ?? true
+            button.configuration?.image = UIImage(systemName: unsupported ? "play.slash" : (selectedIndex == index ? "checkmark.circle.fill" : "circle"))
             if selectedIndex == index { button.accessibilityTraits.insert(.selected) }
             else { button.accessibilityTraits.remove(.selected) }
         }
@@ -263,7 +272,10 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
               page.candidates.indices.contains(index) else { return }
         progressView.progress = 0
         progressLabel.text = "Starting…"
-        show(.downloading, message: "Downloading the source file. Keep this screen open until it is ready to save.")
+        let isHLS = HLSDownloadPolicy.canDownload(page.candidates[index])
+        show(.downloading, message: isHLS
+             ? "Downloading and assembling the video without reducing its quality. Keep this screen open until it is ready to save."
+             : "Downloading the source file. Keep this screen open until it is ready to save.")
         do {
             let download = try SafariDownloadTransfer(candidate: page.candidates[index], progress: { [weak self] received, expected in
                 Task { @MainActor [weak self] in self?.updateProgress(received: received, expected: expected) }
@@ -345,6 +357,8 @@ final class ActionViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     static func message(for error: Error) -> String {
+        if let failure = error as? HLSPlaylistError { return failure.localizedDescription }
+        if let failure = error as? HLSVideoDownloadError { return failure.localizedDescription }
         if let failure = error as? DownloaderError {
             switch failure {
             case .authenticationRequired, .htmlInsteadOfFile:

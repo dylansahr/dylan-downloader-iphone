@@ -7,7 +7,8 @@ struct SafariDownloadedFile: Sendable {
 
 /// One foreground transfer owned by an open Safari action. It has no browser
 /// cookies, credential store, retry loop, background task or shared container.
-/// URLSession writes to disk; media is never decoded or re-encoded here.
+/// Direct files are copied unchanged. Supported X HLS uses the native
+/// passthrough assembler; compressed video/audio are never re-encoded.
 final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let candidate: MediaCandidate
     private let directory: URL
@@ -16,6 +17,8 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
     private let lock = NSLock()
     private var session: URLSession?
     private var task: URLSessionDownloadTask?
+    private var streamTask: Task<Void, Never>?
+    private var started = false
     private var finished = false
     private var downloadedFile: SafariDownloadedFile?
     private var pendingError: Error?
@@ -27,8 +30,8 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
          progress: @escaping @Sendable (Int64, Int64) -> Void,
          completion: @escaping @Sendable (Result<SafariDownloadedFile, Error>) -> Void) throws {
         _ = try MediaDiscovery.validatedURL(candidate.url.absoluteString)
-        guard candidate.kind != .stream,
-              MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream else {
+        let isStream = candidate.kind == .stream || MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) == .stream
+        guard !isStream || HLSDownloadPolicy.canDownload(candidate) else {
             throw DownloaderError.unsupportedStream
         }
         self.candidate = candidate
@@ -41,6 +44,28 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
     }
 
     func start() {
+        lock.lock()
+        guard !finished, !started else { lock.unlock(); return }
+        started = true
+        if HLSDownloadPolicy.canDownload(candidate) {
+            streamTask = Task { [self] in
+                do {
+                    let url = try await HLSVideoDownload.download(candidate: candidate, directory: directory,
+                                                                 progress: progressHandler)
+                    try Task.checkCancellation()
+                    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+                    guard let size = (attributes[.size] as? NSNumber)?.int64Value, size > 0 else {
+                        throw DownloaderError.emptyFile
+                    }
+                    finish(.success(SafariDownloadedFile(url: url, byteCount: size)))
+                } catch {
+                    finish(.failure(error))
+                }
+            }
+            lock.unlock()
+            return
+        }
+        lock.unlock()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -82,8 +107,10 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
     func cancel() {
         lock.lock()
         let activeTask = task
+        let activeStream = streamTask
         lock.unlock()
         activeTask?.cancel()
+        activeStream?.cancel()
         finish(.failure(CancellationError()))
     }
 
@@ -105,11 +132,16 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
         guard !finished else { lock.unlock(); return }
         finished = true
         let activeSession = session
+        let activeStream = streamTask
         session = nil
         task = nil
+        streamTask = nil
         lock.unlock()
         activeSession?.invalidateAndCancel()
-        if case .failure = result { try? FileManager.default.removeItem(at: directory) }
+        if case .failure = result {
+            activeStream?.cancel()
+            try? FileManager.default.removeItem(at: directory)
+        }
         completionHandler(result)
     }
 

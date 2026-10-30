@@ -11,8 +11,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 APP_PREFIX = "Payload/DylanDownloader.app/"
 EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
-VERSION = "0.1.8"
-BUILD = "9"
+VERSION = "0.1.9"
+BUILD = "10"
 
 
 def require(condition, message):
