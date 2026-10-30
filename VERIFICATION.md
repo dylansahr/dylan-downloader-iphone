@@ -1,4 +1,14 @@
-# Verification record — iPhone preview 0.1.6
+# Verification record — iPhone preview 0.1.7
+
+## 0.1.7, app build 8 — approved picture as app icon
+
+The user supplied a new JPEG and explicitly requested using it as the app icon after downloading 0.1.6. This supersedes the earlier icon deferral. The picture is fitted in full onto a 1024x1024 opaque white square, without a crop, with 32 pixels of top/bottom margin. The canonical PNG contains pixels only; source EXIF metadata is not retained. All eight catalog sizes are generated from this approved square artwork.
+
+Only icon assets, their generation/validation/build-record helpers, version/build metadata and release documentation change. The app remains Dylan Downloader; `app.dylan.downloader` and `app.dylan.downloader.safari-action` are retained. All 18 production Swift/JavaScript hashes must match the verified 0.1.6 release. No media-discovery, authentication, storage or transfer change is included.
+
+The old hardcoded glyph generator is replaced with an explicit artwork resizer. Regeneration requires Pillow, but normal builds use committed PNGs and remain independent of Pillow. The source must be a 1024x1024 opaque RGB PNG and match the marketing icon. The old SVG is retained as a legacy reference; it is not used to generate or package the new icon.
+
+Local project generation, metadata checks, icon dimensions/CRCs, and visual review at 1024px and 180px passed. The existing 66 core tests, 15 simulator tests, both SDK builds and downloaded-IPA validation remain required. **The 0.1.7 Apple build is pending.** The user has downloaded but has not yet tested 0.1.6; no physical-device success is claimed.
 
 ## 0.1.6, app build 7 — clear sharing instructions
 

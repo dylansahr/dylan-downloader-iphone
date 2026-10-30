@@ -2,17 +2,19 @@
 
 A personal native iPhone downloader. Download processing happens on the iPhone; no Windows computer or hosted downloader needs to be running.
 
-**Version 0.1.6, app build 7.** This update keeps the existing app icon and makes **Save with Dylan** show **Link shared** or **Open page scanned**. If a public link lookup fails, the action explains the precise Safari page-sharing route. Downloads run on the iPhone; your Windows PC can remain off.
+**Version 0.1.7, app build 8.** This update uses the picture approved by the user as the app icon. The full artwork is fitted onto an opaque white square, preserving the ears and feet. The app name, identifiers, saved-data layout, and all download/sharing code are unchanged from 0.1.6. Downloads run on the iPhone; your Windows PC can remain off.
+
+The new Apple build and downloaded-artifact checks are pending. The last verified release is 0.1.6, recorded below.
 
 The action first uses an exposed webpage payload when a browser supplies one. When it receives only a URL, it looks for publicly available media or a directly linked file. This does not transfer Chrome's login or guarantee that every video player exposes a downloadable file. The Safari page-scanner route remains available. Preview images, avatars and Reel covers are not substituted for videos.
 
-The user's screen recording establishes that the previous update opens from Chrome and accepts its URL. It also shows X's **Share post via…** menu being used in Safari, which again sends a link. It does not show Safari's open-page scanner being invoked. This release clarifies that distinction; it does not add authenticated Chrome downloads or streaming assembly.
+The user's screen recording establishes that the previous update opens from Chrome and accepts its URL. It also shows X's **Share post via…** menu being used in Safari, which again sends a link. It does not show Safari's open-page scanner being invoked. The 0.1.6 sharing update clarified that distinction; 0.1.7 changes the icon only and adds no authenticated Chrome downloads or streaming assembly.
 
-[Build #11](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40985499050) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed structural and checksum validation; all **18 production source hashes** and **10 original icon/source-asset hashes** matched the build record. The verified IPA is ready for personal signing. See `VERIFICATION.md` for the source commit, exact checksum, and remaining physical-device checks.
+The previous 0.1.6 [build #11](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/40985499050) passed **66 package tests** and **15 native simulator tests**, with zero failures. Both the app and Save with Dylan extension compiled for simulator and iPhone. The downloaded IPA passed structural and checksum validation; all **18 production source hashes** and **10 original icon/source-asset hashes** matched the build record. The verified IPA is ready for personal signing. See `VERIFICATION.md` for the source commit, exact checksum, and remaining physical-device checks.
 
 ## Update your installed app
 
-1. Save `DylanDownloader-0.1.6-unsigned.ipa` to **Files** on your iPhone.
+1. Save `DylanDownloader-0.1.7-unsigned.ipa` to **Files** on your iPhone.
 2. In **AltStore Classic → My Apps**, use the add/import control and choose the IPA. Use the same Apple account and your existing signing setup: **Remote AltServer** with Wi-Fi and LocalDevVPN, or your home AltServer.
 3. If AltStore asks about app extensions, **keep the extension**. Save with Dylan needs it. Bundled extensions require another App ID; AltStore explains its [App ID limit](https://faq.altstore.io/altstore-classic/app-ids).
 4. Open **Dylan Downloader** once, then use the Chrome or Safari steps below.

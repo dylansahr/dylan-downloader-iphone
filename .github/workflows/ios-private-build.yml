@@ -41,7 +41,7 @@ jobs:
         with:
           name: DylanDownloader-iPhone-unsigned-${{ github.run_number }}
           path: |
-            dist/DylanDownloader-0.1.6-unsigned.ipa
+            dist/DylanDownloader-0.1.7-unsigned.ipa
             dist/build-record.json
             dist/SHA256SUMS
           if-no-files-found: error

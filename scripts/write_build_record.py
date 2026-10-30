@@ -28,7 +28,7 @@ def main():
     )
     icon_directory = root / "DylanDownloader/Assets.xcassets/AppIcon.appiconset"
     icon_assets = sorted(list(icon_directory.glob("*.png"))
-                         + [icon_directory / "Contents.json", root / "resources/AppIcon.svg"])
+                         + [icon_directory / "Contents.json", root / "resources/AppIcon-source.png"])
     record = {
         "app": "Dylan Downloader", "version": info["CFBundleShortVersionString"],
         "build": info["CFBundleVersion"], "signed": False,
