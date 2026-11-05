@@ -1,0 +1,353 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// A conservative public-page resolver, not a replacement YouTube player.
+/// Only an exact video's already supplied complete MP4 with audio is eligible.
+/// No player JavaScript, signature deciphering, account state or proxy is used.
+enum YouTubeDiscovery {
+    static let maximumResponseBytes = DownloadPolicy.maximumHTMLBytes
+    private static let websiteHosts: Set<String> = [
+        "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"
+    ]
+    static let completeFileExplanation = "Choose a complete MP4 with video and audio. The resolution and FPS shown belong to that file. YouTube may offer higher quality as separate streams; this version does not combine those streams."
+
+    static func isWebsiteURL(_ url: URL) -> Bool {
+        guard let parts = secureParts(url), let host = parts.host?.lowercased() else { return false }
+        return websiteHosts.contains(host)
+    }
+
+    static func videoID(for url: URL) -> String? {
+        guard isWebsiteURL(url), let parts = secureParts(url),
+              parts.percentEncodedPath == parts.path else { return nil }
+        let id: String?
+        if parts.host?.lowercased() == "youtu.be" {
+            id = capture(#"^/([A-Za-z0-9_-]{11})/?$"#, in: parts.path)
+        } else if parts.path == "/watch" || parts.path == "/watch/" {
+            let values = (parts.queryItems ?? []).filter { $0.name == "v" }
+            guard values.count == 1 else { return nil }
+            id = values[0].value
+        } else {
+            id = capture(#"^/(?:shorts|live|embed)/([A-Za-z0-9_-]{11})/?$"#, in: parts.path)
+        }
+        guard let id, id.utf8.count == 11,
+              id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0)
+                  || (97...122).contains($0) || $0 == 45 || $0 == 95 }) else { return nil }
+        // These embed routes select a playlist or a channel's current live
+        // stream. Their eleven-character names are not an exact video ID.
+        if parts.path.hasPrefix("/embed/"), ["videoseries", "live_stream"].contains(id) {
+            return nil
+        }
+        return id
+    }
+
+    static func inspect(_ url: URL) async throws -> PageMediaResult {
+        try Task.checkCancellation()
+        guard let id = videoID(for: url) else { throw YouTubeDiscoveryError.chooseVideo }
+        // Resolve the selected video, not a playlist, related recommendation or
+        // a redirect embedded in a share query. Media URLs are never rewritten.
+        var components = URLComponents(string: "https://www.youtube.com/watch")!
+        components.queryItems = [URLQueryItem(name: "v", value: id)]
+        guard let page = components.url else { throw YouTubeDiscoveryError.chooseVideo }
+        let data = try await YouTubePageLoader.fetch(page)
+        try Task.checkCancellation()
+        return try result(in: data, for: url)
+    }
+
+    static func result(in data: Data, for pageURL: URL) throws -> PageMediaResult {
+        guard let requestedID = videoID(for: pageURL) else { throw YouTubeDiscoveryError.chooseVideo }
+        guard data.count <= maximumResponseBytes else { throw YouTubeDiscoveryError.responseTooLarge }
+        guard let html = String(data: data, encoding: .utf8) else { throw YouTubeDiscoveryError.unavailable }
+        let responses = try playerResponses(in: html)
+        // A public page can contain ads and recommendations. Their player
+        // objects cannot substitute for this exact video's response.
+        let matching = responses.filter { ($0["videoDetails"] as? [String: Any])?["videoId"] as? String == requestedID }
+        guard matching.count <= 1 else { throw YouTubeDiscoveryError.unavailable }
+        guard let response = matching.first else {
+            if responses.count == 1,
+               (responses[0]["videoDetails"] as? [String: Any])?["videoId"] as? String == nil,
+               (responses[0]["playabilityStatus"] as? [String: Any])?["status"] as? String == "LOGIN_REQUIRED" {
+                throw YouTubeDiscoveryError.signInRequired
+            }
+            throw YouTubeDiscoveryError.unavailable
+        }
+        let status = (response["playabilityStatus"] as? [String: Any])?["status"] as? String
+        if status == "LOGIN_REQUIRED" { throw YouTubeDiscoveryError.signInRequired }
+        guard status == "OK" else { throw YouTubeDiscoveryError.unavailable }
+        let details = response["videoDetails"] as? [String: Any] ?? [:]
+        if details["isPrivate"] as? Bool == true { throw YouTubeDiscoveryError.signInRequired }
+        guard details["isLive"] as? Bool != true else { throw YouTubeDiscoveryError.unsupportedPlayback }
+        guard let streaming = response["streamingData"] as? [String: Any] else { throw YouTubeDiscoveryError.unsupportedPlayback }
+        if hasProtection(streaming) { throw YouTubeDiscoveryError.unsupportedPlayback }
+        let formats = streaming["formats"] as? [[String: Any]] ?? []
+        let adaptive = streaming["adaptiveFormats"] as? [[String: Any]] ?? []
+        guard formats.count <= DownloadPolicy.maximumCandidates, adaptive.count <= DownloadPolicy.maximumCandidates else {
+            throw YouTubeDiscoveryError.responseTooLarge
+        }
+        let sourcePage = try MediaDiscovery.validatedURL(pageURL.absoluteString)
+        var output: [MediaCandidate] = []
+        var seen: Set<String> = []
+        var needsPlayerProcessing = false
+        for format in formats {
+            if format["signatureCipher"] != nil || format["cipher"] != nil {
+                needsPlayerProcessing = true
+                continue
+            }
+            guard !hasProtection(format), format["initRange"] == nil, format["indexRange"] == nil,
+                  format["type"] as? String != "FORMAT_STREAM_TYPE_OTF",
+                  let mime = format["mimeType"] as? String, hasCompleteMP4Codecs(mime),
+                  let raw = format["url"] as? String, let url = URL(string: raw) else { continue }
+            if hasPlayerChallenge(url) { needsPlayerProcessing = true; continue }
+            guard isDownloadURL(url), url.absoluteString == raw, seen.insert(raw).inserted else { continue }
+            var metadata = format
+            if metadata["quality"] == nil { metadata["quality"] = format["qualityLabel"] }
+            output.append(MediaCandidate(url: url, title: "YouTube video · " + requestedID + " · Video + audio",
+                                         kind: .video, sourcePageURL: sourcePage, mimeType: "video/mp4",
+                                         quality: MediaQuality.from(payload: metadata, url: url)))
+        }
+        guard !output.isEmpty else {
+            throw needsPlayerProcessing ? YouTubeDiscoveryError.playerProcessingRequired : .unsupportedPlayback
+        }
+        let explanation = higherSeparateQualityReported(in: adaptive, than: output)
+            ? completeFileExplanation + " Higher-quality separate video tracks were reported for this video and are unavailable here."
+            : completeFileExplanation
+        return PageMediaResult(pageURL: sourcePage, candidates: MediaQuality.orderedCandidates(output),
+                               mode: .generic, explanation: explanation, capped: false)
+    }
+
+    /// Used only to recheck results from the exact-video resolver. A URL found
+    /// in arbitrary page HTML is not enough to establish video ownership.
+    static func isDownloadURL(_ url: URL) -> Bool {
+        guard let parts = secureParts(url), parts.fragment == nil,
+              parts.percentEncodedPath == "/videoplayback", let host = parts.host?.lowercased(),
+              host == "googlevideo.com" || host.hasSuffix(".googlevideo.com"),
+              !host.hasPrefix("."), !host.contains(".."), !hasPlayerChallenge(url) else { return false }
+        let partialKeys: Set<String> = ["range", "sq", "begin", "start", "end"]
+        return !(parts.queryItems ?? []).contains { partialKeys.contains($0.name.lowercased()) }
+    }
+
+    private static func secureParts(_ url: URL) -> URLComponents? {
+        let raw = url.absoluteString
+        guard !raw.isEmpty, raw.utf8.count <= 8_192,
+              !raw.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443 else { return nil }
+        return parts
+    }
+
+    private static func hasPlayerChallenge(_ url: URL) -> Bool {
+        let names = Set((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { $0.name.lowercased() })
+        return !names.isDisjoint(with: ["n", "s", "cipher", "signaturecipher"])
+    }
+
+    private static func hasProtection(_ value: [String: Any]) -> Bool {
+        for key in ["drmFamilies", "licenseInfos", "drmTrackType"] {
+            if let item = value[key], !(item is NSNull) { return true }
+        }
+        return false
+    }
+
+    private static func hasCompleteMP4Codecs(_ mime: String) -> Bool {
+        guard DownloadPolicy.mime(mime) == "video/mp4",
+              let list = capture(#"(?i)(?:^|;)\s*codecs\s*=\s*"([^"]+)""#, in: mime) else { return false }
+        let codecs = list.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        return codecs.count == 2 && codecs.contains(where: { $0.hasPrefix("avc1.") })
+            && codecs.contains(where: { $0.hasPrefix("mp4a.") })
+    }
+
+    private static func higherSeparateQualityReported(in formats: [[String: Any]], than candidates: [MediaCandidate]) -> Bool {
+        func area(_ quality: MediaQuality?) -> Int64 {
+            Int64(quality?.width ?? 0) * Int64(quality?.height ?? 0)
+        }
+        let maximumArea = candidates.map { area($0.quality) }.max() ?? 0
+        let maximumFPS = candidates.filter { area($0.quality) == maximumArea }.compactMap { $0.quality?.frameRate }.max() ?? 0
+        return formats.contains { format in
+            guard DownloadPolicy.mime(format["mimeType"] as? String).hasPrefix("video/"),
+                  let quality = MediaQuality.from(payload: format) else { return false }
+            return area(quality) > maximumArea || (area(quality) == maximumArea && (quality.frameRate ?? 0) > maximumFPS)
+        }
+    }
+
+    private static func playerResponses(in html: String) throws -> [[String: Any]] {
+        let scripts = try NSRegularExpression(pattern: #"(?is)<script\b[^>]*>(.*?)</script\s*>"#)
+        let marker = try NSRegularExpression(pattern: #"(?:^|[;\r\n])\s*(?:(?:var|let|const)\s+)?(?:ytInitialPlayerResponse|window\s*\.\s*ytInitialPlayerResponse|window\s*\[\s*["']ytInitialPlayerResponse["']\s*\])\s*=\s*(?=\{)"#)
+        var output: [[String: Any]] = []
+        var count = 0
+        for match in scripts.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let range = Range(match.range(at: 1), in: html) else { continue }
+            let script = String(html[range])
+            for assignment in marker.matches(in: script, range: NSRange(script.startIndex..., in: script)) {
+                count += 1
+                guard count <= 8 else { throw YouTubeDiscoveryError.responseTooLarge }
+                guard let location = Range(NSRange(location: assignment.range.location + assignment.range.length, length: 0), in: script)?.lowerBound,
+                      let json = jsonObject(startingAt: location, in: script),
+                      let data = json.data(using: .utf8),
+                      let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+                output.append(object)
+            }
+        }
+        return output
+    }
+
+    private static func jsonObject(startingAt start: String.Index, in source: String) -> String? {
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        var cursor = start
+        while cursor < source.endIndex {
+            let character = source[cursor]
+            if quoted {
+                if escaped { escaped = false }
+                else if character == "\\" { escaped = true }
+                else if character == "\"" { quoted = false }
+            } else if character == "\"" { quoted = true }
+            else if character == "{" || character == "[" {
+                depth += 1
+                if depth > 64 { return nil }
+            } else if character == "}" || character == "]" {
+                depth -= 1
+                if depth == 0 { return character == "}" ? String(source[start...cursor]) : nil }
+                if depth < 0 { return nil }
+            }
+            source.formIndex(after: &cursor)
+        }
+        return nil
+    }
+
+    private static func capture(_ pattern: String, in text: String) -> String? {
+        guard let expression = try? NSRegularExpression(pattern: pattern),
+              let match = expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range(at: 1), in: text) else { return nil }
+        return String(text[range])
+    }
+}
+
+enum YouTubeDiscoveryError: LocalizedError, Equatable {
+    case chooseVideo, unavailable, signInRequired, unsupportedPlayback, playerProcessingRequired, responseTooLarge, rateLimited
+
+    var errorDescription: String? {
+        switch self {
+        case .chooseVideo:
+            return "Share one YouTube video link, such as a watch, Shorts or youtu.be link. A channel, playlist alone or search page does not select one video."
+        case .unavailable:
+            return "YouTube did not return a usable public response for this exact video. Sharing a link does not include your YouTube app session."
+        case .signInRequired:
+            return "YouTube requires sign-in for this video. A shared link does not carry your YouTube app’s signed-in session."
+        case .unsupportedPlayback:
+            return "YouTube exposed its player, but no complete video-with-audio MP4 that this version can save. Separate tracks, live streams and protected playback are not supported."
+        case .playerProcessingRequired:
+            return "YouTube requires player-specific processing before this video URL can be used. This version cannot save that video from a shared link."
+        case .responseTooLarge:
+            return "YouTube returned more player information than this version can inspect. No file was saved."
+        case .rateLimited:
+            return "YouTube is limiting public requests. Wait before trying this link again."
+        }
+    }
+}
+
+/// One capped anonymous HTTPS response. A consent, account or other redirect
+/// is reported rather than followed. The page's JavaScript never executes.
+private final class YouTubePageLoader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Data, Error>?
+    private var session: URLSession?
+    private var expectedVideoID: String?
+    private var cancelled = false
+    private var data = Data()
+    private var receivedResponse = false
+
+    static func fetch(_ url: URL) async throws -> Data {
+        let loader = YouTubePageLoader()
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { loader.start(url, continuation: $0) }
+        }, onCancel: { loader.cancel() })
+    }
+
+    private func start(_ url: URL, continuation: CheckedContinuation<Data, Error>) {
+        lock.lock()
+        if cancelled { lock.unlock(); continuation.resume(throwing: CancellationError()); return }
+        self.continuation = continuation
+        expectedVideoID = YouTubeDiscovery.videoID(for: url)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForResource = 30
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
+        self.session = session
+        var request = URLRequest(url: url)
+        request.httpShouldHandleCookies = false
+        request.setValue("DylanDownloader/0.1.11", forHTTPHeaderField: "User-Agent")
+        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+        session.dataTask(with: request).resume()
+        lock.unlock()
+    }
+
+    private func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+        finish(.failure(CancellationError()))
+    }
+
+    private func finish(_ result: Result<Data, Error>) {
+        lock.lock()
+        let continuation = self.continuation
+        self.continuation = nil
+        let session = self.session
+        self.session = nil
+        lock.unlock()
+        continuation?.resume(with: result)
+        session?.invalidateAndCancel()
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let response = response as? HTTPURLResponse, let url = response.url,
+              url.host?.lowercased() == "www.youtube.com", expectedVideoID != nil,
+              YouTubeDiscovery.videoID(for: url) == expectedVideoID else {
+            completionHandler(.cancel); finish(.failure(YouTubeDiscoveryError.unavailable)); return
+        }
+        if response.statusCode == 429 {
+            completionHandler(.cancel); finish(.failure(YouTubeDiscoveryError.rateLimited)); return
+        }
+        if response.statusCode == 401 || response.statusCode == 403 {
+            completionHandler(.cancel); finish(.failure(YouTubeDiscoveryError.signInRequired)); return
+        }
+        guard response.statusCode == 200, ["text/html", "application/xhtml+xml"].contains(DownloadPolicy.mime(response.mimeType)) else {
+            completionHandler(.cancel); finish(.failure(YouTubeDiscoveryError.unavailable)); return
+        }
+        guard response.expectedContentLength <= Int64(YouTubeDiscovery.maximumResponseBytes) else {
+            completionHandler(.cancel); finish(.failure(YouTubeDiscoveryError.responseTooLarge)); return
+        }
+        receivedResponse = true
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive incoming: Data) {
+        guard incoming.count <= YouTubeDiscovery.maximumResponseBytes - data.count else {
+            finish(.failure(YouTubeDiscoveryError.responseTooLarge)); return
+        }
+        data.append(incoming)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error { finish(.failure(error)); return }
+        guard receivedResponse else { finish(.failure(YouTubeDiscoveryError.unavailable)); return }
+        finish(.success(data))
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+        let host = request.url?.host?.lowercased() ?? ""
+        let loginHosts: Set<String> = ["accounts.google.com", "consent.google.com", "consent.youtube.com"]
+        finish(.failure(loginHosts.contains(host) ? YouTubeDiscoveryError.signInRequired : .unavailable))
+    }
+}

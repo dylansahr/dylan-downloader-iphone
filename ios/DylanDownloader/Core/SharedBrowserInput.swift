@@ -1,0 +1,291 @@
+import Foundation
+import UniformTypeIdentifiers
+
+/// Reads only content explicitly handed to this share extension. A browser
+/// page payload takes precedence, then typed URLs, then bounded social-link
+/// text. None of these representations includes the source app's login.
+@MainActor
+enum SharedBrowserInput {
+    enum Value {
+        case page(PageMediaResult)
+        case link(URL)
+        /// A host such as Chrome may explicitly attach a complete movie file.
+        /// This is not access to its login, cookies, webpage, or player stream.
+        case localFile(URL)
+    }
+
+    enum InputError: LocalizedError, Equatable {
+        case noLink, tooManyItems, invalidPage, timedOut, textTooLarge
+
+        var errorDescription: String? {
+            switch self {
+            case .noLink:
+                return "Share one complete video or post link from the app or browser, then choose the Kimiko icon. Text must contain a single X post or YouTube video link."
+            case .tooManyItems:
+                return "Share one page or file at a time so Kimiko’s Downloader can find the right download."
+            case .invalidPage:
+                return "The browser could not share this page’s media. Return to the page, let it finish loading, and share it again."
+            case .timedOut:
+                return "The source app took too long to share this item. Close this window and share the link again."
+            case .textTooLarge:
+                return "This shared text is too large. Use the app’s Share link option to send just the video or post link."
+            }
+        }
+    }
+
+    static func load(items: [NSExtensionItem], timeout: TimeInterval = 12) async throws -> Value {
+        guard items.count <= 8 else { throw InputError.tooManyItems }
+        let providers = items.flatMap { $0.attachments ?? [] }
+        guard providers.count <= 16 else { throw InputError.tooManyItems }
+        let reader = Reader(providers: providers,
+                            contentText: items.compactMap { $0.attributedContentText?.string }, timeout: timeout)
+        return try await withTaskCancellationHandler(operation: {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { reader.start($0) }
+        }, onCancel: {
+            Task { @MainActor in reader.cancel() }
+        })
+    }
+
+    private static let maximumTextBytes = 32_768
+
+    /// Only explicit HTTPS social video/post addresses are extracted from
+    /// prose. A typed URL can still deliberately share another webpage/file.
+    static func link(inSharedText text: String) throws -> URL? {
+        guard text.utf8.prefix(maximumTextBytes + 1).count <= maximumTextBytes else {
+            throw InputError.textTooLarge
+        }
+        let detector = try NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        let matches = detector.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        guard matches.count <= 16 else { throw InputError.tooManyItems }
+        var selected: URL?
+        for match in matches {
+            guard let range = Range(match.range, in: text),
+                  let url = try? SharedLinkDiscovery.sharedURL(from: String(text[range])),
+                  XPostDiscovery.isPostURL(url) || YouTubeDiscovery.videoID(for: url) != nil else {
+                throw InputError.noLink
+            }
+            if let previous = selected, previous != url { throw InputError.tooManyItems }
+            selected = url
+        }
+        return selected
+    }
+
+    private static func plainTextType(for provider: NSItemProvider) -> String? {
+        if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+            return UTType.plainText.identifier
+        }
+        // A host may register public.text directly. Do not request public.text
+        // merely because a rich-text/HTML or preview representation conforms.
+        return provider.registeredTypeIdentifiers.contains(UTType.text.identifier) ? UTType.text.identifier : nil
+    }
+
+    @MainActor
+    private final class Reader {
+        let providers: [NSItemProvider]
+        let contentText: [String]
+        let timeout: TimeInterval
+        var continuation: CheckedContinuation<Value, Error>?
+        var timer: Task<Void, Never>?
+        var finished = false
+        var urlProviders: [NSItemProvider] = []
+        var urlIndex = 0
+        var sharedURL: URL?
+        var textProviders: [(NSItemProvider, String)] = []
+        var textIndex = 0
+        var temporaryMediaDirectory: URL?
+
+        init(providers: [NSItemProvider], contentText: [String], timeout: TimeInterval) {
+            self.providers = providers
+            self.contentText = contentText
+            self.timeout = max(0.01, min(timeout, 30))
+        }
+
+        func start(_ continuation: CheckedContinuation<Value, Error>) {
+            guard !finished else { continuation.resume(throwing: CancellationError()); return }
+            self.continuation = continuation
+            timer = Task { [weak self, timeout] in
+                do { try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000)) }
+                catch { return }
+                self?.finish(.failure(InputError.timedOut))
+            }
+            let pageProviders = providers.filter {
+                $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier)
+            }
+            if !pageProviders.isEmpty {
+                guard pageProviders.count == 1 else { finish(.failure(InputError.tooManyItems)); return }
+                pageProviders[0].loadItem(forTypeIdentifier: UTType.propertyList.identifier, options: nil) { [weak self] item, error in
+                    Task { @MainActor [weak self] in
+                        guard let self, !self.finished else { return }
+                        guard error == nil,
+                              let envelope = item as? [String: Any],
+                              let payload = envelope[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: Any] else {
+                            self.finish(.failure(InputError.invalidPage)); return
+                        }
+                        do { self.finish(.success(.page(try PageMediaDiscovery.parse(payload)))) }
+                        catch { self.finish(.failure(error)) }
+                    }
+                }
+                return
+            }
+            // Prefer an actual complete movie when offered. Some browsers
+            // advertise a preview movie that cannot be loaded, so retain the
+            // normal URL/text fallback instead of failing the whole share.
+            let movies = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier) }
+            if !movies.isEmpty {
+                guard movies.count == 1 else { finish(.failure(InputError.tooManyItems)); return }
+                loadMovie(movies[0])
+                return
+            }
+            startReadingLinks()
+        }
+
+        func startReadingLinks() {
+            urlProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
+            if !urlProviders.isEmpty { readNextURL() }
+            else { startReadingText() }
+        }
+
+        func loadMovie(_ provider: NSItemProvider) {
+            let type = provider.hasItemConformingToTypeIdentifier(UTType.mpeg4Movie.identifier)
+                ? UTType.mpeg4Movie.identifier : UTType.movie.identifier
+            provider.loadFileRepresentation(forTypeIdentifier: type) { [weak self] source, error in
+                // The provider guarantees that its temporary URL remains valid
+                // only during this callback. Copy before returning to iOS.
+                var destination: URL?
+                var folder: URL?
+                if error == nil, let source, source.isFileURL {
+                    let suffix = source.pathExtension.lowercased()
+                    let ext = ["mp4", "mov", "m4v"].contains(suffix) ? suffix : "mp4"
+                    let raw = provider.suggestedName ?? "Shared video"
+                    let suggested = (raw as NSString).deletingPathExtension
+                        .replacingOccurrences(of: "/", with: "_")
+                        .replacingOccurrences(of: "\\", with: "_")
+                    let name = String((suggested.isEmpty ? "Shared video" : suggested).prefix(80)) + "." + ext
+                    let directory = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("DylanImported-" + UUID().uuidString, isDirectory: true)
+                    do {
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                        let target = directory.appendingPathComponent(name)
+                        try FileManager.default.copyItem(at: source, to: target)
+                        let attrs = try target.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                        guard attrs.isRegularFile == true, attrs.isSymbolicLink != true,
+                              (attrs.fileSize ?? 0) > 16 else { throw InputError.noLink }
+                        let handle = try FileHandle(forReadingFrom: target)
+                        let header = try handle.read(upToCount: 12) ?? Data()
+                        try handle.close()
+                        guard header.count >= 12, header[4..<8].elementsEqual(Array("ftyp".utf8)) else {
+                            throw InputError.noLink
+                        }
+                        folder = directory
+                        destination = target
+                    } catch {
+                        try? FileManager.default.removeItem(at: directory)
+                    }
+                }
+                Task { @MainActor [weak self] in
+                    guard let self, !self.finished else {
+                        if let folder { try? FileManager.default.removeItem(at: folder) }
+                        return
+                    }
+                    guard let destination, let folder else {
+                        self.startReadingLinks()
+                        return
+                    }
+                    self.temporaryMediaDirectory = folder
+                    self.finish(.success(.localFile(destination)))
+                }
+            }
+        }
+
+        func startReadingText() {
+            do {
+                for text in contentText { try acceptText(text) }
+                textProviders = providers.compactMap { provider in
+                    SharedBrowserInput.plainTextType(for: provider).map { (provider, $0) }
+                }
+                readNextText()
+            } catch { finish(.failure(error)) }
+        }
+
+        func acceptText(_ text: String) throws {
+            guard let url = try SharedBrowserInput.link(inSharedText: text) else { return }
+            if let previous = sharedURL, previous != url { throw InputError.tooManyItems }
+            sharedURL = url
+        }
+
+        func readNextText() {
+            guard !finished else { return }
+            guard textIndex < textProviders.count else {
+                if let sharedURL { finish(.success(.link(sharedURL))) }
+                else { finish(.failure(InputError.noLink)) }
+                return
+            }
+            let (provider, type) = textProviders[textIndex]
+            textIndex += 1
+            provider.loadItem(forTypeIdentifier: type, options: nil) { [weak self] item, error in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.finished else { return }
+                    guard error == nil else { self.finish(.failure(InputError.noLink)); return }
+                    do {
+                        let text: String?
+                        if let value = item as? String { text = value }
+                        else if let data = item as? Data {
+                            guard data.count <= SharedBrowserInput.maximumTextBytes else { throw InputError.textTooLarge }
+                            text = String(data: data, encoding: .utf8)
+                                ?? ((data.starts(with: [0xff, 0xfe]) || data.starts(with: [0xfe, 0xff]))
+                                    ? String(data: data, encoding: .utf16) : nil)
+                        } else { text = nil }
+                        guard let text else { throw InputError.noLink }
+                        try self.acceptText(text)
+                        self.readNextText()
+                    } catch { self.finish(.failure(error)) }
+                }
+            }
+        }
+
+        func readNextURL() {
+            guard !finished else { return }
+            guard urlIndex < urlProviders.count else {
+                if let sharedURL { finish(.success(.link(sharedURL))) }
+                else { finish(.failure(InputError.noLink)) }
+                return
+            }
+            let provider = urlProviders[urlIndex]
+            urlIndex += 1
+            provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { [weak self] item, error in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.finished else { return }
+                    guard error == nil else { self.finish(.failure(InputError.noLink)); return }
+                    let text: String?
+                    if let url = item as? URL { text = url.absoluteString }
+                    else if let value = item as? String { text = value }
+                    else if let data = item as? Data, data.count <= 8_192 { text = String(data: data, encoding: .utf8) }
+                    else { text = nil }
+                    do {
+                        guard let text else { throw InputError.noLink }
+                        let url = try SharedLinkDiscovery.sharedURL(from: text)
+                        if let previous = self.sharedURL, previous != url { throw InputError.tooManyItems }
+                        self.sharedURL = url
+                        self.readNextURL()
+                    } catch { self.finish(.failure(error)) }
+                }
+            }
+        }
+
+        func cancel() { finish(.failure(CancellationError())) }
+
+        func finish(_ value: Result<Value, Error>) {
+            guard !finished else { return }
+            finished = true
+            timer?.cancel()
+            timer = nil
+            if case .failure = value, let temporaryMediaDirectory {
+                try? FileManager.default.removeItem(at: temporaryMediaDirectory)
+            }
+            let pending = continuation
+            continuation = nil
+            pending?.resume(with: value)
+        }
+    }
+}

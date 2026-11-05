@@ -1,0 +1,273 @@
+import XCTest
+import UIKit
+import UniformTypeIdentifiers
+import Photos
+import ImageIO
+import CryptoKit
+@testable import DylanDownloader
+
+/// Only synthetic files are imported. The CI runner owns and discards the
+/// fresh simulator; no existing assets are enumerated, modified or deleted.
+final class PhotoLibrarySaveTests: XCTestCase {
+    func testAnimatedGIFOriginalBytesFilenameAndFramesSurvivePhotosImport() async throws {
+        try await requireFixtureLibraryAccess()
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("Fixture Animation 2026-10-30.gif")
+        let original = try XCTUnwrap(Data(base64Encoded: Self.gif))
+        try original.write(to: source)
+        XCTAssertTrue(PhotoLibrarySaver.canSave(source))
+        let identifier = try await PhotoLibrarySaver.save(source)
+        let (asset, resource, returned) = try await readOriginal(identifier, type: .photo, directory: directory)
+        XCTAssertEqual(resource.originalFilename, source.lastPathComponent)
+        XCTAssertEqual(returned, original, "The original GIF resource, including every frame and delay, must be unchanged.")
+        XCTAssertEqual(try Data(contentsOf: source), original, "Saving to Photos must not move or replace the downloaded file.")
+        XCTAssertEqual(asset.pixelWidth, 16)
+        XCTAssertEqual(asset.pixelHeight, 16)
+        let image = try XCTUnwrap(CGImageSourceCreateWithData(returned as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetCount(image), 3)
+        let durations = try (0..<3).map { index -> Double in
+            let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(image, index, nil) as? [CFString: Any])
+            let gif = try XCTUnwrap(properties[kCGImagePropertyGIFDictionary] as? [CFString: Any])
+            return try XCTUnwrap(gif[kCGImagePropertyGIFDelayTime] as? NSNumber).doubleValue
+        }
+        XCTAssertEqual(durations[0], 0.1, accuracy: 0.001)
+        XCTAssertEqual(durations[1], 0.2, accuracy: 0.001)
+        XCTAssertEqual(durations[2], 0.3, accuracy: 0.001)
+        report("photos-gif-original", [
+            "bytes": original.count, "sha256": hash(original), "originalBytesPreserved": returned == original,
+            "originalFilenamePreserved": resource.originalFilename == source.lastPathComponent,
+            "frames": CGImageSourceGetCount(image), "frameDelays": durations, "sourceStillExists": true
+        ])
+    }
+
+    func testMP4OriginalBytesFilenameDimensionsAndDurationSurvivePhotosImport() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let assembled = try await fixture.download()
+        let source = fixture.directory.appendingPathComponent("Fixture Video 2026-10-30.mp4")
+        try FileManager.default.copyItem(at: assembled, to: source)
+        let original = try Data(contentsOf: source)
+        let identifier = try await PhotoLibrarySaver.save(source)
+        let (asset, resource, returned) = try await readOriginal(identifier, type: .video, directory: fixture.directory)
+        XCTAssertEqual(resource.originalFilename, source.lastPathComponent)
+        XCTAssertEqual(returned, original, "Photos must retain the entire original MP4 resource without transcoding.")
+        XCTAssertEqual(try Data(contentsOf: source), original)
+        XCTAssertEqual(asset.pixelWidth, 160)
+        XCTAssertEqual(asset.pixelHeight, 90)
+        XCTAssertEqual(asset.duration, 2, accuracy: 0.12)
+        report("photos-video-original", [
+            "bytes": original.count, "sha256": hash(original), "originalBytesPreserved": returned == original,
+            "originalFilenamePreserved": resource.originalFilename == source.lastPathComponent,
+            "width": asset.pixelWidth, "height": asset.pixelHeight, "duration": asset.duration,
+            "sourceStillExists": true
+        ])
+    }
+
+    func testUnsupportedRemoteAndCancelledSavesDoNotCommit() async throws {
+        XCTAssertTrue(PhotoLibrarySaver.canSave(URL(string: "https://example.test/movie.mp4?signature=fixture")!))
+        XCTAssertTrue(PhotoLibrarySaver.canSave(URL(string: "https://example.test/animation.GIF")!))
+        XCTAssertFalse(PhotoLibrarySaver.canSave(URL(string: "https://example.test/movie.webm")!))
+        XCTAssertFalse(PhotoLibrarySaver.canSave(URL(string: "https://example.test/master.m3u8")!))
+        do {
+            _ = try await PhotoLibrarySaver.save(URL(string: "https://example.test/movie.mp4")!)
+            XCTFail("A remote address must not reach Photos.")
+        } catch let error as PhotoLibrarySaveError {
+            guard case .missingFile = error else { XCTFail("Expected missing local file error."); return }
+        }
+
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("Cancelled Fixture.gif")
+        let bytes = try XCTUnwrap(Data(base64Encoded: Self.gif))
+        try bytes.write(to: source)
+        let operation = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await PhotoLibrarySaver.save(source)
+        }
+        do {
+            _ = try await operation.value
+            XCTFail("Cancellation before the save must be honored.")
+        } catch is CancellationError {
+            XCTAssertEqual(try Data(contentsOf: source), bytes)
+        }
+        report("photos-save-policy", ["remoteImportRejected": true, "cancelledBeforeCommit": true])
+    }
+
+    @MainActor
+    func testShareGIFButtonCreatesRealPhotosGIFOnTwoFreshInvocations() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let movie = try await fixture.download()
+        let original = try Data(contentsOf: movie)
+        let remote = URL(string: "https://video.twimg.com/tweet_video/controlled-photos.mp4")!
+        HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
+        let pageURL = URL(string: "https://x.com/fixture/status/123456789")!
+        for _ in 0..<2 {
+            let item = NSExtensionItem()
+            item.attachments = [NSItemProvider(item: pageURL as NSURL, typeIdentifier: UTType.url.identifier)]
+            let controller = ActionViewController()
+            let ending = ShareRequestEndingContext()
+            controller.fixtureEndingContext = ending
+            controller.fixtureSharedItems = [item]
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [HLSFixtureURLProtocol.self]
+            controller.fixtureSessionConfiguration = config
+            controller.fixtureSharedLinkLookup = { url in
+                PageMediaResult(pageURL: url, candidates: [MediaCandidate(url: remote, title: "Controlled animation", kind: .video,
+                    sourcePageURL: url, animated: true)], mode: .xPost, explanation: "Controlled animation", capped: false)
+            }
+            controller.loadViewIfNeeded()
+            let gif = try shareButton("SafariSaveAsGIF", in: controller.view)
+            let deadline = Date().addingTimeInterval(20)
+            while (gif.isHidden || !gif.isEnabled), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertFalse(gif.isHidden); XCTAssertTrue(gif.isEnabled)
+            gif.sendActions(for: .touchUpInside)
+            let done = try shareButton("SafariDownloadClose", in: controller.view)
+            while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertEqual(done.configuration?.title, "Done", "The GIF button must report actual PhotoKit success without dismissing itself.")
+            let identifier = try XCTUnwrap(controller.fixtureSavedPhotoIdentifier)
+            let (asset, resource, bytes) = try await readOriginal(identifier, type: .photo, directory: fixture.directory)
+            XCTAssertEqual(asset.mediaType, .image)
+            XCTAssertTrue(resource.originalFilename.hasSuffix(".gif"))
+            let image = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil))
+            XCTAssertEqual(CGImageSourceGetCount(image), 24)
+            XCTAssertEqual(try Data(contentsOf: movie), original)
+            done.sendActions(for: .touchUpInside)
+            XCTAssertEqual(ending.completions, 1)
+            XCTAssertTrue(ending.cancellationErrors.isEmpty)
+        }
+        report("share-gif-photos-roundtrip", ["freshInvocations": 2, "framesPerGIF": 24,
+            "photoAssetCreated": true, "gifResourceVerified": true, "originalMP4Preserved": true,
+            "staysOpenUntilPhotosSuccess": true])
+    }
+
+    @MainActor
+    private func shareButton(_ identifier: String, in view: UIView) throws -> UIButton {
+        if let button = view as? UIButton, button.accessibilityIdentifier == identifier { return button }
+        for child in view.subviews { if let result = try? shareButton(identifier, in: child) { return result } }
+        throw NSError(domain: "GIFShareFixture", code: 1)
+    }
+
+    func testOriginalWebPPhotoKeepsItsFormatAndFullDimensionsInPhotos() async throws {
+        try await requireFixtureLibraryAccess()
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = try XCTUnwrap(Data(base64Encoded: "UklGRh4AAABXRUJQVlA4TBEAAAAvD8AFAAdQqC41sv+BiOh/AAA="))
+        let file = directory.appendingPathComponent("Full portrait fixture.webp")
+        try original.write(to: file)
+        let identifier = try await PhotoLibrarySaver.save(file)
+        let (asset, resource, returned) = try await readOriginal(identifier, type: .photo, directory: directory)
+        XCTAssertEqual(asset.pixelWidth, 16); XCTAssertEqual(asset.pixelHeight, 24)
+        XCTAssertEqual(resource.originalFilename, file.lastPathComponent)
+        XCTAssertEqual(returned, original)
+        report("photos-webp-full-frame", ["width": 16, "height": 24,
+            "originalBytesPreserved": true, "originalFilenamePreserved": true])
+    }
+
+    private func requireFixtureLibraryAccess() async throws {
+        #if targetEnvironment(simulator)
+        let environment = ProcessInfo.processInfo.environment
+        let simulator = environment["SIMULATOR_UDID"] ?? ""
+        let bundle = Bundle.main.bundleIdentifier ?? ""
+        let fixture = Bundle.main.object(forInfoDictionaryKey: "DylanPhotosFixture") as? [String: Any]
+        let expectedSimulator = fixture?["simulatorUDID"] as? String ?? ""
+        let fixtureOnly = fixture?["fixtureOnly"] as? Bool == true
+        guard let actualUUID = UUID(uuidString: simulator),
+              let expectedUUID = UUID(uuidString: expectedSimulator), actualUUID == expectedUUID,
+              fixtureOnly, bundle == "app.dylan.downloader" else {
+            report("photos-fixture-authorization", [
+                "bundleIdentifier": bundle, "simulatorUDID": simulator,
+                "expectedSimulatorUDID": expectedSimulator, "fixtureMarkerPresent": fixtureOnly,
+                "identityMatched": false
+            ])
+            throw NSError(domain: "PhotosFixturePermissions", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "The Photos fixture must run in the marked host on the exact disposable simulator selected by its driver."])
+        }
+        // A separate UI preparation test accepts the real full-access prompt
+        // before this host launches. Check the resulting app authorization;
+        // a lost grant still fails after a bounded public PhotoKit request.
+        let initialReadStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        let initialAddStatus = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        let requestedReadAccess = initialReadStatus != .authorized
+        report("photos-fixture-authorization-before", [
+            "bundleIdentifier": bundle, "simulatorUDID": simulator,
+            "expectedSimulatorUDID": expectedSimulator, "fixtureMarkerPresent": true,
+            "identityMatched": true, "readWriteStatus": initialReadStatus.rawValue,
+            "addOnlyStatus": initialAddStatus.rawValue, "readWriteRequestNeeded": requestedReadAccess
+        ])
+        if requestedReadAccess {
+            let authorization = expectation(description: "PhotoKit resolves fixture read/write authorization")
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { _ in authorization.fulfill() }
+            await fulfillment(of: [authorization], timeout: 20)
+        }
+        let readStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        let addStatus = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        report("photos-fixture-authorization", [
+            "bundleIdentifier": bundle, "simulatorUDID": simulator,
+            "expectedSimulatorUDID": expectedSimulator, "fixtureMarkerPresent": true,
+            "identityMatched": true, "initialReadWriteStatus": initialReadStatus.rawValue,
+            "initialAddOnlyStatus": initialAddStatus.rawValue,
+            "readWriteStatus": readStatus.rawValue, "addOnlyStatus": addStatus.rawValue,
+            "readWriteRequestUsed": requestedReadAccess,
+            "authorizationMode": "serial-system-ui-preparation-and-host-status-verification"
+        ])
+        XCTAssertEqual(readStatus, .authorized, "The marked disposable test host must have full Photos fixture access.")
+        XCTAssertEqual(addStatus, .authorized, "Full Photos fixture access must also permit the production add-only save path.")
+        guard readStatus == .authorized, addStatus == .authorized else {
+            throw NSError(domain: "PhotosFixturePermissions", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Photos fixture authorization did not resolve after the prelaunch grants and bounded public request."])
+        }
+        #else
+        throw NSError(domain: "PhotosFixturePermissions", code: 2,
+                      userInfo: [NSLocalizedDescriptionKey: "Photos fixtures require the disposable simulator."])
+        #endif
+    }
+
+    private func fixtureDirectory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("DylanPhotosFixture-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private func readOriginal(_ identifier: String, type: PHAssetResourceType, directory: URL) async throws
+        -> (PHAsset, PHAssetResource, Data) {
+        let deadline = Date().addingTimeInterval(5)
+        var created: PHAsset?
+        repeat {
+            created = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject
+            if created != nil { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        } while Date() < deadline
+        let asset = try XCTUnwrap(created, "Only the newly created fixture identifier is fetched.")
+        let resource = try XCTUnwrap(PHAssetResource.assetResources(for: asset).first { $0.type == type })
+        let returned = directory.appendingPathComponent("readback-" + UUID().uuidString)
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = false
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHAssetResourceManager.default().writeData(for: resource, toFile: returned, options: options) { error in
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume() }
+            }
+        }
+        return (asset, resource, try Data(contentsOf: returned))
+    }
+
+    private func hash(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func report(_ name: String, _ values: [String: Any]) {
+        var report = values
+        report["fixtureOnly"] = true
+        if let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]) {
+            print("BROWSER_RUNTIME_REPORT " + name + " " + String(decoding: data, as: UTF8.self))
+        }
+    }
+
+    // Three 16x16 solid-color frames, 0.1/0.2/0.3s, authored locally with Pillow.
+    private static let gif = "R0lGODlhEAAQAIEAAP8AUAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQICgAAACwAAAAAEAAQAAAIHQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFgQEBACH5BAgUAAAALAAAAAAQABAAgQCq/wAAAAAAAAAAAAgdAAEIHEiwoMGDCBMqXMiwocOHECNKnEixosWBAQEAIfkECB4AAAAsAAAAABAAEACB/9IAAAAAAAAAAAAACB0AAQgcSLCgwYMIEypcyLChw4cQI0qcSLGixYEBAQA7"
+}
+

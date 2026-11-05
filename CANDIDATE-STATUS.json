@@ -1,0 +1,29 @@
+{
+  "version": "0.1.27",
+  "build": "28",
+  "status": "source-ready-expo-ios-quota-blocked",
+  "changes": [
+    "Optional X session in the Share extension for posts shared from Chrome or X",
+    "Document-start stream observation in the owned browser",
+    "Persistent session and Clear sign-in control"
+  ],
+  "physicalXSignInTested": false,
+  "AppleSDKCompilationPerformed": false,
+  "sourceUploadApproved": true,
+  "requiredNativeTests": 101,
+  "requiredCoreTests": 151,
+  "localConfigurationValidation": "passed",
+  "newNativeTestsExecuted": 0,
+  "newCoreTestsExecuted": 0,
+  "compiledIPAAvailable": false,
+  "physicalChromeOrXHostTested": false,
+  "authenticationMethod": "Visible X website in extension-owned persistent WKWebsiteDataStore; no X API",
+  "expoLoginSucceeded": true,
+  "sourceUploadedToExpo": true,
+  "buildStarted": false,
+  "expoQuotaResetDate": "2026-12-01",
+  "buildBlocker": "Expo Free plan monthly iOS build allowance exhausted; EAS refused to start compilation after source upload.",
+  "githubWorkflowPrepared": true,
+  "githubWorkflowRun": false,
+  "githubSourceUploaded": false
+}

@@ -1,0 +1,9 @@
+{
+  "name": "dylan-downloader-native-build",
+  "version": "0.1.27",
+  "private": true,
+  "description": "Build-service wrapper for the existing native Kimiko’s Downloader iPhone project",
+  "engines": {
+    "node": "^20.18.3 || >=22.0.0"
+  }
+}

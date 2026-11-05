@@ -1,0 +1,366 @@
+import XCTest
+import UIKit
+import WebKit
+import UniformTypeIdentifiers
+@testable import DylanDownloader
+
+/// Exercises the production Share-to-owned-X-browser lifecycle with offline
+/// HTML and injected public lookup. No real X account or host app is used.
+final class SharePostRecoveryTests: XCTestCase {
+    private let postURL = URL(string: "https://x.com/fixture/status/2116279269261500626?s=20")!
+    private let mediaURL = URL(string: "https://video.twimg.com/ext_tw_video/12345/pu/vid/avc1/640x360/fixture.mp4?tag=12")!
+    private let recoveryTitle = "Open X in Kimiko"
+
+    @MainActor
+    func testNativeXLinkPublicFailureWaitsForAnExplicitOwnedBrowserRequest() async throws {
+        let fixture = SharePostRecoveryBrowserFixture()
+        let controller = makeController(browserFixture: fixture)
+        var lookups = 0
+        controller.fixtureSharedLinkLookup = { url in
+            lookups += 1
+            XCTAssertEqual(url, self.postURL)
+            throw XPostDiscoveryError.unavailable
+        }
+        controller.loadViewIfNeeded()
+        let primary = try button("SafariDownloadPrimary", in: controller.view)
+        try await waitUntil { primary.configuration?.title == self.recoveryTitle }
+        XCTAssertNil(controller.presentedViewController)
+        XCTAssertTrue(fixture.requestedURLs.isEmpty)
+        let host = try await SharePostRecoveryWindow.make(controller)
+        defer { host.close() }
+        try await waitUntil { controller.view.window != nil }
+        XCTAssertNil(controller.presentedViewController, "Lookup failure must not start another login browser.")
+        XCTAssertTrue(fixture.requestedURLs.isEmpty)
+
+        primary.sendActions(for: .touchUpInside)
+        let browser = try await presentedBrowser(controller)
+        XCTAssertEqual(fixture.requestedURLs, [postURL])
+        XCTAssertNotNil(browser.webView)
+        XCTAssertEqual(browser.postURL, postURL)
+        XCTAssertEqual(lookups, 1)
+        XCTAssertEqual(label("DylanSharedInputKind", in: controller.view)?.text, "Link shared")
+        let instructions = try XCTUnwrap(label("DylanSafariPageInstructions", in: controller.view)?.text)
+        XCTAssertTrue(instructions.contains("sign in on X"))
+        XCTAssertTrue(instructions.contains("Find media"))
+        XCTAssertTrue(instructions.contains("Chrome and the X app keep theirs separately"))
+        XCTAssertNil(try? button("SafariMediaChoice0", in: controller.view))
+        report("share-post-lookup-recovery", ["explicitButtonRequired": true,
+            "ownedXBrowserPresented": true,
+            "originalURLRequested": true, "publicLookupCount": lookups,
+            "browserDismissalIsNotSaveResult": true])
+    }
+
+    @MainActor
+    func testDoneAndInteractiveDismissalKeepTheOriginalPostAndIgnoreStaleCallbacks() async throws {
+        let fixture = SharePostRecoveryBrowserFixture()
+        let controller = makeController(browserFixture: fixture)
+        var lookups = 0
+        controller.fixtureSharedLinkLookup = { _ in lookups += 1; throw XPostDiscoveryError.noAttachments }
+        let host = try await SharePostRecoveryWindow.make(controller)
+        defer { host.close() }
+        let primary = try button("SafariDownloadPrimary", in: controller.view)
+        try await waitUntil { primary.configuration?.title == self.recoveryTitle && primary.isEnabled }
+        primary.sendActions(for: .touchUpInside)
+        let first = try await presentedBrowser(controller)
+        let oldPresentation = try XCTUnwrap(first.presentationController)
+        try button("DylanPostBrowserClose", in: first.view).sendActions(for: .touchUpInside)
+        try await waitUntil { controller.presentedViewController == nil }
+        XCTAssertEqual(primary.configuration?.title, recoveryTitle)
+        XCTAssertTrue(primary.isEnabled)
+        XCTAssertNil(try? button("SafariSaveToFiles", in: controller.view))
+        XCTAssertNil(try? button("SafariMediaChoice0", in: controller.view))
+
+        primary.sendActions(for: .touchUpInside)
+        let reopened = try await presentedBrowser(controller)
+        XCTAssertFalse(reopened === first)
+        XCTAssertEqual(fixture.requestedURLs, [postURL, postURL])
+        try button("DylanPostBrowserClose", in: first.view).sendActions(for: .touchUpInside)
+        controller.presentationControllerDidDismiss(oldPresentation)
+        XCTAssertTrue(controller.presentedViewController === reopened,
+                      "Late callbacks from the first browser must not dismiss the reopened browser.")
+
+        // Programmatic dismissal does not issue the interactive presentation
+        // delegate callback. Supply that public callback after the actual
+        // dismissal to exercise the same state transition as a swipe.
+        let reopenedPresentation = try XCTUnwrap(reopened.presentationController)
+        reopened.dismiss(animated: false)
+        try await waitUntil { controller.presentedViewController == nil }
+        controller.presentationControllerDidDismiss(reopenedPresentation)
+        try button("DylanPostBrowserClose", in: reopened.view).sendActions(for: .touchUpInside)
+        XCTAssertEqual(primary.configuration?.title, recoveryTitle)
+        XCTAssertTrue(primary.isEnabled)
+        XCTAssertTrue(try button("SafariDownloadClose", in: controller.view).isEnabled)
+        XCTAssertEqual(lookups, 1)
+        XCTAssertNil(try? button("SafariMediaChoice0", in: controller.view))
+        report("share-post-reopen", ["sameSharedPostRetained": true,
+            "newOwnedBrowserPresented": true, "publicLookupCount": lookups,
+            "closeRestoredRecovery": true, "interactiveDismissalCallbackHandled": true,
+            "staleCallbacksIgnored": true, "physicalSwipeGestureTested": false])
+    }
+
+    @MainActor
+    func testClosingTheExtensionIgnoresLateOwnedBrowserCallbacks() async throws {
+        let fixture = SharePostRecoveryBrowserFixture()
+        let controller = makeController(browserFixture: fixture)
+        controller.fixtureSharedLinkLookup = { _ in throw XPostDiscoveryError.unavailable }
+        let host = try await SharePostRecoveryWindow.make(controller)
+        defer { host.close() }
+        let primary = try button("SafariDownloadPrimary", in: controller.view)
+        try await waitUntil { primary.configuration?.title == self.recoveryTitle && primary.isEnabled }
+        primary.sendActions(for: .touchUpInside)
+        let browser = try await presentedBrowser(controller)
+        let presentation = try XCTUnwrap(browser.presentationController)
+        try button("SafariDownloadClose", in: controller.view).sendActions(for: .touchUpInside)
+        try await waitUntil { controller.presentedViewController == nil }
+        try button("DylanPostBrowserClose", in: browser.view).sendActions(for: .touchUpInside)
+        controller.presentationControllerDidDismiss(presentation)
+        XCTAssertFalse(primary.isEnabled)
+        XCTAssertFalse(try button("SafariDownloadClose", in: controller.view).isEnabled)
+        XCTAssertNil(browser.webView)
+        XCTAssertNil(try? button("SafariMediaChoice0", in: controller.view))
+        XCTAssertNil(controller.presentedViewController)
+        XCTAssertEqual(fixture.requestedURLs, [postURL])
+        report("share-post-cancel", ["ownedBrowserDismissed": true,
+            "lateCallbacksIgnored": true, "closedUIStayedClosed": true,
+            "physicalShareSheetVisibilityTested": false])
+    }
+
+    @MainActor
+    func testPublicSuccessAndRateLimitDoNotAutomaticallyOpenOrRetryABrowser() async throws {
+        for limited in [false, true] {
+            let fixture = SharePostRecoveryBrowserFixture()
+            let controller = makeController(browserFixture: fixture)
+            var lookups = 0
+            controller.fixtureSharedLinkLookup = { _ in
+                lookups += 1
+                if limited { throw XPostDiscoveryError.rateLimited }
+                let candidate = MediaCandidate(url: self.mediaURL, title: "Fixture video", kind: .video,
+                                               sourcePageURL: self.postURL, mimeType: "video/mp4")
+                return PageMediaResult(pageURL: self.postURL, candidates: [candidate], mode: .xPost,
+                                       explanation: "Fixture source found", capped: false)
+            }
+            let host = try await SharePostRecoveryWindow.make(controller)
+            defer { host.close() }
+            let primary = try button("SafariDownloadPrimary", in: controller.view)
+            try await waitUntil { !primary.isHidden && primary.isEnabled }
+            XCTAssertNil(controller.presentedViewController)
+            XCTAssertTrue(fixture.requestedURLs.isEmpty)
+            XCTAssertEqual(lookups, 1)
+            XCTAssertEqual(primary.configuration?.title, limited ? recoveryTitle : "Save to Photos")
+        }
+        report("share-post-lookup-policy", ["publicSuccessKeptDirect": true,
+            "rateLimitNotAutomaticallyRetried": true, "browserNotAutomaticallyPresented": true, "cases": 2])
+    }
+
+    @MainActor
+    func testFreshSafariPagePayloadOffersTheCurrentPostsPhotosActionWithoutFilesExport() async throws {
+        let currentURL = URL(string: "https://x.com/current/status/2116279269261500999")!
+        let payload: [String: Any] = [
+            "version": 1, "pageURL": currentURL.absoluteString, "title": "Controlled current post",
+            "mode": "xPost", "postID": "2116279269261500999", "matchedPost": true,
+            "capped": false, "xVideoState": "sourceAvailable", "xVideoCount": 1,
+            "items": [["kind": "video", "url": mediaURL.absoluteString, "poster": ""]]
+        ]
+        let parsed = try PageMediaDiscovery.parse(payload)
+        guard !SafariPageRecovery.needsPublicVideoLookup(parsed) else {
+            XCTFail("The fixture must provide a complete source without any live lookup.")
+            return
+        }
+        XCTAssertEqual(parsed.pageURL, currentURL)
+        XCTAssertEqual(parsed.candidates.first?.sourcePageURL, currentURL)
+        XCTAssertEqual(parsed.candidates.first?.url, mediaURL)
+
+        let provider = NSItemProvider()
+        provider.registerItem(forTypeIdentifier: UTType.propertyList.identifier) { completion, _, _ in
+            completion?([NSExtensionJavaScriptPreprocessingResultsKey: payload] as NSDictionary, nil)
+        }
+        let item = NSExtensionItem()
+        item.attachments = [provider]
+        let fixture = SharePostRecoveryBrowserFixture()
+        let controller = makeController(browserFixture: fixture)
+        controller.fixtureSharedItems = [item]
+        let host = try await SharePostRecoveryWindow.make(controller)
+        defer { host.close() }
+        let primary = try button("SafariDownloadPrimary", in: controller.view)
+        try await waitUntil { primary.configuration?.title == "Save to Photos" && primary.isEnabled }
+        let choice = try button("SafariMediaChoice0", in: controller.view)
+        XCTAssertTrue(choice.isEnabled)
+        XCTAssertTrue(choice.accessibilityTraits.contains(.selected))
+        XCTAssertNil(try? button("SafariSaveToFiles", in: controller.view))
+        XCTAssertEqual(label("DylanSharedInputKind", in: controller.view)?.text, "Open page scanned")
+        XCTAssertTrue(try XCTUnwrap(label("DylanSafariPageInstructions", in: controller.view)).isHidden)
+        XCTAssertNil(controller.presentedViewController)
+        XCTAssertTrue(fixture.requestedURLs.isEmpty)
+        report("share-safari-page-handoff", ["freshPagePayloadParsed": true,
+            "currentPostOwnershipPreserved": true, "photosActionAvailable": true,
+            "filesActionAvailable": false, "explicitDownloadActionRequired": true,
+            "browserNotAutomaticallyPresented": true, "physicalShareSheetInvocationTested": false])
+    }
+
+    @MainActor
+    func testChromeLinkRecoveryReturnsOwnedPageMediaToTheSameSaveScreen() async throws {
+        let fixture = SharePostRecoveryBrowserFixture()
+        fixture.exposeVideo = true
+        let controller = makeController(browserFixture: fixture)
+        var lookups = 0
+        controller.fixtureSharedLinkLookup = { _ in lookups += 1; throw XPostDiscoveryError.unavailable }
+        let host = try await SharePostRecoveryWindow.make(controller)
+        defer { host.close() }
+        let primary = try button("SafariDownloadPrimary", in: controller.view)
+        try await waitUntil { primary.configuration?.title == self.recoveryTitle && primary.isEnabled }
+        primary.sendActions(for: .touchUpInside)
+        let browser = try await presentedBrowser(controller)
+        let find = try button("DylanPostBrowserFind", in: browser.view)
+        try await waitUntil { find.isEnabled }
+        find.sendActions(for: .touchUpInside)
+        try await waitUntil { controller.presentedViewController == nil && primary.configuration?.title == "Save to Photos" }
+        XCTAssertEqual(fixture.requestedURLs, [postURL])
+        XCTAssertEqual(lookups, 1)
+        XCTAssertTrue(try button("SafariMediaChoice0", in: controller.view).isEnabled)
+        XCTAssertEqual(label("DylanSharedInputKind", in: controller.view)?.text, "Kimiko page scanned")
+        XCTAssertNil(browser.webView)
+        report("chrome-link-auth-browser", ["linkOnlyInput": true, "originalURLRequested": true,
+            "ownedPageReturnedToSaveScreen": true, "extraPublicLookups": 0,
+            "hostLoginImported": false, "actualChromeHostTested": false])
+    }
+
+    @MainActor
+    func testReselectingAnimationKeepsPreviewAndSaveButtonInPlace() async throws {
+        let controller = makeController(browserFixture: SharePostRecoveryBrowserFixture())
+        var previewRequests = 0
+        controller.fixturePreviewLoader = { _ in
+            previewRequests += 1
+            return UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+                UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+            }
+        }
+        controller.fixtureSharedLinkLookup = { url in
+            PageMediaResult(pageURL: url, candidates: [MediaCandidate(
+                url: URL(string: "https://video.twimg.com/tweet_video/controlled-animation.mp4")!,
+                title: "Controlled animation", kind: .video, sourcePageURL: url, animated: true,
+                previewURL: URL(string: "https://pbs.twimg.com/tweet_video_thumb/controlled.jpg"))],
+                mode: .xPost, explanation: "Controlled animation", capped: false)
+        }
+        let host = try await SharePostRecoveryWindow.make(controller)
+        defer { host.close() }
+        let primary = try button("SafariDownloadPrimary", in: controller.view)
+        try await waitUntil { primary.isEnabled && !primary.isHidden && previewRequests == 1 }
+        controller.view.layoutIfNeeded()
+        let frame = primary.convert(primary.bounds, to: controller.view)
+        let choice = try button("SafariMediaChoice0", in: controller.view)
+        for _ in 0..<5 {
+            choice.sendActions(for: .touchUpInside)
+            controller.view.layoutIfNeeded()
+            XCTAssertEqual(primary.convert(primary.bounds, to: controller.view), frame)
+        }
+        XCTAssertEqual(previewRequests, 1)
+        XCTAssertTrue(try button("SafariSaveAsGIF", in: controller.view).isEnabled)
+        report("share-selection-stable-layout", ["reselectionCount": 5, "previewLoads": previewRequests,
+            "saveButtonFrameUnchanged": true, "animationRemainsSelected": true])
+    }
+
+    @MainActor
+    private func makeController(browserFixture: SharePostRecoveryBrowserFixture) -> ActionViewController {
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: postURL as NSURL, typeIdentifier: UTType.url.identifier)]
+        let controller = ActionViewController()
+        controller.fixtureSharedItems = [item]
+        controller.fixturePreparePostBrowser = { browser in browserFixture.prepare(browser) }
+        return controller
+    }
+
+    @MainActor
+    private func presentedBrowser(_ controller: ActionViewController) async throws -> SharePostBrowserViewController {
+        try await waitUntil {
+            guard let browser = controller.presentedViewController as? SharePostBrowserViewController else { return false }
+            return browser.isViewLoaded && browser.view.window != nil
+                && !browser.isBeingPresented && browser.transitionCoordinator == nil
+        }
+        return try XCTUnwrap(controller.presentedViewController as? SharePostBrowserViewController)
+    }
+
+    @MainActor
+    private func button(_ identifier: String, in view: UIView) throws -> UIButton {
+        if let found = view as? UIButton, found.accessibilityIdentifier == identifier { return found }
+        for child in view.subviews { if let found = try? button(identifier, in: child) { return found } }
+        throw NSError(domain: "SharePostRecoveryFixture", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "Missing control: " + identifier])
+    }
+
+    @MainActor
+    private func label(_ identifier: String, in view: UIView) -> UILabel? {
+        if let found = view as? UILabel, found.accessibilityIdentifier == identifier { return found }
+        return view.subviews.lazy.compactMap { self.label(identifier, in: $0) }.first
+    }
+
+    @MainActor
+    private func waitUntil(_ predicate: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(12)
+        while Date() < deadline {
+            if predicate() { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail("The local Share post recovery did not reach the expected state.")
+        throw NSError(domain: "SharePostRecoveryFixture", code: 2)
+    }
+
+    private func report(_ label: String, _ fields: [String: Any]) {
+        var value = fields
+        value["fixtureOnly"] = true
+        value["accountSignInAttempted"] = false
+        value["liveXDownloadVerified"] = false
+        if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) {
+            print("BROWSER_RUNTIME_REPORT " + label + " " + String(decoding: data, as: UTF8.self))
+        }
+    }
+}
+
+@MainActor
+private final class SharePostRecoveryBrowserFixture {
+    private(set) var requestedURLs: [URL] = []
+    var exposeVideo = false
+
+    func prepare(_ browser: SharePostBrowserViewController) {
+        requestedURLs.append(browser.postURL)
+        let path = browser.postURL.path
+        let video = exposeVideo
+            ? "<video preload='none' src='https://video.twimg.com/ext_tw_video/12345/pu/vid/avc1/640x360/fixture.mp4?tag=12'></video>" : "<video></video>"
+        // The CSP prevents any fixture element from issuing a live request.
+        browser.fixtureHTML = """
+        <!doctype html><html><head><meta http-equiv='Content-Security-Policy' content="default-src 'none'; style-src 'unsafe-inline'"></head>
+        <body><article><a href='\(path)'><time>Fixture</time></a>\(video)</article></body></html>
+        """
+    }
+}
+
+@MainActor
+private final class SharePostRecoveryWindow {
+    let window: UIWindow
+    private weak var previous: UIWindow?
+
+    static func make(_ controller: ActionViewController) async throws -> SharePostRecoveryWindow {
+        let deadline = Date().addingTimeInterval(5)
+        while !UIApplication.shared.connectedScenes.contains(where: { $0 is UIWindowScene }), Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return try SharePostRecoveryWindow(controller)
+    }
+
+    init(_ controller: ActionViewController) throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        previous = scene.windows.first { $0.isKeyWindow }
+        window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        controller.view.layoutIfNeeded()
+    }
+
+    func close() {
+        window.rootViewController?.dismiss(animated: false)
+        window.isHidden = true
+        window.rootViewController = nil
+        previous?.makeKey()
+    }
+}

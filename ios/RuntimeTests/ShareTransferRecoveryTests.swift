@@ -1,0 +1,297 @@
+import XCTest
+import UIKit
+import UniformTypeIdentifiers
+@testable import DylanDownloader
+
+/// Exercises the same extension transfer/controller sources compiled into
+/// this test bundle. All requests are intercepted synthetic fixture traffic;
+/// this does not claim that iOS's physical Share-sheet visibility was tested.
+final class ShareTransferRecoveryTests: XCTestCase {
+    @MainActor
+    func testFailedTransferReleasesItsSessionAndTheNextTransferPreservesOriginalBytes() async throws {
+        let fixture = try ShareTransferFixture(responses: [.reply(503), .reply(200)])
+        defer { fixture.cleanup() }
+        let candidate = fixture.candidate
+        let firstDone = expectation(description: "First transfer reports failure once")
+        firstDone.assertForOverFulfill = true
+        let firstResult = ShareTransferResults()
+        var first: SafariDownloadTransfer? = try SafariDownloadTransfer(candidate: candidate,
+            configuration: fixture.configuration(), temporaryDirectory: fixture.directory,
+            progress: { _, _ in }, completion: { result in firstResult.append(result); firstDone.fulfill() })
+        weak var released = first
+        first?.start()
+        await fulfillment(of: [firstDone], timeout: 5)
+        guard case .failure(let error) = try XCTUnwrap(firstResult.values.first) else {
+            XCTFail("The first fixture response must fail."); return
+        }
+        guard case DownloaderError.httpStatus(503) = error else { XCTFail("Unexpected fixture failure: \(error)"); return }
+        first?.cancel()
+        first = nil
+        try await waitUntil { released == nil && fixture.isEmpty }
+        XCTAssertEqual(firstResult.values.count, 1)
+
+        let secondDone = expectation(description: "A new transfer completes once")
+        secondDone.assertForOverFulfill = true
+        let secondResult = ShareTransferResults()
+        let second = try SafariDownloadTransfer(candidate: candidate,
+            configuration: fixture.configuration(), temporaryDirectory: fixture.directory,
+            progress: { _, _ in }, completion: { result in secondResult.append(result); secondDone.fulfill() })
+        second.start()
+        await fulfillment(of: [secondDone], timeout: 5)
+        let file = try XCTUnwrap(secondResult.values.first).get()
+        XCTAssertEqual(try Data(contentsOf: file.url), ShareTransferFixture.gif)
+        XCTAssertEqual(file.byteCount, Int64(ShareTransferFixture.gif.count))
+        XCTAssertEqual(file.url.lastPathComponent, "original.gif")
+        XCTAssertEqual(secondResult.values.count, 1)
+        second.cleanup()
+        second.cleanup()
+        XCTAssertTrue(fixture.isEmpty)
+        XCTAssertEqual(fixture.requestCount, 2)
+        XCTAssertTrue(fixture.credentialFree)
+        report("share-transfer-recovery", ["failureReleased": true, "nextOriginalBytesPreserved": true,
+            "completionCounts": [firstResult.values.count, secondResult.values.count], "credentialFree": true])
+    }
+
+    @MainActor
+    func testClosingTheShareControllerCancelsItsTransferAndKeepsTheClosedState() async throws {
+        let started = expectation(description: "Fixture transfer started")
+        let stopped = expectation(description: "Closing the extension stopped its active request")
+        let fixture = try ShareTransferFixture(responses: [.stall(started, stopped)])
+        defer { fixture.cleanup() }
+        var controller: ActionViewController? = fixture.controller()
+        weak var released = controller
+        controller?.loadViewIfNeeded()
+        let view = try XCTUnwrap(controller?.view)
+        try await waitUntil { (try? self.button("SafariMediaChoice0", in: view)) != nil }
+        let choice = try button("SafariMediaChoice0", in: view)
+        try await waitUntil { !choice.isHidden && choice.isEnabled }
+        choice.sendActions(for: .touchUpInside)
+        let primary = try button("SafariDownloadPrimary", in: view)
+        primary.sendActions(for: .touchUpInside)
+        await fulfillment(of: [started], timeout: 5)
+        let close = try button("SafariDownloadClose", in: view)
+        close.sendActions(for: .touchUpInside)
+        await fulfillment(of: [stopped], timeout: 5)
+        XCTAssertFalse(primary.isEnabled)
+        XCTAssertFalse(close.isEnabled)
+        XCTAssertTrue(fixture.isEmpty)
+        controller = nil
+        try await waitUntil { released == nil }
+        report("share-extension-cancel", ["requestStopped": true, "temporaryFilesRemoved": true,
+            "closedUIStayedClosed": true, "physicalShareSheetVisibilityTested": false])
+    }
+
+    @MainActor
+    func testFailedDownloadCanRetryInTheSameShareControllerWithoutRepeatingLookupOrSavingPhotos() async throws {
+        let fixture = try ShareTransferFixture(responses: [.reply(503), .reply(200)])
+        defer { fixture.cleanup() }
+        var controller: ActionViewController? = fixture.controller()
+        weak var released = controller
+        controller?.loadViewIfNeeded()
+        let view = try XCTUnwrap(controller?.view)
+        try await waitUntil { (try? self.button("SafariMediaChoice0", in: view)) != nil }
+        let choice = try button("SafariMediaChoice0", in: view)
+        try await waitUntil { !choice.isHidden && choice.isEnabled }
+        choice.sendActions(for: .touchUpInside)
+        let primary = try button("SafariDownloadPrimary", in: view)
+        primary.sendActions(for: .touchUpInside)
+        try await waitUntil { primary.configuration?.title == "Try download again" && primary.isEnabled }
+        XCTAssertTrue(fixture.isEmpty)
+        XCTAssertEqual(fixture.requestCount, 1)
+        primary.sendActions(for: .touchUpInside)
+        try await waitUntil { primary.configuration?.title == "Save to Photos" && primary.isEnabled }
+        XCTAssertEqual(fixture.requestCount, 2)
+        XCTAssertEqual(fixture.inputReadCount, 1)
+        XCTAssertNil(try? button("SafariSaveToFiles", in: view), "Photos-only should have no Files action")
+        let directories = try FileManager.default.contentsOfDirectory(at: fixture.directory, includingPropertiesForKeys: nil)
+        XCTAssertEqual(directories.count, 1)
+        let file = try XCTUnwrap(directories.first).appendingPathComponent("original.gif")
+        XCTAssertEqual(try Data(contentsOf: file), ShareTransferFixture.gif)
+        controller = nil
+        try await waitUntil { released == nil && fixture.isEmpty }
+        report("share-extension-retry", ["freshTransferAfterFailure": true, "requestCount": 2,
+            "inputReadCount": 1, "filesDestinationRemoved": true, "originalBytesPreserved": true,
+            "physicalShareSheetVisibilityTested": false])
+    }
+
+    @MainActor
+    func testClosingEmptySharesCancelsTheHostOnceAndAllowsAFreshInvocation() async throws {
+        for _ in 0..<2 {
+            let context = ShareRequestEndingContext()
+            let item = NSExtensionItem()
+            item.attachments = [NSItemProvider(item: URL(string: "https://example.test/watch")! as NSURL,
+                                               typeIdentifier: UTType.url.identifier)]
+            var controller: ActionViewController? = ActionViewController()
+            weak var released = controller
+            controller?.fixtureSharedItems = [item]
+            controller?.fixtureEndingContext = context
+            controller?.fixtureSharedLinkLookup = { url in
+                PageMediaResult(pageURL: url, candidates: [], mode: .generic,
+                                explanation: "Controlled empty page", capped: false)
+            }
+            controller?.loadViewIfNeeded()
+            let view = try XCTUnwrap(controller?.view)
+            let primary = try button("SafariDownloadPrimary", in: view)
+            try await waitUntil { primary.isEnabled }
+            let close = try button("SafariDownloadClose", in: view)
+            close.sendActions(for: .touchUpInside)
+            close.sendActions(for: .touchUpInside)
+            XCTAssertEqual(context.completions, 0)
+            XCTAssertEqual(context.cancellationErrors.count, 1)
+            XCTAssertEqual(context.cancellationErrors.first?.domain, NSCocoaErrorDomain)
+            XCTAssertEqual(context.cancellationErrors.first?.code, NSUserCancelledError)
+            controller = nil
+            try await waitUntil { released == nil }
+        }
+        report("share-empty-close-cancel", ["freshInvocations": 2, "cancelledOncePerInvocation": true,
+            "falseSuccessfulCompletions": 0, "controllersReleased": true,
+            "physicalSafariShareSheetTested": false])
+    }
+
+    @MainActor
+    private func button(_ identifier: String, in view: UIView) throws -> UIButton {
+        if let button = view as? UIButton, button.accessibilityIdentifier == identifier { return button }
+        for child in view.subviews {
+            if let found = try? button(identifier, in: child) { return found }
+        }
+        throw NSError(domain: "ShareControllerFixture", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "Missing expected control: " + identifier])
+    }
+
+    @MainActor
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTFail("The local Share recovery fixture did not reach its expected state.")
+        throw NSError(domain: "ShareControllerFixture", code: 2)
+    }
+
+    private func report(_ label: String, _ fields: [String: Any]) {
+        var value = fields
+        value["fixtureOnly"] = true
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) else { return }
+        print("BROWSER_RUNTIME_REPORT " + label + " " + String(decoding: data, as: UTF8.self))
+    }
+}
+
+private final class ShareTransferResults: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [Result<SafariDownloadedFile, Error>] = []
+    var values: [Result<SafariDownloadedFile, Error>] { lock.lock(); defer { lock.unlock() }; return recorded }
+    func append(_ value: Result<SafariDownloadedFile, Error>) { lock.lock(); recorded.append(value); lock.unlock() }
+}
+
+private final class ShareTransferFixture: @unchecked Sendable {
+    let directory: URL
+    let url: URL
+    private let lock = NSLock()
+    private var reads = 0
+
+    init(responses: [ShareRecoveryURLProtocol.Response]) throws {
+        let identifier = UUID().uuidString
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("DylanShareRecovery-" + identifier)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        url = URL(string: "https://media.example.test/" + identifier + "/original.gif?sig=fixture%2Bsource")!
+        ShareRecoveryURLProtocol.register(responses, url: url)
+    }
+
+    var candidate: MediaCandidate { MediaCandidate(url: url, title: "Synthetic original", kind: .image,
+                                                   sourcePageURL: URL(string: "https://example.test/watch"), mimeType: "image/gif") }
+    var isEmpty: Bool { (try? FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty) == true }
+    var requestCount: Int { ShareRecoveryURLProtocol.requests(for: url).count }
+    var credentialFree: Bool { ShareRecoveryURLProtocol.requests(for: url).allSatisfy {
+        $0.value(forHTTPHeaderField: "Cookie") == nil && $0.value(forHTTPHeaderField: "Authorization") == nil
+    } }
+    var inputReadCount: Int { lock.lock(); defer { lock.unlock() }; return reads }
+
+    func configuration() -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ShareRecoveryURLProtocol.self]
+        return configuration
+    }
+
+    @MainActor
+    func controller() -> ActionViewController {
+        let payload: [String: Any] = ["version": 1, "pageURL": "https://example.test/watch",
+            "title": "Synthetic Share recovery", "mode": "generic", "capped": false,
+            "items": [["url": url.absoluteString, "kind": "image", "mimeType": "image/gif"]]]
+        let provider = NSItemProvider()
+        provider.registerItem(forTypeIdentifier: UTType.propertyList.identifier) { [self] completion, _, _ in
+            lock.lock(); reads += 1; lock.unlock()
+            completion?([NSExtensionJavaScriptPreprocessingResultsKey: payload] as NSDictionary, nil)
+        }
+        let item = NSExtensionItem()
+        item.attachments = [provider]
+        let controller = ActionViewController()
+        controller.fixtureSharedItems = [item]
+        controller.fixtureSessionConfiguration = configuration()
+        controller.fixtureTemporaryDirectory = directory
+        controller.fixtureDisableAutomaticPhotoSave = true
+        return controller
+    }
+
+    func cleanup() {
+        ShareRecoveryURLProtocol.remove(url)
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    // Same locally authored 3-frame GIF used by the original-resource fixture.
+    static let gif = Data(base64Encoded: "R0lGODlhEAAQAIEAAP8AUAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQICgAAACwAAAAAEAAQAAAIHQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFgQEBACH5BAgUAAAALAAAAAAQABAAgQCq/wAAAAAAAAAAAAgdAAEIHEiwoMGDCBMqXMiwocOHECNKnEixosWBAQEAIfkECB4AAAAsAAAAABAAEACB/9IAAAAAAAAAAAAACB0AAQgcSLCgwYMIEypcyLChw4cQI0qcSLGixYEBAQA7")!
+}
+
+private final class ShareRecoveryURLProtocol: URLProtocol {
+    enum Response { case reply(Int), stall(XCTestExpectation, XCTestExpectation) }
+    private static let lock = NSLock()
+    private static var routes: [URL: [Response]] = [:]
+    private static var recorded: [URL: [URLRequest]] = [:]
+    private var stopped: XCTestExpectation?
+
+    static func register(_ responses: [Response], url: URL) {
+        lock.lock(); defer { lock.unlock() }
+        routes[url] = responses
+        recorded[url] = []
+    }
+    static func requests(for url: URL) -> [URLRequest] { lock.lock(); defer { lock.unlock() }; return recorded[url] ?? [] }
+    static func remove(_ url: URL) { lock.lock(); routes[url] = nil; recorded[url] = nil; lock.unlock() }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.lock.lock()
+        let url = request.url
+        var response: Response?
+        if let url {
+            Self.recorded[url, default: []].append(request)
+            if var queue = Self.routes[url], !queue.isEmpty {
+                response = queue.removeFirst()
+                Self.routes[url] = queue
+            }
+        }
+        Self.lock.unlock()
+        guard let url, let response else {
+            client?.urlProtocol(self, didFailWithError: URLError(.fileDoesNotExist)); return
+        }
+        switch response {
+        case .reply(let code):
+            let bytes = ShareTransferFixture.gif
+            let headers = ["Content-Type": "image/gif", "Content-Length": String(bytes.count),
+                           "Content-Disposition": "attachment; filename=\"original.gif\""]
+            let value = HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: headers)!
+            client?.urlProtocol(self, didReceive: value, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: bytes)
+            client?.urlProtocolDidFinishLoading(self)
+        case .stall(let started, let stopped):
+            self.stopped = stopped
+            started.fulfill()
+        }
+    }
+
+    override func stopLoading() {
+        let pending = stopped
+        stopped = nil
+        pending?.fulfill()
+    }
+}

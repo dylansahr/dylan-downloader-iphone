@@ -1,0 +1,90 @@
+import XCTest
+import Foundation
+@testable import DylanDownloaderCore
+
+final class ExperienceTests: XCTestCase {
+    func testAnimationMetadataRecognizesNonstandardMP4WithoutGuessingNormalVideos() {
+        let url = URL(string: "https://video.twimg.com/ext_tw_video/clip.mp4")!
+        XCTAssertTrue(MediaCandidate(url: url, title: "Animation", kind: .video, animated: true).canConvertToGIF)
+        XCTAssertFalse(MediaCandidate(url: url, title: "Ordinary video", kind: .video).canConvertToGIF)
+    }
+    func testLookupDiagnosticsKeepHostAndMarkUnidentifiedAnimationUnknown() {
+        let source = URL(string: "https://x.com/fixture/status/123456789?token=PRIVATE")!
+        let blob = MediaCandidate(url: URL(string: "blob:https://x.com/SECRET_PLAYER")!, title: "Secret title", kind: .stream)
+        let page = PageMediaResult(pageURL: source, candidates: [blob], mode: .xPost,
+            explanation: "Observed player", capped: false, xVideoState: .sourcePending, xVideoCount: 1,
+            xDiscovery: XDiscoveryEvidence(resourceAPI: "available", resourceEntries: 8, resourceMasters: 0,
+                videoPosters: 0, containerPosters: 0, missingPosters: 1, ambiguousPosters: 0))
+        let text = DownloadDiagnostics.report(candidate: nil, sourceURL: source, stage: "lookup",
+                                               error: "Public lookup did not expose media", page: page)
+        XCTAssertTrue(text.contains("Source host: x.com"))
+        XCTAssertTrue(text.contains("Animation: unknown"))
+        XCTAssertFalse(text.contains("123456789"))
+        XCTAssertFalse(text.contains("PRIVATE"))
+        XCTAssertTrue(text.contains("Players detected: 1"))
+        XCTAssertTrue(text.contains("Player source state: sourcePending"))
+        XCTAssertTrue(text.contains("browser-only=1"))
+        XCTAssertTrue(text.contains("Resource metadata: available; entries=8; master-playlists=0"))
+        XCTAssertTrue(text.contains("missing=1"))
+        XCTAssertFalse(text.contains("SECRET_PLAYER"))
+        XCTAssertFalse(text.contains("Secret title"))
+    }
+    func testLegacyCandidatesDecodeWithoutNewFields() throws {
+        let old = Data(#"{"url":"https://example.test/original.mp4","title":"Old","kind":"video"}"#.utf8)
+        let candidate = try JSONDecoder().decode(MediaCandidate.self, from: old)
+        XCTAssertNil(candidate.animated)
+        XCTAssertNil(candidate.previewURL)
+        XCTAssertTrue(candidate.isDownloadable)
+    }
+    func testDiagnosticsRemoveSignedURLsAndDoNotIncludeCredentials() {
+        let candidate = MediaCandidate(url: URL(string: "https://video.twimg.com/clip.mp4?token=SECRET")!, title: "Private title", kind: .video)
+        let text = DownloadDiagnostics.report(candidate: candidate, stage: "download", bytes: 123,
+            error: "Failed https://video.twimg.com/clip.mp4?token=SECRET")
+        XCTAssertFalse(text.contains("SECRET"))
+        XCTAssertFalse(text.contains("Private title"))
+        XCTAssertFalse(text.contains("https://"))
+        XCTAssertTrue(text.contains("123"))
+    }
+    func testPreviewRequiresHTTPSWithoutEmbeddedCredentials() {
+        XCTAssertNil(MediaCandidate.checkedPreview("http://example.test/a.jpg"))
+        XCTAssertNil(MediaCandidate.checkedPreview("https://user:secret@example.test/a.jpg"))
+        XCTAssertNotNil(MediaCandidate.checkedPreview("https://pbs.twimg.com/media/preview.jpg"))
+    }
+    func testPublicResponseCacheExpiresAndKeepsPostIdentitySeparate() async {
+        let cache = XPostResponseCache()
+        let now = Date()
+        await cache.insert(Data([1, 2, 3]), for: "123", now: now)
+        let hit = await cache.value(for: "123", now: now.addingTimeInterval(1))
+        let other = await cache.value(for: "124", now: now.addingTimeInterval(1))
+        let expired = await cache.value(for: "123", now: now.addingTimeInterval(16))
+        XCTAssertEqual(hit, Data([1, 2, 3]))
+        XCTAssertNil(other)
+        XCTAssertNil(expired)
+    }
+    func testBestVariantOfOnePlayerDoesNotHideDifferentVideos() throws {
+        let payload: [String: Any] = ["version": 1, "pageURL": "https://example.test/watch", "title": "Two videos", "mode": "generic", "capped": false,
+            "items": [
+                ["url": "https://example.test/low.mp4?sig=original", "kind": "video", "assetGroup": "0:0", "quality": ["resolution": "480p"]],
+                ["url": "https://example.test/high.mp4?sig=original", "kind": "video", "assetGroup": "0:0", "quality": ["resolution": "1080p"]],
+                ["url": "https://example.test/other.mp4", "kind": "video", "assetGroup": "0:1"]
+            ]]
+        let result = try PageMediaDiscovery.parse(payload)
+        XCTAssertEqual(result.candidates.count, 2)
+        XCTAssertEqual(result.candidates.first?.url.absoluteString, "https://example.test/high.mp4?sig=original")
+        XCTAssertTrue(result.candidates.contains { $0.url.lastPathComponent == "other.mp4" })
+    }
+
+    func testPostMetadataMarksAnimationAndRetainsItsPreview() throws {
+        let post = URL(string: "https://x.com/fixture/status/123456789")!
+        let root: [String: Any] = ["id_str": "123456789", "mediaDetails": [[
+            "type": "animated_gif", "media_url_https": "https://pbs.twimg.com/media/thumbnail.jpg",
+            "video_info": ["variants": [["url": "https://video.twimg.com/ext_tw_video/animation.mp4", "content_type": "video/mp4"]]]
+        ]]]
+        let data = try JSONSerialization.data(withJSONObject: root)
+        let result = try XPostDiscovery.candidates(in: data, for: post)
+        XCTAssertEqual(result.count, 1)
+        XCTAssertTrue(try XCTUnwrap(result.first).canConvertToGIF)
+        XCTAssertEqual(result.first?.previewURL?.host, "pbs.twimg.com")
+    }
+
+}

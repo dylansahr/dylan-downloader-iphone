@@ -1,0 +1,235 @@
+import Foundation
+
+enum SharedLinkDiscoveryError: LocalizedError, Equatable {
+    case invalidSharedURL, noVideo, tooManySources
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidSharedURL:
+            return "Share one complete HTTPS webpage or file link. A search, app link, or message containing several links cannot be downloaded."
+        case .noVideo:
+            return "This shared link did not expose a downloadable video or GIF. A video may still be visible on the open page. Pictures and page previews were ignored."
+        case .tooManySources:
+            return "This page contains too many sources. Share the individual video or post."
+        }
+    }
+}
+
+/// Fallback for a host that shares only its URL. It reuses bounded, anonymous
+/// discovery; it never imports a browser's account, cookies or page session.
+/// A preprocessing snapshot from the open page is still the preferred route.
+enum SharedLinkDiscovery {
+    private static let xHosts: Set<String> = [
+        "x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"
+    ]
+
+    /// Accept an entire URL rather than extracting a plausible link from prose.
+    /// Do not upgrade HTTP, decode signed queries or normalize app deep links.
+    static func sharedURL(from text: String) throws -> URL {
+        guard text.utf8.count <= 8_192 else { throw SharedLinkDiscoveryError.invalidSharedURL }
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.utf8.count <= 8_192,
+              value.lowercased().hasPrefix("https://"),
+              !value.unicodeScalars.contains(where: {
+                  CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0)
+              }),
+              let url = try? MediaDiscovery.validatedURL(value), url.scheme == "https" else {
+            throw SharedLinkDiscoveryError.invalidSharedURL
+        }
+        return url
+    }
+
+    static func inspect(_ url: URL) async throws -> PageMediaResult {
+        try Task.checkCancellation()
+        let requested = try sharedURL(from: url.absoluteString)
+        try validatePage(requested)
+        if YouTubeDiscovery.isWebsiteURL(requested) {
+            return try await YouTubeDiscovery.inspect(requested)
+        }
+        let candidates = try await MediaDiscovery.inspect(requested, videosOnly: InstagramPostDiscovery.postID(for: requested) == nil)
+        try Task.checkCancellation()
+        return try result(from: candidates, requestedURL: requested)
+    }
+
+    /// Call only with results from MediaDiscovery.inspect. A nil sourcePageURL
+    /// represents a deliberately shared direct file (including a followed
+    /// redirect), rather than an image harvested from a webpage.
+    static func result(from candidates: [MediaCandidate], requestedURL: URL) throws -> PageMediaResult {
+        let requested = try sharedURL(from: requestedURL.absoluteString)
+        try validatePage(requested)
+        guard candidates.count <= DownloadPolicy.maximumCandidates else {
+            throw SharedLinkDiscoveryError.tooManySources
+        }
+        let requestedPostID = XPostDiscovery.postID(for: requested)
+        let requestedPhotoID = InstagramPostDiscovery.postID(for: requested)
+        let requestedReelID = MediaDiscovery.instagramReelID(for: requested)
+        let requestedYouTubeID = YouTubeDiscovery.videoID(for: requested)
+        var seen: Set<String> = []
+        let accepted: [MediaCandidate] = candidates.compactMap { original in
+            guard let fileURL = try? sharedURL(from: original.url.absoluteString), fileURL == original.url else { return nil }
+            let mime = DownloadPolicy.mime(original.mimeType)
+            guard !["text/html", "application/xhtml+xml"].contains(mime) else { return nil }
+            var candidate = original
+            if let source = candidate.sourcePageURL {
+                guard let checked = try? sharedURL(from: source.absoluteString), checked == source,
+                      (try? validatePage(source)) != nil else { return nil }
+            }
+            if let requestedPostID {
+                guard let source = candidate.sourcePageURL,
+                      XPostDiscovery.postID(for: source) == requestedPostID,
+                      let attachment = xAttachment(candidate) else { return nil }
+                candidate = attachment
+            } else if let requestedYouTubeID {
+                guard let source = candidate.sourcePageURL,
+                      YouTubeDiscovery.videoID(for: source) == requestedYouTubeID,
+                      isYouTubeFile(candidate) else { return nil }
+            } else if let requestedPhotoID {
+                guard let source = candidate.sourcePageURL, InstagramPostDiscovery.postID(for: source) == requestedPhotoID,
+                      candidate.kind == .image || candidate.kind == .video,
+                      !InstagramPostDiscovery.isCropped(candidate.url),
+                      let host = candidate.url.host?.lowercased(),
+                      host.hasSuffix(".cdninstagram.com") || host.hasSuffix(".fbcdn.net") else { return nil }
+            } else if let requestedReelID {
+                guard let source = candidate.sourcePageURL,
+                      MediaDiscovery.instagramReelID(for: source) == requestedReelID,
+                      let video = MediaDiscovery.reelCandidates(in: [candidate], pageURL: requested).first else { return nil }
+                candidate = video
+            } else if let source = candidate.sourcePageURL {
+                if XPostDiscovery.isPostURL(source) {
+                    // A public short link can resolve to an exact X post.
+                    guard let attachment = xAttachment(candidate) else { return nil }
+                    candidate = attachment
+                } else if YouTubeDiscovery.isWebsiteURL(source) {
+                    guard YouTubeDiscovery.videoID(for: source) != nil, isYouTubeFile(candidate) else { return nil }
+                } else if MediaDiscovery.isInstagramReelURL(source) {
+                    guard let video = MediaDiscovery.reelCandidates(in: [candidate], pageURL: source).first else { return nil }
+                    candidate = video
+                } else {
+                    guard let video = MediaDiscovery.videoSearchCandidate(candidate) else { return nil }
+                    candidate = video
+                }
+            } else {
+                // Direct files preserve their original type. A playlist stays
+                // visibly unsupported; an image is never relabelled a video.
+                let inferred = MediaDiscovery.kind(for: fileURL, mimeType: candidate.mimeType)
+                if inferred == .stream { candidate.kind = .stream }
+                if candidate.kind == .video {
+                    guard let video = MediaDiscovery.videoSearchCandidate(candidate) else { return nil }
+                    candidate = video
+                }
+            }
+            guard seen.insert(candidate.id).inserted else { return nil }
+            return candidate
+        }
+        guard !accepted.isEmpty else { throw SharedLinkDiscoveryError.noVideo }
+
+        let page = commonSocialPage(in: accepted) ?? requested
+        let mode: PageMediaMode = XPostDiscovery.isPostURL(page) ? .xPost :
+            (MediaDiscovery.isInstagramReelURL(page) ? .instagramReel : .generic)
+        let explanation: String
+        if accepted.allSatisfy({ $0.kind == .stream }), accepted.contains(where: HLSDownloadPolicy.canDownload) {
+            explanation = "Found this post’s public video stream. Choose it to check and assemble its exposed video and audio into an MP4 from this Share screen. Keep the screen open until saving finishes."
+        } else if accepted.allSatisfy({ $0.kind == .stream }) {
+            explanation = "This link exposes a playback stream rather than a complete video file. This version cannot save this stream."
+        } else if accepted.allSatisfy({ $0.sourcePageURL == nil }) {
+            explanation = "Found the file from your shared link. Choose it, then tap Download file."
+        } else if requestedPhotoID != nil {
+            explanation = "Found this Instagram post’s full-frame media. Cropped sharing previews were ignored."
+        } else if mode == .xPost {
+            explanation = "Found this post’s public attachments. Choose the file you want to save."
+        } else if YouTubeDiscovery.videoID(for: page) != nil {
+            explanation = YouTubeDiscovery.completeFileExplanation
+        } else {
+            explanation = "Found video or GIF sources through your shared link. A page can contain several videos; choose the one you want to save."
+        }
+        return PageMediaResult(pageURL: page, candidates: accepted, mode: mode,
+                               explanation: explanation,
+                               capped: candidates.count == DownloadPolicy.maximumCandidates)
+    }
+
+    static func message(for error: Error) -> String {
+        if let error = error as? SharedLinkDiscoveryError { return error.localizedDescription }
+        if let error = error as? YouTubeDiscoveryError { return error.localizedDescription }
+        if let error = error as? XPostDiscoveryError {
+            switch error {
+            case .choosePost, .rateLimited, .responseTooLarge, .tokenUnavailable:
+                return error.localizedDescription
+            case .noDirectVideo:
+                return "X did not return a supported video file or playlist for this shared link. The post may still have a playable video."
+            case .unavailable, .noAttachments:
+                return "X did not return this post’s media for the shared link. This does not mean the post has no video."
+            }
+        }
+        if let error = error as? InstagramPostDiscovery.LookupError { return error.localizedDescription }
+        if error is InstagramReelDiscoveryError {
+            return "The public lookup could not find this Reel’s video. Its cover was ignored. Your browser login is not included with a shared link."
+        }
+        if let error = error as? DownloaderError {
+            switch error {
+            case .authenticationRequired:
+                return "This website requires sign-in or did not allow the public lookup. Your browser login is not included with a shared link."
+            case .noMedia:
+                return SharedLinkDiscoveryError.noVideo.localizedDescription
+            case .unsupportedStream:
+                return "This shared link is a playback stream without supported post information. Share the individual X post so its public video sources can be checked."
+            case .invalidURL, .insecureURL:
+                return SharedLinkDiscoveryError.invalidSharedURL.localizedDescription
+            default:
+                return error.localizedDescription
+            }
+        }
+        if error is CancellationError { return "Link lookup cancelled. No file was saved." }
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            if nsError.code == NSURLErrorTimedOut {
+                return "The page took too long to respond. Check your connection."
+            }
+            return "The public lookup could not connect to this page. Check your connection."
+        }
+        return "This shared link could not be inspected. No file was downloaded."
+    }
+
+    private static func validatePage(_ url: URL) throws {
+        if xHosts.contains(url.host?.lowercased() ?? ""), !XPostDiscovery.isPostURL(url) {
+            throw XPostDiscoveryError.choosePost
+        }
+        if YouTubeDiscovery.isWebsiteURL(url), YouTubeDiscovery.videoID(for: url) == nil {
+            throw YouTubeDiscoveryError.chooseVideo
+        }
+        if PageMediaDiscovery.isInstagramSignInURL(url) { throw DownloaderError.authenticationRequired }
+    }
+
+    private static func xAttachment(_ candidate: MediaCandidate) -> MediaCandidate? {
+        guard candidate.url.port == nil || candidate.url.port == 443 else { return nil }
+        let host = candidate.url.host?.lowercased() ?? ""
+        if candidate.kind == .image {
+            guard host == "pbs.twimg.com", candidate.url.path.hasPrefix("/media/"),
+                  !XPostDiscovery.isProfileImageURL(candidate.url),
+                  !DownloadPolicy.mime(candidate.mimeType).hasPrefix("video/") else { return nil }
+            return candidate
+        }
+        guard ["video.twimg.com", "video-s.twimg.com"].contains(host),
+              let video = MediaDiscovery.videoSearchCandidate(candidate),
+              video.kind == .stream || candidate.url.pathExtension.lowercased() == "mp4" else { return nil }
+        return video
+    }
+
+    private static func commonSocialPage(in candidates: [MediaCandidate]) -> URL? {
+        guard let source = candidates.first?.sourcePageURL else { return nil }
+        if let postID = XPostDiscovery.postID(for: source), candidates.allSatisfy({
+            $0.sourcePageURL.flatMap { XPostDiscovery.postID(for: $0) } == postID
+        }) { return source }
+        if let reelID = MediaDiscovery.instagramReelID(for: source), candidates.allSatisfy({
+            $0.sourcePageURL.flatMap { MediaDiscovery.instagramReelID(for: $0) } == reelID
+        }) { return source }
+        if let videoID = YouTubeDiscovery.videoID(for: source), candidates.allSatisfy({
+            $0.sourcePageURL.flatMap { YouTubeDiscovery.videoID(for: $0) } == videoID
+        }) { return source }
+        return nil
+    }
+
+    private static func isYouTubeFile(_ candidate: MediaCandidate) -> Bool {
+        candidate.kind == .video && DownloadPolicy.mime(candidate.mimeType) == "video/mp4"
+            && YouTubeDiscovery.isDownloadURL(candidate.url)
+    }
+}

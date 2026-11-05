@@ -1,0 +1,27 @@
+build:
+  name: Kimiko native verification and unsigned IPA
+  steps:
+    - eas/checkout
+    - run:
+        name: Run the complete native gate and stage verified outputs
+        command: bash scripts/build-eas-native.sh
+    - eas/upload_artifact:
+        name: Upload the verified unsigned IPA
+        inputs:
+          type: application-archive
+          path: eas-artifacts/KimikosDownloader-0.1.27-unsigned.ipa
+    - eas/upload_artifact:
+        name: Upload verification records, logs and icon renders
+        inputs:
+          type: build-artifact
+          path: eas-artifacts/KimikosDownloader-0.1.27-verification.zip
+    - run:
+        name: Preserve diagnostics if the native gate fails
+        if: ${{ failure() }}
+        command: python3 scripts/archive-failed-build.py
+    - eas/upload_artifact:
+        name: Upload failed-build diagnostics
+        if: ${{ failure() }}
+        inputs:
+          type: build-artifact
+          path: eas-failure-diagnostics.zip

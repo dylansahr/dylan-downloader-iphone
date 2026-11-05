@@ -1,0 +1,26 @@
+{
+  "cli": {
+    "version": "27.2.0",
+    "appVersionSource": "local",
+    "requireCommit": false
+  },
+  "build": {
+    "native-unsigned": {
+      "config": "native-ios.yml",
+      "withoutCredentials": true,
+      "autoIncrement": false,
+      "environment": "preview",
+      "ios": {
+        "image": "macos-sequoia-15.6-xcode-26.1",
+        "resourceClass": "medium",
+        "scheme": "DylanDownloader",
+        "buildConfiguration": "Release",
+        "simulator": false
+      },
+      "env": {
+        "DYLAN_SIMULATOR_RUNTIME_VERSION": "26.1",
+        "DYLAN_SIMULATOR_DEVICE_NAME": "iPhone 16"
+      }
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Kimiko Video Helper",
+  "version": "0.1.27",
+  "description": "Finds X playback streams for Save with Kimiko. Enable on X, reload the post, play its video and share the page to Kimiko.",
+  "host_permissions": [
+    "https://x.com/*",
+    "https://www.x.com/*",
+    "https://mobile.x.com/*",
+    "https://twitter.com/*",
+    "https://www.twitter.com/*",
+    "https://mobile.twitter.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://www.x.com/*",
+        "https://mobile.x.com/*",
+        "https://twitter.com/*",
+        "https://www.twitter.com/*",
+        "https://mobile.twitter.com/*"
+      ],
+      "js": [
+        "KimikoCapture.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    }
+  ],
+  "action": {
+    "default_title": "Kimiko Video Helper",
+    "default_popup": "popup.html"
+  }
+}

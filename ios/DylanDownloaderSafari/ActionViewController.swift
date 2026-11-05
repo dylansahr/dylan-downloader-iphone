@@ -1,0 +1,841 @@
+import UIKit
+import UniformTypeIdentifiers
+#if DYLAN_SHARE_RUNTIME_TESTS
+@testable import DylanDownloader
+#endif
+
+/// Browsers can share an exposed page payload; native apps can share a URL or
+/// a supported link in text. After an unsuccessful X lookup, the user can
+/// explicitly open the original post in an extension-owned X session.
+/// Browser dismissal is not a save result; only a validated page can add sources.
+@MainActor
+final class ActionViewController: UIViewController, UIAdaptivePresentationControllerDelegate {
+    private enum Stage: Equatable { case loading, browsing, choices, downloading, ready, convertingGIF, savingPhotos, savedPhotos, empty, failed }
+    private var stage: Stage = .loading
+    private var result: PageMediaResult?
+    private var selectedIndex: Int?
+    private var lookup: Task<Void, Never>?
+    private var lookupID: UUID?
+    private var transfer: SafariDownloadTransfer?
+    private var transferID: UUID?
+    private var file: SafariDownloadedFile?
+    private var hasFinished = false
+    private var receivedLink = false
+    private var saveToPhotosWhenReady = false
+    private var saveAsGIFWhenReady = false
+    private var hasSavedToPhotos = false
+    private var photoSave: Task<Void, Never>?
+    private var receivedLocalFileDirectory: URL?
+    private var choiceButtons: [UIButton] = []
+    private var sharedPostURL: URL?
+    private var inputURL: URL?
+    private var lastSaveError: String?
+    private var postBrowser: SharePostBrowserViewController?
+    private var postBrowserID: UUID?
+    private var pendingPostBrowser = false
+    private var hasAppeared = false
+
+    #if DYLAN_SHARE_RUNTIME_TESTS
+    // The native tests compile these same controller/transfer sources without
+    // changing the installed app or the extension's release dependencies.
+    var fixtureSharedItems: [NSExtensionItem]?
+    var fixtureEndingContext: NSExtensionContext?
+    var fixtureSessionConfiguration: URLSessionConfiguration?
+    var fixtureTemporaryDirectory: URL?
+    var fixtureSharedLinkLookup: ((URL) async throws -> PageMediaResult)?
+    // Configure offline HTML before presenting the real production controller.
+    var fixturePreparePostBrowser: ((SharePostBrowserViewController) -> Void)?
+    var fixtureSavedPhotoIdentifier: String?
+    var fixtureDisableAutomaticPhotoSave = false
+    var fixturePreviewLoader: ((URL) async -> UIImage?)?
+    #endif
+
+    private let background = UIColor(red: 0.03, green: 0.10, blue: 0.14, alpha: 1)
+    private let panel = UIColor(red: 0.07, green: 0.15, blue: 0.20, alpha: 1)
+    private let mint = UIColor(red: 0.70, green: 0.97, blue: 0.85, alpha: 1)
+    private let muted = UIColor(red: 0.66, green: 0.73, blue: 0.78, alpha: 1)
+    private let titleLabel = UILabel()
+    private let sourceLabel = UILabel()
+    private let inputLabel = UILabel()
+    private let messageLabel = UILabel()
+    private let recoveryLabel = UILabel()
+    private let progressLabel = UILabel()
+    private let progressView = UIProgressView(progressViewStyle: .default)
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let choices = UIStackView()
+    private let primary = UIButton(type: .system)
+    private var showDetails = false
+    private var detailMessage = ""
+    private var lastReceivedBytes: Int64 = 0
+    private let detailsLabel = UILabel()
+    private let detailsButton = UIButton(type: .system)
+    private let diagnosticsButton = UIButton(type: .system)
+    private let previewImage = UIImageView()
+    private var previewTask: Task<Void, Never>?
+    private var previewURL: URL?
+    private let gifButton = UIButton(type: .system)
+    private let closeButton = UIButton(type: .system)
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        buildInterface()
+        readSharedPage()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        hasAppeared = true
+        if presentationController?.delegate == nil { presentationController?.delegate = self }
+        presentPendingPostBrowser()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        hasAppeared = false
+        if isBeingDismissed || navigationController?.isBeingDismissed == true || parent?.isBeingDismissed == true {
+            finishExtension()
+        }
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        if let browser = presentationController.presentedViewController as? SharePostBrowserViewController,
+           postBrowser === browser, let operationID = postBrowserID {
+            returnFromPostBrowser(operationID: operationID, dismiss: false)
+        } else if presentationController.presentedViewController === self {
+            finishExtension()
+        }
+    }
+
+    deinit {
+        lookup?.cancel()
+        previewTask?.cancel()
+        photoSave?.cancel()
+        transfer?.cleanup()
+    }
+
+    private func buildInterface() {
+        view.backgroundColor = background
+        overrideUserInterfaceStyle = .dark
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 18
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(stack)
+        let actions = UIStackView(arrangedSubviews: [primary, gifButton, detailsButton, diagnosticsButton, closeButton])
+        actions.axis = .vertical
+        actions.spacing = 4
+        actions.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(actions)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: actions.topAnchor, constant: -12),
+            actions.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22),
+            actions.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22),
+            actions.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 24),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 22),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -22),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -44)
+        ])
+        titleLabel.text = "Save with Kimiko"
+        titleLabel.font = .preferredFont(forTextStyle: .largeTitle)
+        titleLabel.textColor = .white
+        titleLabel.numberOfLines = 0
+        titleLabel.adjustsFontForContentSizeCategory = true
+        sourceLabel.font = .preferredFont(forTextStyle: .subheadline)
+        sourceLabel.textColor = mint
+        sourceLabel.numberOfLines = 0
+        sourceLabel.adjustsFontForContentSizeCategory = true
+        sourceLabel.text = "From your shared link or page"
+        inputLabel.font = .preferredFont(forTextStyle: .headline)
+        inputLabel.textColor = mint
+        inputLabel.numberOfLines = 0
+        inputLabel.adjustsFontForContentSizeCategory = true
+        inputLabel.accessibilityIdentifier = "DylanSharedInputKind"
+        inputLabel.isHidden = true
+        messageLabel.font = .preferredFont(forTextStyle: .body)
+        messageLabel.textColor = .white
+        messageLabel.numberOfLines = 0
+        messageLabel.adjustsFontForContentSizeCategory = true
+        recoveryLabel.font = .preferredFont(forTextStyle: .body)
+        recoveryLabel.textColor = .white
+        recoveryLabel.numberOfLines = 0
+        recoveryLabel.adjustsFontForContentSizeCategory = true
+        recoveryLabel.accessibilityIdentifier = "DylanSafariPageInstructions"
+        recoveryLabel.text = "For X videos that have no shared stream address:\n\n1. In Settings → Apps → Safari → Extensions, enable Kimiko Video Helper and allow X (iOS 18 or newer).\n2. Open the link in the Safari app itself, reload the individual post and play its video.\n3. Share the current page with Safari’s Share button → Kimiko’s Downloader.\n\nThe helper observes stream addresses as the page loads. Apps such as Chrome share a link without their signed-in session. For X links, Open X in Kimiko offers a separate sign-in view; Safari with Kimiko Video Helper remains another option."
+        progressLabel.font = .preferredFont(forTextStyle: .subheadline)
+        progressLabel.textColor = muted
+        progressLabel.numberOfLines = 0
+        progressLabel.adjustsFontForContentSizeCategory = true
+        progressView.progressTintColor = mint
+        progressView.trackTintColor = panel
+        spinner.color = mint
+        spinner.hidesWhenStopped = true
+        choices.axis = .vertical
+        choices.spacing = 10
+
+        var primaryConfiguration = UIButton.Configuration.filled()
+        primaryConfiguration.baseBackgroundColor = mint
+        primaryConfiguration.baseForegroundColor = background
+        primaryConfiguration.cornerStyle = .large
+        primaryConfiguration.titleLineBreakMode = .byWordWrapping
+        primaryConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20)
+        primary.configuration = primaryConfiguration
+        primary.addTarget(self, action: #selector(primaryTapped), for: .touchUpInside)
+        primary.accessibilityIdentifier = "SafariDownloadPrimary"
+        var gifConfiguration = UIButton.Configuration.plain()
+        gifConfiguration.baseForegroundColor = mint
+        gifConfiguration.image = UIImage(systemName: "photo.on.rectangle.angled")
+        gifConfiguration.imagePadding = 10
+        gifConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
+        gifButton.configuration = gifConfiguration
+        gifButton.addTarget(self, action: #selector(gifTapped), for: .touchUpInside)
+        gifButton.accessibilityIdentifier = "SafariSaveAsGIF"
+        var closeConfiguration = UIButton.Configuration.plain()
+        closeConfiguration.baseForegroundColor = mint
+        closeConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
+        closeButton.configuration = closeConfiguration
+        closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        closeButton.accessibilityIdentifier = "SafariDownloadClose"
+        let footer = UILabel()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        footer.text = "Original quality · Photos only · Kimiko’s Downloader " + version
+        footer.font = .preferredFont(forTextStyle: .footnote)
+        footer.textColor = muted
+        footer.numberOfLines = 0
+        footer.adjustsFontForContentSizeCategory = true
+        detailsLabel.font = .preferredFont(forTextStyle: .footnote)
+        detailsLabel.textColor = muted
+        detailsLabel.numberOfLines = 0
+        detailsLabel.isHidden = true
+        detailsButton.setTitle("Details", for: .normal)
+        detailsButton.accessibilityIdentifier = "SafariDetails"
+        detailsButton.addTarget(self, action: #selector(toggleDetails), for: .touchUpInside)
+        diagnosticsButton.setTitle("Copy diagnostics", for: .normal)
+        diagnosticsButton.accessibilityIdentifier = "SafariCopyDiagnostics"
+        diagnosticsButton.addTarget(self, action: #selector(copyDiagnostics), for: .touchUpInside)
+        previewImage.contentMode = .scaleAspectFit
+        previewImage.clipsToBounds = true
+        previewImage.isHidden = true
+        previewImage.heightAnchor.constraint(equalToConstant: 160).isActive = true
+        let arrangedViews: [UIView] = [previewImage, titleLabel, sourceLabel, inputLabel, messageLabel, spinner, choices, recoveryLabel, progressView, progressLabel, detailsLabel, footer]
+        for item in arrangedViews {
+            stack.addArrangedSubview(item)
+        }
+        show(.loading, message: "Reading your shared link or page…")
+    }
+
+    private func readSharedPage() {
+        guard !hasFinished else { return }
+        dismissPostBrowser(animated: false)
+        sharedPostURL = nil
+        inputURL = nil
+        previewURL = nil
+        previewTask?.cancel()
+        previewImage.image = nil
+        previewImage.isHidden = true
+        lastSaveError = nil
+        lookup?.cancel()
+        let operationID = UUID()
+        lookupID = operationID
+        transferID = nil
+        transfer?.cleanup()
+        transfer = nil
+        file = nil
+        if let receivedLocalFileDirectory { try? FileManager.default.removeItem(at: receivedLocalFileDirectory) }
+        receivedLocalFileDirectory = nil
+        result = nil
+        selectedIndex = nil
+        hasSavedToPhotos = false
+        makeChoices([])
+        show(.loading, message: "Reading your shared link or page…")
+        var items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
+        #if DYLAN_SHARE_RUNTIME_TESTS
+        items = fixtureSharedItems ?? items
+        #endif
+        lookup = Task { @MainActor [weak self] in
+            defer {
+                if self?.lookupID == operationID {
+                    self?.lookup = nil
+                    self?.lookupID = nil
+                }
+            }
+            do {
+                let input = try await SharedBrowserInput.load(items: items)
+                try Task.checkCancellation()
+                guard self?.hasFinished == false, self?.lookupID == operationID else { return }
+                switch input {
+                case .page(let page):
+                    self?.inputURL = page.pageURL
+                    self?.receivedLink = false
+                    self?.inputLabel.text = "Open page scanned"
+                    self?.inputLabel.isHidden = false
+                    if SafariPageRecovery.needsPublicVideoLookup(page) {
+                        self?.sourceLabel.text = "From " + (page.pageURL.host ?? "your browser")
+                        self?.show(.loading, message: "Checking this post for a downloadable video…")
+                    }
+                    let recovered = try await SafariPageRecovery.resolve(page)
+                    try Task.checkCancellation()
+                    guard self?.hasFinished == false, self?.lookupID == operationID else { return }
+                    if recovered.candidates != page.candidates {
+                        self?.inputLabel.text = "Open page and public link checked"
+                    }
+                    self?.receive(recovered)
+                case .localFile(let local):
+                    self?.receivedLink = false
+                    self?.receivedLocalFileDirectory = local.deletingLastPathComponent()
+                    self?.inputLabel.text = "Media file shared"
+                    self?.inputLabel.isHidden = false
+                    self?.sourceLabel.text = "From Chrome or another app"
+                    let size = ((try? FileManager.default.attributesOfItem(atPath: local.path))?[.size] as? NSNumber)?.int64Value ?? 0
+                    guard size > 0 else { throw PhotoLibrarySaveError.missingFile }
+                    self?.file = SafariDownloadedFile(url: local, byteCount: size)
+                    self?.show(.ready, message: "The shared media is ready to add directly to Photos.")
+                    self?.saveToPhotos()
+                case .link(let url):
+                    self?.inputURL = url
+                    self?.receivedLink = true
+                    self?.sharedPostURL = XPostDiscovery.isPostURL(url) ? url : nil
+                    self?.inputLabel.text = "Link shared"
+                    self?.inputLabel.isHidden = false
+                    self?.sourceLabel.text = "From " + (url.host ?? "your shared link")
+                    self?.show(.loading, message: "Looking for a downloadable video at this link…")
+                    let page: PageMediaResult
+                    #if DYLAN_SHARE_RUNTIME_TESTS
+                    if let inspect = self?.fixtureSharedLinkLookup { page = try await inspect(url) }
+                    else { page = try await SharedLinkDiscovery.inspect(url) }
+                    #else
+                    page = try await SharedLinkDiscovery.inspect(url)
+                    #endif
+                    try Task.checkCancellation()
+                    guard self?.hasFinished == false, self?.lookupID == operationID else { return }
+                    self?.receive(page)
+                }
+            } catch {
+                guard self?.hasFinished == false, self?.lookupID == operationID, !Task.isCancelled else { return }
+                let message = (error as? SharedBrowserInput.InputError)?.localizedDescription
+                    ?? (error as? PageMediaDiscoveryError)?.localizedDescription
+                    ?? SharedLinkDiscovery.message(for: error)
+                self?.show(.empty, message: message)
+            }
+        }
+    }
+
+    /// Public lookup remains the fast path. The separate persistent X view
+    /// opens only after the user requests it, and never imports a host login.
+    private func presentPendingPostBrowser() {
+        guard pendingPostBrowser, !hasFinished, stage == .empty,
+              let postURL = sharedPostURL, postBrowser == nil,
+              presentedViewController == nil, hasAppeared, isViewLoaded, view.window != nil else { return }
+        pendingPostBrowser = false
+        let operationID = UUID()
+        postBrowserID = operationID
+        do {
+            let browser = try SharePostBrowserViewController(postURL: postURL,
+                onResult: { [weak self] page in
+                    self?.receivePostBrowserResult(page, operationID: operationID)
+                }, onCancel: { [weak self] in
+                    self?.returnFromPostBrowser(operationID: operationID, dismiss: true)
+                })
+            #if DYLAN_SHARE_RUNTIME_TESTS
+            fixturePreparePostBrowser?(browser)
+            #endif
+            postBrowser = browser
+            show(.browsing, message: "Sign in on X here if needed, return to the shared post, play its video and tap Find media.")
+            present(browser, animated: true) { [weak self, weak browser] in
+                guard let self, let browser, !self.hasFinished,
+                      self.postBrowserID == operationID, self.postBrowser === browser else { return }
+                browser.presentationController?.delegate = self
+            }
+            browser.presentationController?.delegate = self
+        } catch {
+            postBrowserID = nil
+            show(.empty, message: "This link could not be opened in Kimiko. Share one complete X post link and try again.")
+        }
+    }
+
+    private func receivePostBrowserResult(_ page: PageMediaResult, operationID: UUID) {
+        guard !hasFinished, stage == .browsing, postBrowserID == operationID,
+              postBrowser != nil, let original = sharedPostURL,
+              page.mode == .xPost, XPostDiscovery.postID(for: page.pageURL) == XPostDiscovery.postID(for: original),
+              page.candidates.allSatisfy({ candidate in
+                  candidate.sourcePageURL.flatMap { XPostDiscovery.postID(for: $0) } == XPostDiscovery.postID(for: original)
+              }) else { return }
+        dismissPostBrowser(animated: true)
+        inputURL = page.pageURL
+        inputLabel.text = "Kimiko page scanned"
+        inputLabel.isHidden = false
+        receive(page)
+    }
+
+    private func returnFromPostBrowser(operationID: UUID, dismiss: Bool) {
+        guard !hasFinished, postBrowserID == operationID, let browser = postBrowser else { return }
+        pendingPostBrowser = false
+        postBrowserID = nil
+        postBrowser = nil
+        browser.stop()
+        browser.presentationController?.delegate = nil
+        show(.empty, message: "The X view is closed. You can reopen the same post. Kimiko keeps its own sign-in until you clear it or X expires it; closing the view does not save media.")
+        if dismiss { browser.dismiss(animated: true) }
+    }
+
+    private func dismissPostBrowser(animated: Bool) {
+        pendingPostBrowser = false
+        postBrowserID = nil
+        let browser = postBrowser
+        postBrowser = nil
+        browser?.stop()
+        browser?.presentationController?.delegate = nil
+        browser?.dismiss(animated: animated)
+    }
+
+    private func receive(_ original: PageMediaResult) {
+        let page = PageMediaResult(pageURL: original.pageURL,
+                                   candidates: MediaQuality.orderedCandidates(original.candidates),
+                                   mode: original.mode, explanation: original.explanation, capped: original.capped,
+                                   xVideoState: original.xVideoState, xVideoCount: original.xVideoCount, xDiscovery: original.xDiscovery)
+        previewTask?.cancel()
+        result = page
+        selectedIndex = nil
+        sourceLabel.text = "From " + (page.pageURL.host ?? "your browser")
+        makeChoices(page.candidates)
+        let downloadable = page.candidates.indices.filter { canDownload(page.candidates[$0]) }
+        if page.candidates.count == 1, downloadable.count == 1 {
+            selectedIndex = downloadable.first
+        }
+        let hasHLS = page.candidates.contains(where: HLSDownloadPolicy.canDownload)
+        let explanation = hasHLS
+            ? "Found this post’s video stream. Download will check its format and assemble the exposed video and audio into an MP4. Keep this screen open."
+            : page.explanation
+        show(downloadable.isEmpty ? .empty : .choices, message: explanation)
+        loadPreview()
+    }
+
+    private func canDownload(_ candidate: MediaCandidate) -> Bool {
+        candidate.kind != .stream || HLSDownloadPolicy.canDownload(candidate)
+    }
+
+    private func makeChoices(_ candidates: [MediaCandidate]) {
+        for child in choices.arrangedSubviews { choices.removeArrangedSubview(child); child.removeFromSuperview() }
+        choiceButtons = candidates.enumerated().map { index, candidate in
+            let button = UIButton(type: .system)
+            var configuration = UIButton.Configuration.filled()
+            configuration.baseBackgroundColor = panel
+            configuration.baseForegroundColor = .white
+            configuration.cornerStyle = .medium
+            configuration.title = candidate.canConvertToGIF ? "GIF animation" : candidate.kind == .image ? "Photo" : "Video \(index + 1)"
+            configuration.subtitle = showDetails ? detail(for: candidate, index: index) : (candidate.quality?.displayLabel ?? "Original quality")
+            configuration.titleLineBreakMode = .byWordWrapping
+            configuration.subtitleLineBreakMode = .byWordWrapping
+            configuration.imagePadding = 12
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
+            button.configuration = configuration
+            button.contentHorizontalAlignment = .leading
+            button.tag = index
+            button.isEnabled = canDownload(candidate)
+            button.alpha = canDownload(candidate) ? 1 : 0.6
+            button.addTarget(self, action: #selector(choose(_:)), for: .touchUpInside)
+            button.accessibilityIdentifier = "SafariMediaChoice\(index)"
+            choices.addArrangedSubview(button)
+            return button
+        }
+    }
+
+    private func detail(for candidate: MediaCandidate, index: Int) -> String {
+        let format = HLSDownloadPolicy.canDownload(candidate) ? "HLS · Assemble as MP4"
+            : candidate.kind == .stream ? "Unsupported playback stream"
+            : XPostDiscovery.isGIFVideoURL(candidate.url) ? "MP4 animation" : candidate.formatLabel
+        let isVideo = candidate.kind == .video || candidate.kind == .stream
+        var parts = isVideo ? [candidate.quality?.displayLabel ?? "Resolution checked after downloading", format] : [format]
+        parts.append(candidate.url.host ?? "Source file")
+        if isVideo && candidate.quality == nil {
+            let name = DownloadPolicy.cleanTitle(String(candidate.url.lastPathComponent.prefix(70)))
+            parts.append("Source \(index + 1)" + (name.isEmpty ? "" : " · " + name))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    @objc private func choose(_ sender: UIButton) {
+        guard stage == .choices || stage == .failed, let page = result,
+              page.candidates.indices.contains(sender.tag), canDownload(page.candidates[sender.tag]) else { return }
+        guard selectedIndex != sender.tag else { return }
+        selectedIndex = sender.tag
+        if stage == .failed { show(.choices, message: "Choose the source you want, then try the download again.") }
+        else { updateControls() }
+        loadPreview()
+    }
+
+    private func show(_ stage: Stage, message: String) {
+        self.stage = stage
+        detailMessage = message
+        detailsLabel.text = message
+        switch stage {
+        case .loading: messageLabel.text = "Finding your video…"
+        case .choices: messageLabel.text = "Ready to save. Choose a video if there is more than one."
+        case .downloading: messageLabel.text = "Downloading… Keep this screen open."
+        case .ready: messageLabel.text = lastSaveError ?? "Ready for Photos."
+        case .convertingGIF: messageLabel.text = "Creating GIF… Keep this screen open."
+        case .savingPhotos: messageLabel.text = "Saving to Photos…"
+        case .savedPhotos: messageLabel.text = "Saved to Photos."
+        case .failed: messageLabel.text = "Couldn’t finish saving. Your original has not been replaced."
+        case .empty: messageLabel.text = (result?.xVideoCount ?? 0) > 0
+            ? "Video player found; no downloadable source was available."
+            : "No downloadable source was available for this shared link."
+        case .browsing: messageLabel.text = "Open the post in Kimiko and tap Find media."
+        }
+        updateControls()
+    }
+
+    private func updateControls() {
+        guard !hasFinished else {
+            spinner.stopAnimating()
+            primary.isEnabled = false
+            detailsButton.isEnabled = false
+            diagnosticsButton.isEnabled = false
+            gifButton.isEnabled = false
+            closeButton.isEnabled = false
+            isModalInPresentation = false
+            return
+        }
+        detailsLabel.isHidden = !showDetails
+        diagnosticsButton.isHidden = !showDetails && stage != .failed && stage != .empty
+        detailsButton.setTitle(showDetails ? "Hide details" : "Details", for: .normal)
+        let working = stage == .loading || stage == .downloading || stage == .convertingGIF || stage == .savingPhotos
+        if working { spinner.startAnimating() } else { spinner.stopAnimating() }
+        choices.isHidden = !(stage == .choices || stage == .empty || stage == .failed)
+        recoveryLabel.isHidden = !receivedLink || (stage != .empty && stage != .failed)
+        if sharedPostURL != nil {
+            recoveryLabel.text = "Open this post in Kimiko, sign in on X if needed, then play the video and tap Find media. This view keeps its own sign-in; Chrome and the X app keep theirs separately."
+        } else {
+            recoveryLabel.text = "Apps share a link without their signed-in session. If the shared link does not expose the media, you can also share the open webpage from Safari."
+        }
+        progressView.isHidden = stage != .downloading
+        progressLabel.isHidden = stage != .convertingGIF && (!showDetails || !(stage == .downloading || stage == .ready || stage == .savingPhotos || stage == .savedPhotos))
+        primary.configuration?.baseBackgroundColor = stage == .empty && sharedPostURL != nil ? panel : mint
+        primary.configuration?.baseForegroundColor = stage == .empty && sharedPostURL != nil ? mint : background
+        primary.isHidden = working || stage == .browsing || stage == .savedPhotos
+        let photoEligible = selectedCandidate.map { prefersPhotos($0) } ?? false
+        primary.isEnabled = stage == .empty || stage == .ready ||
+            ((stage == .choices || stage == .failed) && selectedIndex != nil && photoEligible)
+        let xGIF = selectedCandidate.map { $0.canConvertToGIF } ?? false
+        let readyGIF = stage == .ready && file?.url.pathExtension.lowercased() == "mp4" && xGIF
+        gifButton.isHidden = !((stage == .choices || stage == .failed) && xGIF || readyGIF)
+        gifButton.isEnabled = !working && (stage == .choices || stage == .failed || readyGIF)
+        gifButton.configuration?.title = "Save as animated GIF (converted)"
+        primary.configuration?.title = stage == .empty ? (sharedPostURL == nil ? "Check shared link again" : "Open X in Kimiko") : stage == .failed ? "Try download again" :
+            stage == .ready ? (xGIF ? "Save original MP4 to Photos" : "Save to Photos") :
+            xGIF ? "Download original MP4 to Photos" : "Save to Photos"
+        primary.configuration?.image = UIImage(systemName: stage == .empty && sharedPostURL != nil ? "person.crop.circle" : stage == .empty || stage == .failed ? "arrow.clockwise" : "arrow.down.to.line")
+        primary.configuration?.imagePadding = 10
+        closeButton.configuration?.title = stage == .convertingGIF ? "Cancel GIF conversion" : stage == .downloading ? "Cancel download" :
+            (stage == .ready ? "Discard and close" : stage == .savedPhotos ? "Done" : "Close")
+        closeButton.isEnabled = stage != .savingPhotos
+        isModalInPresentation = working
+        for (index, button) in choiceButtons.enumerated() {
+            button.isEnabled = !working && (result.map { canDownload($0.candidates[index]) } ?? false)
+            let unsupported = result.map { !canDownload($0.candidates[index]) } ?? true
+            if let candidate = result?.candidates[index] {
+                button.configuration?.subtitle = showDetails ? detail(for: candidate, index: index) : (candidate.quality?.displayLabel ?? "Original quality")
+            }
+            button.configuration?.image = UIImage(systemName: unsupported ? "play.slash" : (selectedIndex == index ? "checkmark.circle.fill" : "circle"))
+            if selectedIndex == index { button.accessibilityTraits.insert(.selected) }
+            else { button.accessibilityTraits.remove(.selected) }
+        }
+    }
+
+    @objc private func primaryTapped() {
+        guard !hasFinished else { return }
+        if stage == .empty {
+            if sharedPostURL != nil {
+                pendingPostBrowser = true
+                presentPendingPostBrowser()
+            } else { readSharedPage() }
+            return
+        }
+        if stage == .ready { saveToPhotos(); return }
+        if stage == .choices || stage == .failed {
+            startSelectedDownload(saveToPhotos: true, asGIF: false)
+        }
+    }
+
+    @objc private func gifTapped() {
+        guard !hasFinished,
+              selectedCandidate.map({ $0.canConvertToGIF }) == true else { return }
+        if stage == .ready { saveAsGIFToPhotos() }
+        else if stage == .choices || stage == .failed {
+            startSelectedDownload(saveToPhotos: true, asGIF: true)
+        }
+    }
+
+    @objc private func toggleDetails() { showDetails.toggle(); updateControls() }
+    @objc private func copyDiagnostics() {
+        UIPasteboard.general.string = DownloadDiagnostics.report(candidate: selectedCandidate, sourceURL: inputURL, stage: String(describing: stage),
+                                                               bytes: file?.byteCount ?? lastReceivedBytes, error: detailMessage, page: result)
+        diagnosticsButton.setTitle("Diagnostics copied", for: .normal)
+    }
+    private func loadPreview() {
+        guard let candidate = selectedCandidate,
+              let url = candidate.previewURL ?? (candidate.kind == .image ? candidate.url : nil) else {
+            previewTask?.cancel(); previewURL = nil
+            previewImage.image = nil; previewImage.isHidden = true
+            return
+        }
+        guard previewURL != url else { return }
+        previewTask?.cancel()
+        previewURL = url
+        previewImage.image = UIImage(systemName: "photo")
+        previewImage.tintColor = muted
+        previewImage.isHidden = false
+        previewTask = Task { @MainActor [weak self] in
+            let image: UIImage?
+            #if DYLAN_SHARE_RUNTIME_TESTS
+            if let loader = self?.fixturePreviewLoader { image = await loader(url) }
+            else { image = await MediaPreviewLoader.shared.image(for: url) }
+            #else
+            image = await MediaPreviewLoader.shared.image(for: url)
+            #endif
+            guard !Task.isCancelled, let self, !self.hasFinished, self.previewURL == url else { return }
+            if let image { self.previewImage.image = image }
+        }
+    }
+
+    private var selectedCandidate: MediaCandidate? {
+        guard let page = result, let index = selectedIndex, page.candidates.indices.contains(index) else { return nil }
+        return page.candidates[index]
+    }
+
+    private func prefersPhotos(_ candidate: MediaCandidate) -> Bool {
+        if HLSDownloadPolicy.canDownload(candidate) || PhotoLibrarySaver.canSave(candidate.url) { return true }
+        // An opaque CDN path can still be a valid video. Its actual file
+        // signature/type is checked before Photos is offered after download.
+        return (candidate.kind == .video || candidate.kind == .image)
+            && MediaDiscovery.kind(for: candidate.url) == .file
+    }
+
+    private func startSelectedDownload(saveToPhotos: Bool, asGIF: Bool = false) {
+        guard stage == .choices || stage == .failed, let page = result, let index = selectedIndex,
+              page.candidates.indices.contains(index) else { return }
+        transferID = nil
+        transfer?.cleanup()
+        transfer = nil
+        file = nil
+        let operationID = UUID()
+        transferID = operationID
+        saveToPhotosWhenReady = saveToPhotos
+        saveAsGIFWhenReady = asGIF
+        lastReceivedBytes = 0
+        progressView.progress = 0
+        progressLabel.text = "Starting…"
+        let isHLS = HLSDownloadPolicy.canDownload(page.candidates[index])
+        show(.downloading, message: isHLS
+             ? "Downloading and assembling the video without reducing its quality. Keep this screen open until it is ready to save."
+             : "Downloading the source file. Keep this screen open until it is ready to save.")
+        do {
+            var configuration: URLSessionConfiguration? = nil
+            var temporaryDirectory: URL? = nil
+            #if DYLAN_SHARE_RUNTIME_TESTS
+            configuration = fixtureSessionConfiguration
+            temporaryDirectory = fixtureTemporaryDirectory
+            #endif
+            let download = try SafariDownloadTransfer(candidate: page.candidates[index],
+                                                     configuration: configuration, temporaryDirectory: temporaryDirectory,
+                                                     progress: { [weak self] received, expected in
+                Task { @MainActor [weak self] in
+                    guard self?.transferID == operationID else { return }
+                    self?.updateProgress(received: received, expected: expected)
+                }
+            }, completion: { [weak self] result in
+                Task { @MainActor [weak self] in self?.completed(result, operationID: operationID) }
+            })
+            transfer = download
+            download.start()
+        } catch {
+            completed(.failure(error), operationID: operationID)
+        }
+    }
+
+    private func updateProgress(received: Int64, expected: Int64) {
+        guard !hasFinished, stage == .downloading else { return }
+        lastReceivedBytes = max(lastReceivedBytes, received)
+        let receivedText = ByteCountFormatter.string(fromByteCount: received, countStyle: .file)
+        if expected > 0 {
+            progressView.setProgress(Float(min(1, Double(received) / Double(expected))), animated: true)
+            progressLabel.text = receivedText + " of " + ByteCountFormatter.string(fromByteCount: expected, countStyle: .file)
+        } else {
+            progressLabel.text = receivedText + " received"
+        }
+    }
+
+    private func completed(_ result: Result<SafariDownloadedFile, Error>, operationID: UUID) {
+        guard !hasFinished, transferID == operationID else { return }
+        transferID = nil
+        switch result {
+        case .success(let saved):
+            file = saved
+            progressLabel.text = saved.url.lastPathComponent + " · " + ByteCountFormatter.string(fromByteCount: saved.byteCount, countStyle: .file)
+            let supportsPhotos = PhotoLibrarySaver.canSave(saved.url)
+            show(.ready, message: supportsPhotos
+                 ? "Ready for Photos. X GIFs can stay as their original MP4 or be converted to animated GIF."
+                 : "Photos cannot import this format. No copy was written to Files.")
+            var shouldSave = saveToPhotosWhenReady && supportsPhotos
+            #if DYLAN_SHARE_RUNTIME_TESTS
+            if fixtureDisableAutomaticPhotoSave { shouldSave = false }
+            #endif
+            if shouldSave {
+                if saveAsGIFWhenReady { saveAsGIFToPhotos() }
+                else { saveToPhotos() }
+            }
+        case .failure(let error):
+            transfer?.cleanup()
+            transfer = nil
+            file = nil
+            show(.failed, message: Self.message(for: error) + " You can try again or choose another source.")
+        }
+    }
+
+    private func saveToPhotos() {
+        guard stage == .ready, !hasSavedToPhotos, photoSave == nil,
+              let file, FileManager.default.fileExists(atPath: file.url.path) else { return }
+        lastSaveError = nil
+        show(.savingPhotos, message: "Saving the original file to Photos…")
+        photoSave = Task { @MainActor [weak self] in
+            do {
+                let measured = await VideoMetadata.displayLabel(for: file.url)
+                _ = try await PhotoLibrarySaver.save(file.url)
+                guard let self, !self.hasFinished else { return }
+                self.hasSavedToPhotos = true
+                self.photoSave = nil
+                self.releaseTemporaryMedia()
+                self.show(.savedPhotos, message: "Saved to Photos. Temporary files were removed from Kimiko’s Downloader." +
+                    (measured.map { " Video: " + $0 } ?? ""))
+            } catch {
+                guard let self, !self.hasFinished else { return }
+                self.photoSave = nil
+                self.lastSaveError = error.localizedDescription
+                self.show(.ready, message: error.localizedDescription + " Your temporary download remains available to retry Photos until you close this window.")
+            }
+        }
+    }
+
+    private func saveAsGIFToPhotos() {
+        guard stage == .ready, photoSave == nil, !hasSavedToPhotos,
+              let original = file?.url, original.pathExtension.lowercased() == "mp4",
+              selectedCandidate.map({ $0.canConvertToGIF }) == true else { return }
+        lastSaveError = nil
+        progressLabel.text = "Preparing frames…"
+        show(.convertingGIF, message: "Creating a GIF one frame at a time, then saving to Photos. Keep this screen open.")
+        photoSave = Task { @MainActor [weak self] in
+            do {
+                let result = try await XGIFConverter.convert(original, into: original.deletingLastPathComponent()) { [weak self] done, total in
+                    Task { @MainActor [weak self] in
+                        guard let self, !self.hasFinished, self.stage == .convertingGIF else { return }
+                        self.progressLabel.text = "Frame \(done) of \(total)"
+                    }
+                }
+                defer { try? FileManager.default.removeItem(at: result.fileURL) }
+                try Task.checkCancellation()
+                guard let self, !self.hasFinished else { return }
+                self.show(.savingPhotos, message: "Adding the completed GIF to Photos…")
+                let savedIdentifier = try await PhotoLibrarySaver.save(result.fileURL)
+                #if DYLAN_SHARE_RUNTIME_TESTS
+                self.fixtureSavedPhotoIdentifier = savedIdentifier
+                #endif
+                guard !self.hasFinished else { return }
+                self.hasSavedToPhotos = true
+                self.photoSave = nil
+                self.releaseTemporaryMedia()
+                self.show(.savedPhotos, message: "Saved as a looping GIF to Photos: \(result.width) × \(result.height), \(result.frames) frames. Color depth and timing follow GIF limits.")
+            } catch {
+                guard let self, !self.hasFinished else { return }
+                self.photoSave = nil
+                self.lastSaveError = error is CancellationError ? "GIF conversion cancelled. The original MP4 is ready to save or retry." : error.localizedDescription
+                self.show(.ready, message: self.lastSaveError! + " You can still save the original MP4 to Photos.")
+            }
+        }
+    }
+
+    private func releaseTemporaryMedia() {
+        transfer?.cleanup()
+        transfer = nil
+        file = nil
+        if let receivedLocalFileDirectory { try? FileManager.default.removeItem(at: receivedLocalFileDirectory) }
+        receivedLocalFileDirectory = nil
+    }
+
+    @objc private func closeTapped() {
+        if stage == .convertingGIF { photoSave?.cancel(); return }
+        if stage == .ready {
+            let alert = UIAlertController(title: "Discard this file?", message: "It has not been saved to Photos yet.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Keep file", style: .cancel))
+            alert.addAction(UIAlertAction(title: "Discard", style: .destructive) { [weak self] _ in self?.finishExtension() })
+            present(alert, animated: true)
+        } else {
+            finishExtension()
+        }
+    }
+
+    private func finishExtension() {
+        guard !hasFinished else { return }
+        hasFinished = true
+        previewTask?.cancel()
+        dismissPostBrowser(animated: false)
+        lookupID = nil
+        transferID = nil
+        lookup?.cancel()
+        lookup = nil
+        photoSave?.cancel()
+        photoSave = nil
+        releaseTemporaryMedia()
+        updateControls()
+        // A closed/discarded action must tell the host it was cancelled.
+        // Only a confirmed Photos save completes the host request successfully.
+        let context: NSExtensionContext?
+        #if DYLAN_SHARE_RUNTIME_TESTS
+        context = fixtureEndingContext ?? extensionContext
+        #else
+        context = extensionContext
+        #endif
+        if hasSavedToPhotos {
+            context?.completeRequest(returningItems: [], completionHandler: nil)
+        } else {
+            context?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain,
+                                                      code: NSUserCancelledError, userInfo: nil))
+        }
+    }
+
+    static func message(for error: Error) -> String {
+        if let failure = error as? HLSPlaylistError { return failure.localizedDescription }
+        if let failure = error as? HLSVideoDownloadError { return failure.localizedDescription }
+        if let failure = error as? DownloaderError {
+            switch failure {
+            case .authenticationRequired, .htmlInsteadOfFile:
+                return "The website did not allow this source file to download separately. Your browser login is not transferred to this action. No file was saved."
+            case .invalidMedia:
+                return "The website returned a picture or another response instead of the selected media file. No file was saved. Return to the post and share its media again."
+            case .unsupportedStream:
+                return "This source is streaming playback rather than a complete media file. This version cannot save that stream. No file was saved."
+            case .httpStatus(let code) where code == 429:
+                return "The website is limiting requests. Pause downloads and try later. No file was saved."
+            case .httpStatus(let code) where code == 404 || code == 410:
+                return "This source link has expired or is unavailable. Return to the page, play the media and share it again."
+            default:
+                return failure.localizedDescription
+            }
+        }
+        if error is CancellationError { return "Download cancelled. No file was saved." }
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            if nsError.code == NSURLErrorTimedOut {
+                return "The download took too long. Return to your browser and share the page again when your connection is ready. No file was saved."
+            }
+            return "The source file could not be downloaded on this connection. Return to your browser and check that the media still plays. No file was saved."
+        }
+        return "The file could not be saved. Check the iPhone’s free storage, then return to your browser and share the page again."
+    }
+}

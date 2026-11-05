@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Check unsigned app/Action-extension bundles, arm64 binaries and resources."""
+import argparse
+import json
+from pathlib import Path, PurePosixPath
+import plistlib
+import stat
+import struct
+import sys
+import zipfile
+
+ROOT = Path(__file__).resolve().parent.parent
+APP_PREFIX = "Payload/DylanDownloader.app/"
+EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
+CAPTURE_PREFIX = APP_PREFIX + "PlugIns/KimikoCapture.appex/"
+VERSION = "0.1.27"
+BUILD = "28"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def validate_bundle(archive, prefix, identifier, executable, package_type, helper=False):
+    info = plistlib.loads(archive.read(prefix + "Info.plist"))
+    for key in ("CFBundleName", "CFBundleDisplayName"):
+        value = info.get(key)
+        require(isinstance(value, str) and bool(value.strip())
+                and all(0x20 <= ord(character) <= 0x7e for character in value),
+                "AltStore-compatible bundle names must use printable ASCII: " + prefix + key)
+    require(info.get("CFBundleIdentifier") == identifier, "Unexpected bundle identifier: " + prefix)
+    require(info.get("CFBundleExecutable") == executable and info.get("CFBundlePackageType") == package_type,
+            "Unexpected executable or bundle type: " + prefix)
+    require(info.get("CFBundleShortVersionString") == VERSION and info.get("CFBundleVersion") == BUILD,
+            "Unexpected bundle version/build: " + prefix)
+    require(info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"], "The bundle is not an iPhone device build: " + prefix)
+    require(info.get("UIDeviceFamily") == [1], "Expected an iPhone bundle: " + prefix)
+    require(info.get("MinimumOSVersion") == ("18.0" if helper else "17.0"), "Unexpected minimum iOS version: " + prefix)
+    add_purpose = info.get("NSPhotoLibraryAddUsageDescription")
+    require(helper or (isinstance(add_purpose, str) and bool(add_purpose.strip()) and len(add_purpose.encode("utf-8")) <= 2048),
+            "An add-only Photos purpose string is required: " + prefix)
+    require("NSPhotoLibraryUsageDescription" not in info,
+            "A release bundle must not contain the test host's Photos read-access purpose string: " + prefix)
+    require("DylanPhotosFixture" not in info,
+            "A release bundle must not contain simulator fixture identity markers: " + prefix)
+    with archive.open(prefix + executable) as stream:
+        header = stream.read(32)
+    require(len(header) == 32 and struct.unpack("<II", header[:8]) == (0xfeedfacf, 0x0100000c),
+            "The executable is not a thin arm64 Mach-O binary: " + prefix)
+    require(struct.unpack("<I", header[12:16])[0] == 2, "Expected a Mach-O executable: " + prefix)
+    return info
+
+
+def validate(path):
+    with zipfile.ZipFile(path) as archive:
+        entries = archive.namelist()
+        require(len(entries) == len(set(entries)), "Duplicate ZIP entries")
+        for entry in archive.infolist():
+            name = entry.filename
+            part = PurePosixPath(name)
+            require(not part.is_absolute() and not {".", ".."}.intersection(name.split("/")) and "\\" not in name,
+                    "Unsafe archive path")
+            require(name == "Payload/" or name.startswith(APP_PREFIX), "IPA must contain only the expected app in Payload/")
+            require(not stat.S_ISLNK(entry.external_attr >> 16), "Symlinks are not allowed in this unsigned IPA")
+            require(not name.endswith("embedded.mobileprovision") and "/_CodeSignature/" not in name,
+                    "Expected unsigned bundles without provisioning profiles")
+            require(not any(component.endswith(".xctest") for component in part.parts), "Test bundles must not be packaged in the release IPA")
+            for index, component in enumerate(part.parts):
+                if component.endswith(".appex"):
+                    require(index == 3 and component in ["DylanDownloaderSafari.appex", "KimikoCapture.appex"] and name.startswith((EXTENSION_PREFIX, CAPTURE_PREFIX)),
+                            "Unexpected embedded extension")
+                if component.endswith(".app"):
+                    require(index == 1 and component == "DylanDownloader.app", "Unexpected nested app bundle")
+            if name.startswith(APP_PREFIX + "PlugIns/") and name != APP_PREFIX + "PlugIns/":
+                require(name.startswith((EXTENSION_PREFIX, CAPTURE_PREFIX)), "Unexpected item in PlugIns/")
+
+        info = validate_bundle(archive, APP_PREFIX, "app.dylan.downloader", "DylanDownloader", "APPL")
+        require(info.get("CFBundleName") == "Kimiko's Downloader" and info.get("CFBundleDisplayName") == "Kimiko's  Downloader", "The installed app name must include its space")
+        require(info.get("UIFileSharingEnabled") is False and info.get("LSSupportsOpeningDocumentsInPlace") is False,
+                "Photos-only Dylan must not expose an app Documents folder in Files")
+        extension_info = validate_bundle(archive, EXTENSION_PREFIX, "app.dylan.downloader.safari-action", "DylanDownloaderSafari", "XPC!")
+        require(extension_info.get("CFBundleDisplayName") == "Save with Kimiko", "Unexpected Safari action name")
+        require(archive.read(EXTENSION_PREFIX + "KimikoCapture.js") == archive.read(CAPTURE_PREFIX + "KimikoCapture.js"),
+                "The owned X browser must use the same reviewed stream observer as the Safari helper")
+        extension = extension_info.get("NSExtension", {})
+        require(extension.get("NSExtensionPointIdentifier") == "com.apple.share-services", "Incorrect browser Share extension point")
+        require(not any(key in extension_info for key in ("CFBundleIconFile", "CFBundleIconFiles", "CFBundleIcons", "CFBundleSymbolName")),
+                "The Share extension must inherit the containing app's reviewed Kimiko icon without an override")
+        require(extension.get("NSExtensionPrincipalClass") == "DylanDownloaderSafari.ActionViewController", "Incorrect Safari Action principal class")
+        attributes = extension.get("NSExtensionAttributes", {})
+        require(attributes.get("NSExtensionJavaScriptPreprocessingFile") == "SafariMedia", "Incorrect Safari preprocessor filename")
+        activation = attributes.get("NSExtensionActivationRule", {})
+        require(isinstance(activation, dict)
+                and activation.get("NSExtensionActivationDictionaryVersion") == 2
+                and activation.get("NSExtensionActivationUsesStrictMatching") is True
+                and activation.get("NSExtensionActivationSupportsWebPageWithMaxCount") == 1
+                and activation.get("NSExtensionActivationSupportsText") is True
+                and set(activation) == {
+                    "NSExtensionActivationDictionaryVersion", "NSExtensionActivationUsesStrictMatching",
+                    "NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount",
+                    "NSExtensionActivationSupportsText", "NSExtensionActivationSupportsMovieWithMaxCount"
+                }
+                and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount") == 1
+                and activation.get("NSExtensionActivationSupportsMovieWithMaxCount") == 1,
+                "Share action must use strict version-2 matching for one webpage, web URL, or bounded text link, including mixed representations")
+        require(APP_PREFIX + "Assets.car" in entries, "Compiled app asset catalog is missing")
+        primary_icon = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
+        require(primary_icon.get("CFBundleIconName") == "AppIcon"
+                and primary_icon.get("CFBundleIconFiles") == ["AppIcon60x60"],
+                "The app must select the reviewed AppIcon: " + repr(primary_icon))
+        require(APP_PREFIX + "AppIcon60x60@2x.png" in entries, "Compiled primary app icon is missing")
+        expected_script = (ROOT / "DylanDownloader/Resources/SafariMedia.js").read_bytes()
+        expected_privacy = plistlib.loads((ROOT / "DylanDownloader/PrivacyInfo.xcprivacy").read_bytes())
+        for prefix in (APP_PREFIX, EXTENSION_PREFIX):
+            require(archive.read(prefix + "SafariMedia.js") == expected_script, "Packaged JavaScript does not match the reviewed source: " + prefix)
+            require(plistlib.loads(archive.read(prefix + "PrivacyInfo.xcprivacy")) == expected_privacy,
+                    "Packaged privacy manifest does not match the reviewed source: " + prefix)
+        helper = validate_bundle(archive, CAPTURE_PREFIX, "app.dylan.downloader.video-helper", "KimikoCapture", "XPC!", helper=True)
+        require(helper.get("CFBundleDisplayName") == "Kimiko Video Helper", "Incorrect Safari helper name")
+        require(helper.get("NSExtension", {}).get("NSExtensionPointIdentifier") == "com.apple.Safari.web-extension", "Incorrect Safari web extension point")
+        require(helper.get("NSExtension", {}).get("NSExtensionPrincipalClass") == "KimikoCapture.SafariWebExtensionHandler", "Incorrect Safari helper principal class")
+        for name in ["KimikoCapture.js", "manifest.json", "popup.html"]:
+            require(archive.read(CAPTURE_PREFIX + name) == (ROOT / "KimikoCapture/Resources" / name).read_bytes(), "Safari helper resource mismatch: " + name)
+        require(archive.read(APP_PREFIX + "KimikoCapture.js") == (ROOT / "KimikoCapture/Resources/KimikoCapture.js").read_bytes(), "Tested helper script differs from packaged extension")
+        require(plistlib.loads(archive.read(CAPTURE_PREFIX + "PrivacyInfo.xcprivacy")) == expected_privacy, "Safari helper privacy mismatch")
+        require(archive.testzip() is None, "IPA ZIP checksum verification failed")
+        return info
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ipa")
+    args = parser.parse_args()
+    try:
+        info = validate(args.ipa)
+        print(f"Validated unsigned iPhone IPA: {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']} build {info['CFBundleVersion']}, including browser Share extension, compiled primary icon and matching JavaScript/privacy resources, and both arm64 executables (iOS 17+).")
+        return 0
+    except (OSError, ValueError, KeyError, struct.error, plistlib.InvalidFileException, zipfile.BadZipFile) as error:
+        print("IPA validation failed: " + str(error), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

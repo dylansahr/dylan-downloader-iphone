@@ -1,0 +1,100 @@
+import Foundation
+
+extension MediaCandidate {
+    var isDownloadable: Bool { kind != .stream || HLSDownloadPolicy.canDownload(self) }
+    var isAnimation: Bool {
+        animated == true || XPostDiscovery.isGIFVideoURL(url) ||
+            url.pathExtension.lowercased() == "gif" || DownloadPolicy.mime(mimeType) == "image/gif"
+    }
+    var canConvertToGIF: Bool { isAnimation && (kind == .video || kind == .stream) }
+    static func checkedPreview(_ raw: String?) -> URL? {
+        guard let raw, let url = try? MediaDiscovery.validatedURL(raw), url.scheme == "https" else { return nil }
+        return url
+    }
+}
+
+/// Short-lived public response data only; no cookies or persisted account state.
+actor XPostResponseCache {
+    static let shared = XPostResponseCache()
+    private var entries: [String: (Date, Data)] = [:]
+    func value(for id: String, now: Date = Date()) -> Data? {
+        entries = entries.filter { now.timeIntervalSince($0.value.0) < 15 }
+        return entries[id]?.1
+    }
+    func insert(_ data: Data, for id: String, now: Date = Date()) {
+        guard data.count <= XPostDiscovery.maximumResponseBytes else { return }
+        if entries.count >= 16 { entries.removeAll() }
+        entries[id] = (now, data)
+    }
+}
+
+enum DownloadDiagnostics {
+    static func report(candidate: MediaCandidate?, sourceURL: URL? = nil, stage: String, bytes: Int64 = 0, error: String? = nil, page: PageMediaResult? = nil) -> String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "development"
+        let build = info["CFBundleVersion"] as? String ?? "unknown"
+        let cleanError = (error ?? "None").replacingOccurrences(of: #"(?i)(?:https?://|file://)\S+"#,
+                                                                 with: "[link removed]", options: .regularExpression)
+        let observed = page.map { value in
+            let blobs = value.candidates.filter { $0.url.scheme == "blob" }.count
+            let hls = value.candidates.filter { HLSDownloadPolicy.canDownload($0) }.count
+            let files = value.candidates.filter { $0.kind == .video }.count
+            let evidence = value.xDiscovery.map { info in
+                "Resource metadata: \(info.resourceAPI); entries=\(info.resourceEntries); master-playlists=\(info.resourceMasters)\n" +
+                "Player posters: video=\(info.videoPosters), container=\(info.containerPosters), missing=\(info.missingPosters), ambiguous=\(info.ambiguousPosters)\n" +
+                "Video helper: \(info.captureState); master-playlists=\(info.captureMasters)\n"
+            } ?? "Resource metadata: not reported by page scanner\n"
+            return evidence + "Players detected: \(value.xVideoCount)\nPlayer source state: \(value.xVideoState?.rawValue ?? "unknown")\n" +
+                "Observed sources: browser-only=\(blobs), supported-HLS=\(hls), video-files=\(files)\n"
+        } ?? ""
+        return "Kimiko’s Downloader \(version) (\(build))\nStage: \(stage)\n" +
+            "Source host: \(candidate?.url.host ?? sourceURL?.host ?? "not available")\n" +
+            "Format: \(candidate?.formatLabel ?? "unknown")\n" +
+            "Animation: \(candidate.map { $0.isAnimation ? "yes" : "no" } ?? "unknown")\n" +
+            "Transfer: \(candidate.map { HLSDownloadPolicy.canDownload($0) ? "HLS passthrough" : "original file" } ?? "lookup")\n" +
+            observed + "Bytes received: \(max(0, bytes))\nError: \(String(cleanError.prefix(1500)))\n" +
+            "Full URLs, cookies, credentials and page content are not included."
+    }
+}
+
+#if canImport(UIKit)
+import UIKit
+import ImageIO
+
+/// Downsample static previews; never decode an entire full-resolution animation.
+actor MediaPreviewLoader {
+    static let shared = MediaPreviewLoader()
+    private var images: [URL: UIImage] = [:]
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForResource = 10
+        return URLSession(configuration: config)
+    }()
+    func image(for url: URL) async -> UIImage? {
+        guard url.scheme == "https", url.user == nil, url.password == nil else { return nil }
+        if let image = images[url] { return image }
+        do {
+            let (file, response) = try await session.download(for: URLRequest(url: url))
+            defer { try? FileManager.default.removeItem(at: file) }
+            try Task.checkCancellation()
+            guard response.url?.scheme == "https", let http = response as? HTTPURLResponse,
+                  http.statusCode == 200, (http.mimeType ?? "").hasPrefix("image/"),
+                  let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  size > 0, size <= 4_194_304,
+                  let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                  let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 320,
+                    kCGImageSourceCreateThumbnailWithTransform: true
+                  ] as CFDictionary) else { return nil }
+            let image = UIImage(cgImage: thumbnail)
+            if images.count >= 24 { images.removeAll() }
+            images[url] = image
+            return image
+        } catch { return nil }
+    }
+}
+#endif

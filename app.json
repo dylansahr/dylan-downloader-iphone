@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Kimiko's Downloader",
+    "slug": "dylan-downloader",
+    "version": "0.1.27",
+    "platforms": [
+      "ios"
+    ],
+    "ios": {
+      "buildNumber": "28"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "311d8962-036d-4237-9992-f2273104ad51"
+      }
+    }
+  }
+}

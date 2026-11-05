@@ -1,0 +1,1675 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		/* Begin PBXBuildFile section */
+		AEFF14CC2C4E16818B175F0C /* DownloadStorage.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = C543071C0ABE71261C601717 /* DownloadStorage.swift */;
+		};
+		36CB9D7D2C6B98B4AA44E033 /* DownloadStore.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 7A7AD1F67E86D5A996FDFD51 /* DownloadStore.swift */;
+		};
+		847098AF9B09299CF3E26953 /* GIFFrameWriter.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 88F92BD8895AABD326934810 /* GIFFrameWriter.swift */;
+		};
+		4FF2B8FB95163BE9A860ABE3 /* HLSPlaylist.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 52453B51D0AEB19F3C9E53FA /* HLSPlaylist.swift */;
+		};
+		25D080B5C3E602A6F195D746 /* HLSVideoDownload.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 5DDB4B8239F3FAE1D34928A0 /* HLSVideoDownload.swift */;
+		};
+		1633D30F37D22509BCCDFB47 /* InstagramPostDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = E6794A1B416C31FD64091CD7 /* InstagramPostDiscovery.swift */;
+		};
+		41FB3783E4689B26C68A68A7 /* MediaDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 3EC80E05CF4921DF892B770B /* MediaDiscovery.swift */;
+		};
+		002129CC053D8AC5DA46437D /* MediaExperience.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = DC216B3042073C4984E2DABE /* MediaExperience.swift */;
+		};
+		8C7A2B88D282A15B0AED0502 /* MediaQuality.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = D78E088CBDC7501831DB61A9 /* MediaQuality.swift */;
+		};
+		B8088BD3AA9475A7CD753779 /* Models.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 02B106EC21F1D9C0A659E500 /* Models.swift */;
+		};
+		2B6128DB37CE0E5918F5A75B /* PageMediaDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 6AB91433A9ACAECE62B251A3 /* PageMediaDiscovery.swift */;
+		};
+		5EF529F9486717A958D562C1 /* PhotoLibrarySaver.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = C0243217CFB26610EC6220E7 /* PhotoLibrarySaver.swift */;
+		};
+		0FE7724FBB18DD3CA4946ED1 /* SafariPageRecovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */;
+		};
+		2E5ABB8CD7E4FB3706AB7AA7 /* SharedBrowserInput.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 6D32DD78BA89668DEBBDD794 /* SharedBrowserInput.swift */;
+		};
+		A9B8CF0A26562C43C10011E0 /* SharedLinkDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 57BEE9DCF6E06B1B5DA62B0B /* SharedLinkDiscovery.swift */;
+		};
+		36372F746385274A51E48DA5 /* VideoMetadata.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 13EF488BE4DAE515FBE82BED /* VideoMetadata.swift */;
+		};
+		CFBA2B79DAAB75DEA4B6B5A2 /* XGIFConverter.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = A45CB0F13BAE447E8859DD3A /* XGIFConverter.swift */;
+		};
+		A3F81EF6CD0E8734ECE41D94 /* XPostDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = FBE49544A63B25BE9CB029D1 /* XPostDiscovery.swift */;
+		};
+		97091C46DA3EBDFFEFCC0BFD /* YouTubeDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 854F035CE21737A5515972EB /* YouTubeDiscovery.swift */;
+		};
+		F129AE877106D56F9B493DB4 /* DylanDownloaderApp.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = F1CCE9A2FD0811816D598DE4 /* DylanDownloaderApp.swift */;
+		};
+		F3FD13786023C99802C598AD /* ContentView.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 4BC1409196E53011E2AF2A0F /* ContentView.swift */;
+		};
+		358F19BA0900DDE8FCB1C36D /* DownloadListView.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = D8E70302E642EDEE7C9BE054 /* DownloadListView.swift */;
+		};
+		E5A73645687918559F510BD6 /* MediaBrowserView.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 06F18A454D0D92B4E86E17F6 /* MediaBrowserView.swift */;
+		};
+		395D1B01DA42A18F5C5DCD96 /* SafariDownloadHelp.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 81ED03E0A2F4CDFFE0878ADD /* SafariDownloadHelp.swift */;
+		};
+		8053A84F176909A3BDA00720 /* SystemBrowserView.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 1E4B704E5E4234454F6D86B9 /* SystemBrowserView.swift */;
+		};
+		6325EE3638DB10D62B88681A /* UIComponents.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 3CDBBA199BCC54B4223ABD9B /* UIComponents.swift */;
+		};
+		465FF44A4F193DFBA2D9611B /* PhotosPermissionFixture.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = A4E1ED8B793759E77BBFC2F2 /* PhotosPermissionFixture.swift */;
+		};
+		5AB4DBF5146925E89D0AB81D /* Assets.xcassets */ = {
+			isa = PBXBuildFile;
+			fileRef = 4ED8759CAD24484DA4311077 /* Assets.xcassets */;
+		};
+		931620D504A6BCFA9D172BAD /* AppIcon.icon */ = {
+			isa = PBXBuildFile;
+			fileRef = 3927046652FE18E0B7292B56 /* AppIcon.icon */;
+		};
+		138D554C581D27C1CCF67A36 /* SafariMedia.js */ = {
+			isa = PBXBuildFile;
+			fileRef = 06C6EF39817D18B3A8C9616F /* SafariMedia.js */;
+		};
+		5AFAD0914D8A31D9980FFD78 /* KimikoCapture.js */ = {
+			isa = PBXBuildFile;
+			fileRef = 8A1E38EAE2512DE4D756AC55 /* KimikoCapture.js */;
+		};
+		AD47B2D137FEB076F7B15C92 /* PrivacyInfo.xcprivacy */ = {
+			isa = PBXBuildFile;
+			fileRef = 86DDABDB39F2BF1C893E280A /* PrivacyInfo.xcprivacy */;
+		};
+		70D5242A9B79DB80BBCBBA13 /* InstagramPostDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = E6794A1B416C31FD64091CD7 /* InstagramPostDiscovery.swift */;
+		};
+		AA2FA6937CA53B42F6702174 /* GIFFrameWriter.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 88F92BD8895AABD326934810 /* GIFFrameWriter.swift */;
+		};
+		68637DAD130026C7104C7109 /* MediaExperience.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = DC216B3042073C4984E2DABE /* MediaExperience.swift */;
+		};
+		8253367D172B286587515F24 /* Models.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 02B106EC21F1D9C0A659E500 /* Models.swift */;
+		};
+		03E79A2605856AEAD2F003A6 /* MediaDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 3EC80E05CF4921DF892B770B /* MediaDiscovery.swift */;
+		};
+		10EEC90B701A534D1AF15AC0 /* XPostDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = FBE49544A63B25BE9CB029D1 /* XPostDiscovery.swift */;
+		};
+		9ECD9442B2D60153A91B1787 /* YouTubeDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 854F035CE21737A5515972EB /* YouTubeDiscovery.swift */;
+		};
+		3F3905C73E46B0465788BF55 /* DownloadStorage.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = C543071C0ABE71261C601717 /* DownloadStorage.swift */;
+		};
+		4F867F58C130794438D87BCB /* PageMediaDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 6AB91433A9ACAECE62B251A3 /* PageMediaDiscovery.swift */;
+		};
+		78A152612619D11EDEE23815 /* SharedLinkDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 57BEE9DCF6E06B1B5DA62B0B /* SharedLinkDiscovery.swift */;
+		};
+		FB751BFA5B5583ACF71CE1A6 /* SharedBrowserInput.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 6D32DD78BA89668DEBBDD794 /* SharedBrowserInput.swift */;
+		};
+		D5C26C6A91B07930F7000391 /* SafariPageRecovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */;
+		};
+		0448CF5A040B6F3B2034903A /* MediaQuality.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = D78E088CBDC7501831DB61A9 /* MediaQuality.swift */;
+		};
+		E79B3CC122E3E018682E1392 /* PhotoLibrarySaver.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = C0243217CFB26610EC6220E7 /* PhotoLibrarySaver.swift */;
+		};
+		121963B3548B37AE2685670A /* XGIFConverter.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = A45CB0F13BAE447E8859DD3A /* XGIFConverter.swift */;
+		};
+		AC240BE4F3C595988FFCF706 /* VideoMetadata.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 13EF488BE4DAE515FBE82BED /* VideoMetadata.swift */;
+		};
+		A2A6A255FCED71796C2B643D /* HLSPlaylist.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 52453B51D0AEB19F3C9E53FA /* HLSPlaylist.swift */;
+		};
+		DC0E282A8501F2CA337D895E /* HLSVideoDownload.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 5DDB4B8239F3FAE1D34928A0 /* HLSVideoDownload.swift */;
+		};
+		C1A3162DDE586F0F61A29BD3 /* ActionViewController.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = E668DA3BD4689446018A4A06 /* ActionViewController.swift */;
+		};
+		39631C42CFE4A1ACA265BF34 /* SafariDownloadTransfer.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 45C8E56F18B5F6E68B05DC38 /* SafariDownloadTransfer.swift */;
+		};
+		8BA614B6CB784D2BD6280E29 /* SharePostBrowserViewController.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = E238C6A803C901FEB13CA8FD /* SharePostBrowserViewController.swift */;
+		};
+		B9FA69AED96AFF7BB2FE5C65 /* SafariMedia.js */ = {
+			isa = PBXBuildFile;
+			fileRef = 06C6EF39817D18B3A8C9616F /* SafariMedia.js */;
+		};
+		29A18CF73177D48A0FD81D81 /* KimikoCapture.js */ = {
+			isa = PBXBuildFile;
+			fileRef = 8A1E38EAE2512DE4D756AC55 /* KimikoCapture.js */;
+		};
+		55ED6E250562A1511E6BCB2A /* PrivacyInfo.xcprivacy */ = {
+			isa = PBXBuildFile;
+			fileRef = 86DDABDB39F2BF1C893E280A /* PrivacyInfo.xcprivacy */;
+		};
+		1B8A661040158219A06282F3 /* DylanDownloaderSafari.appex */ = {
+			isa = PBXBuildFile;
+			fileRef = 5D451E2F0C1C7066661E562E /* DylanDownloaderSafari.appex */;
+			settings = {
+				ATTRIBUTES = (
+					CodeSignOnCopy,
+					RemoveHeadersOnCopy,
+				);
+			};
+		};
+		6091237A2AAF2F536BD0ED83 /* SafariWebExtensionHandler.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 52B1EC7CC8F4A146BB2D77F7 /* SafariWebExtensionHandler.swift */;
+		};
+		CFE4248B64788F2691FE984D /* KimikoCapture.js */ = {
+			isa = PBXBuildFile;
+			fileRef = 8A1E38EAE2512DE4D756AC55 /* KimikoCapture.js */;
+		};
+		469E4BDE8850A4449589383D /* manifest.json */ = {
+			isa = PBXBuildFile;
+			fileRef = 4E4EAA763CC442918655D4D7 /* manifest.json */;
+		};
+		58013FF96E47606AC9B6258B /* popup.html */ = {
+			isa = PBXBuildFile;
+			fileRef = 2DCAE75B71086A75AF3F81A2 /* popup.html */;
+		};
+		C7EF8BA6A50B1192A9A81CC9 /* PrivacyInfo.xcprivacy */ = {
+			isa = PBXBuildFile;
+			fileRef = 86DDABDB39F2BF1C893E280A /* PrivacyInfo.xcprivacy */;
+		};
+		8E57A37E53C714E5319DED24 /* KimikoCapture.appex */ = {
+			isa = PBXBuildFile;
+			fileRef = 23321FFE07F29134F7885D00 /* KimikoCapture.appex */;
+			settings = {
+				ATTRIBUTES = (
+					CodeSignOnCopy,
+					RemoveHeadersOnCopy,
+				);
+			};
+		};
+		6152A5039B1632F34E6D5C06 /* ActionViewController.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = E668DA3BD4689446018A4A06 /* ActionViewController.swift */;
+		};
+		B414278542CDFF9BFDB61413 /* SafariDownloadTransfer.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 45C8E56F18B5F6E68B05DC38 /* SafariDownloadTransfer.swift */;
+		};
+		B649B4950DBECF7A97C868CE /* SharePostBrowserViewController.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = E238C6A803C901FEB13CA8FD /* SharePostBrowserViewController.swift */;
+		};
+		B7AD79256C8B70C790020CB5 /* BrowserRuntimeTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 268556FBD6E377103FACC17F /* BrowserRuntimeTests.swift */;
+		};
+		EB081EE8B33B2A6384D00CB0 /* ExperienceIntegrationTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 99A29B64BA474B1FDC1472CB /* ExperienceIntegrationTests.swift */;
+		};
+		F81EDE83C89003FD50B832BA /* ExtensionActivationTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = BE3E0BFFED254F0C94775491 /* ExtensionActivationTests.swift */;
+		};
+		08ADE943E70D4E95D1D9AF02 /* HLSVariableFixtureMedia.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 29C506FFF440CFC18A5BC74A /* HLSVariableFixtureMedia.swift */;
+		};
+		440A2D8B2C662CB9D551D61E /* HLSVideoDownloadTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 08AFAFF38FA968D72D4B4B3D /* HLSVideoDownloadTests.swift */;
+		};
+		21428A9513E5A3F3DC04CDD9 /* InstagramPhotoRuntimeTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 379A93094966DEF8FE5F8828 /* InstagramPhotoRuntimeTests.swift */;
+		};
+		EC2B19261BB093D616A8D8F0 /* PhotoLibrarySaveTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 6E6B743E28F30107BA36157F /* PhotoLibrarySaveTests.swift */;
+		};
+		C780A803167C14462469B787 /* SafariRecoveryTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 2FCD21DB5934F5A16BB97859 /* SafariRecoveryTests.swift */;
+		};
+		83CE1918D180929C2D52FD2A /* SharePostBrowserTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = EF3F043AC8867C53ECDD5B91 /* SharePostBrowserTests.swift */;
+		};
+		252F84E0FC56C385521D5228 /* SharePostRecoveryTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = C6ADC22612BED75990409273 /* SharePostRecoveryTests.swift */;
+		};
+		7060483FB9C90C069207FE6F /* ShareRequestEndingContext.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 28BAC01404F53CDC52550684 /* ShareRequestEndingContext.swift */;
+		};
+		F33AECE5FA9EB70349562FB1 /* ShareTransferRecoveryTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 27DC71E0516E1D09A182F4EF /* ShareTransferRecoveryTests.swift */;
+		};
+		FD475659B5155F8D0DBE45B5 /* XGIFConverterTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 1C6B4E16FEDB8991DE68291F /* XGIFConverterTests.swift */;
+		};
+		787386DFFED0E50BFFFE0A51 /* XPageScannerTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 38C3EF072E3613DD438A76F2 /* XPageScannerTests.swift */;
+		};
+		041F34FB95C79BC40598650E /* PhotosPermissionUITests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = C864950FBDCA43D8556DABBA /* PhotosPermissionUITests.swift */;
+		};
+		/* End PBXBuildFile section */
+		/* Begin PBXContainerItemProxy section */
+		4A5B5AC429B5D60AAF60B640 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702 /* PBXProject */;
+			proxyType = 1;
+			remoteGlobalIDString = A8321DF22B3887A9A7922BFA /* KimikoCapture */;
+			remoteInfo = KimikoCapture;
+		};
+		7F581410D10916E002187C01 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702 /* PBXProject */;
+			proxyType = 1;
+			remoteGlobalIDString = BBBED775942ACE1BDAA0B465 /* DylanDownloaderSafari */;
+			remoteInfo = DylanDownloaderSafari;
+		};
+		2E999BDEB9E5B2C57ABAE5CB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702 /* PBXProject */;
+			proxyType = 1;
+			remoteGlobalIDString = 8C1A045E96B998B40533C7FF /* DylanDownloader */;
+			remoteInfo = DylanDownloader;
+		};
+		64F46DBFFEDAB6A4A00F29C7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702 /* PBXProject */;
+			proxyType = 1;
+			remoteGlobalIDString = 8C1A045E96B998B40533C7FF /* DylanDownloader */;
+			remoteInfo = DylanDownloader;
+		};
+		/* End PBXContainerItemProxy section */
+		/* Begin PBXCopyFilesBuildPhase section */
+		0361B1A3101748BE041FE9AD /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				1B8A661040158219A06282F3 /* DylanDownloaderSafari.appex */,
+				8E57A37E53C714E5319DED24 /* KimikoCapture.appex */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		/* End PBXCopyFilesBuildPhase section */
+		/* Begin PBXFileReference section */
+		3927046652FE18E0B7292B56 /* AppIcon.icon */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "folder.iconcomposer.icon";
+			name = "AppIcon.icon";
+			path = "DylanDownloader/AppIcon.icon";
+			sourceTree = SOURCE_ROOT;
+		};
+		4ED8759CAD24484DA4311077 /* Assets.xcassets */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "folder.assetcatalog";
+			name = "Assets.xcassets";
+			path = "DylanDownloader/Assets.xcassets";
+			sourceTree = SOURCE_ROOT;
+		};
+		C543071C0ABE71261C601717 /* DownloadStorage.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "DownloadStorage.swift";
+			path = "DylanDownloader/Core/DownloadStorage.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		7A7AD1F67E86D5A996FDFD51 /* DownloadStore.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "DownloadStore.swift";
+			path = "DylanDownloader/Core/DownloadStore.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		88F92BD8895AABD326934810 /* GIFFrameWriter.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "GIFFrameWriter.swift";
+			path = "DylanDownloader/Core/GIFFrameWriter.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		52453B51D0AEB19F3C9E53FA /* HLSPlaylist.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "HLSPlaylist.swift";
+			path = "DylanDownloader/Core/HLSPlaylist.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		5DDB4B8239F3FAE1D34928A0 /* HLSVideoDownload.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "HLSVideoDownload.swift";
+			path = "DylanDownloader/Core/HLSVideoDownload.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		E6794A1B416C31FD64091CD7 /* InstagramPostDiscovery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "InstagramPostDiscovery.swift";
+			path = "DylanDownloader/Core/InstagramPostDiscovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		3EC80E05CF4921DF892B770B /* MediaDiscovery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "MediaDiscovery.swift";
+			path = "DylanDownloader/Core/MediaDiscovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		DC216B3042073C4984E2DABE /* MediaExperience.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "MediaExperience.swift";
+			path = "DylanDownloader/Core/MediaExperience.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		D78E088CBDC7501831DB61A9 /* MediaQuality.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "MediaQuality.swift";
+			path = "DylanDownloader/Core/MediaQuality.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		02B106EC21F1D9C0A659E500 /* Models.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "Models.swift";
+			path = "DylanDownloader/Core/Models.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		6AB91433A9ACAECE62B251A3 /* PageMediaDiscovery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "PageMediaDiscovery.swift";
+			path = "DylanDownloader/Core/PageMediaDiscovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		C0243217CFB26610EC6220E7 /* PhotoLibrarySaver.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "PhotoLibrarySaver.swift";
+			path = "DylanDownloader/Core/PhotoLibrarySaver.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SafariPageRecovery.swift";
+			path = "DylanDownloader/Core/SafariPageRecovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		6D32DD78BA89668DEBBDD794 /* SharedBrowserInput.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SharedBrowserInput.swift";
+			path = "DylanDownloader/Core/SharedBrowserInput.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		57BEE9DCF6E06B1B5DA62B0B /* SharedLinkDiscovery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SharedLinkDiscovery.swift";
+			path = "DylanDownloader/Core/SharedLinkDiscovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		13EF488BE4DAE515FBE82BED /* VideoMetadata.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "VideoMetadata.swift";
+			path = "DylanDownloader/Core/VideoMetadata.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		A45CB0F13BAE447E8859DD3A /* XGIFConverter.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "XGIFConverter.swift";
+			path = "DylanDownloader/Core/XGIFConverter.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		FBE49544A63B25BE9CB029D1 /* XPostDiscovery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "XPostDiscovery.swift";
+			path = "DylanDownloader/Core/XPostDiscovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		854F035CE21737A5515972EB /* YouTubeDiscovery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "YouTubeDiscovery.swift";
+			path = "DylanDownloader/Core/YouTubeDiscovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		F1CCE9A2FD0811816D598DE4 /* DylanDownloaderApp.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "DylanDownloaderApp.swift";
+			path = "DylanDownloader/DylanDownloaderApp.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		AA070699827EB3BC4421A04C /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.plist.xml";
+			name = "Info.plist";
+			path = "DylanDownloader/Info.plist";
+			sourceTree = SOURCE_ROOT;
+		};
+		86DDABDB39F2BF1C893E280A /* PrivacyInfo.xcprivacy */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.plist.xml";
+			name = "PrivacyInfo.xcprivacy";
+			path = "DylanDownloader/PrivacyInfo.xcprivacy";
+			sourceTree = SOURCE_ROOT;
+		};
+		06C6EF39817D18B3A8C9616F /* SafariMedia.js */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.javascript";
+			name = "SafariMedia.js";
+			path = "DylanDownloader/Resources/SafariMedia.js";
+			sourceTree = SOURCE_ROOT;
+		};
+		4BC1409196E53011E2AF2A0F /* ContentView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "ContentView.swift";
+			path = "DylanDownloader/UI/ContentView.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		D8E70302E642EDEE7C9BE054 /* DownloadListView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "DownloadListView.swift";
+			path = "DylanDownloader/UI/DownloadListView.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		06F18A454D0D92B4E86E17F6 /* MediaBrowserView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "MediaBrowserView.swift";
+			path = "DylanDownloader/UI/MediaBrowserView.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		81ED03E0A2F4CDFFE0878ADD /* SafariDownloadHelp.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SafariDownloadHelp.swift";
+			path = "DylanDownloader/UI/SafariDownloadHelp.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		1E4B704E5E4234454F6D86B9 /* SystemBrowserView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SystemBrowserView.swift";
+			path = "DylanDownloader/UI/SystemBrowserView.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		3CDBBA199BCC54B4223ABD9B /* UIComponents.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "UIComponents.swift";
+			path = "DylanDownloader/UI/UIComponents.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		E668DA3BD4689446018A4A06 /* ActionViewController.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "ActionViewController.swift";
+			path = "DylanDownloaderSafari/ActionViewController.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		3FB8308F776538973D3B0306 /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.plist.xml";
+			name = "Info.plist";
+			path = "DylanDownloaderSafari/Info.plist";
+			sourceTree = SOURCE_ROOT;
+		};
+		45C8E56F18B5F6E68B05DC38 /* SafariDownloadTransfer.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SafariDownloadTransfer.swift";
+			path = "DylanDownloaderSafari/SafariDownloadTransfer.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		E238C6A803C901FEB13CA8FD /* SharePostBrowserViewController.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SharePostBrowserViewController.swift";
+			path = "DylanDownloaderSafari/SharePostBrowserViewController.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		99678EA0532C1F7422E45933 /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.plist.xml";
+			name = "Info.plist";
+			path = "KimikoCapture/Info.plist";
+			sourceTree = SOURCE_ROOT;
+		};
+		8A1E38EAE2512DE4D756AC55 /* KimikoCapture.js */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.javascript";
+			name = "KimikoCapture.js";
+			path = "KimikoCapture/Resources/KimikoCapture.js";
+			sourceTree = SOURCE_ROOT;
+		};
+		4E4EAA763CC442918655D4D7 /* manifest.json */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.json";
+			name = "manifest.json";
+			path = "KimikoCapture/Resources/manifest.json";
+			sourceTree = SOURCE_ROOT;
+		};
+		2DCAE75B71086A75AF3F81A2 /* popup.html */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.html";
+			name = "popup.html";
+			path = "KimikoCapture/Resources/popup.html";
+			sourceTree = SOURCE_ROOT;
+		};
+		52B1EC7CC8F4A146BB2D77F7 /* SafariWebExtensionHandler.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SafariWebExtensionHandler.swift";
+			path = "KimikoCapture/SafariWebExtensionHandler.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		C864950FBDCA43D8556DABBA /* PhotosPermissionUITests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "PhotosPermissionUITests.swift";
+			path = "PermissionUITests/PhotosPermissionUITests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		A4E1ED8B793759E77BBFC2F2 /* PhotosPermissionFixture.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "PhotosPermissionFixture.swift";
+			path = "RuntimeSupport/PhotosPermissionFixture.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		268556FBD6E377103FACC17F /* BrowserRuntimeTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "BrowserRuntimeTests.swift";
+			path = "RuntimeTests/BrowserRuntimeTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		99A29B64BA474B1FDC1472CB /* ExperienceIntegrationTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "ExperienceIntegrationTests.swift";
+			path = "RuntimeTests/ExperienceIntegrationTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		BE3E0BFFED254F0C94775491 /* ExtensionActivationTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "ExtensionActivationTests.swift";
+			path = "RuntimeTests/ExtensionActivationTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		29C506FFF440CFC18A5BC74A /* HLSVariableFixtureMedia.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "HLSVariableFixtureMedia.swift";
+			path = "RuntimeTests/HLSVariableFixtureMedia.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		08AFAFF38FA968D72D4B4B3D /* HLSVideoDownloadTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "HLSVideoDownloadTests.swift";
+			path = "RuntimeTests/HLSVideoDownloadTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		379A93094966DEF8FE5F8828 /* InstagramPhotoRuntimeTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "InstagramPhotoRuntimeTests.swift";
+			path = "RuntimeTests/InstagramPhotoRuntimeTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		6E6B743E28F30107BA36157F /* PhotoLibrarySaveTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "PhotoLibrarySaveTests.swift";
+			path = "RuntimeTests/PhotoLibrarySaveTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		2FCD21DB5934F5A16BB97859 /* SafariRecoveryTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SafariRecoveryTests.swift";
+			path = "RuntimeTests/SafariRecoveryTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		EF3F043AC8867C53ECDD5B91 /* SharePostBrowserTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SharePostBrowserTests.swift";
+			path = "RuntimeTests/SharePostBrowserTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		C6ADC22612BED75990409273 /* SharePostRecoveryTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SharePostRecoveryTests.swift";
+			path = "RuntimeTests/SharePostRecoveryTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		28BAC01404F53CDC52550684 /* ShareRequestEndingContext.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "ShareRequestEndingContext.swift";
+			path = "RuntimeTests/ShareRequestEndingContext.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		27DC71E0516E1D09A182F4EF /* ShareTransferRecoveryTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "ShareTransferRecoveryTests.swift";
+			path = "RuntimeTests/ShareTransferRecoveryTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		1C6B4E16FEDB8991DE68291F /* XGIFConverterTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "XGIFConverterTests.swift";
+			path = "RuntimeTests/XGIFConverterTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		38C3EF072E3613DD438A76F2 /* XPageScannerTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "XPageScannerTests.swift";
+			path = "RuntimeTests/XPageScannerTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		81F31879437340D5CD6ED968 /* DylanDownloader.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.application";
+			includeInIndex = 0;
+			path = "DylanDownloader.app";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		5D451E2F0C1C7066661E562E /* DylanDownloaderSafari.appex */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = "DylanDownloaderSafari.appex";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		23321FFE07F29134F7885D00 /* KimikoCapture.appex */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = "KimikoCapture.appex";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		F36CA1181E2D81A7013DDFB7 /* BrowserRuntimeTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.cfbundle";
+			includeInIndex = 0;
+			path = "BrowserRuntimeTests.xctest";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		1FAB229AE97FC71CF88BE3C5 /* PhotosPermissionUITests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.cfbundle";
+			includeInIndex = 0;
+			path = "PhotosPermissionUITests.xctest";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		/* End PBXFileReference section */
+		/* Begin PBXFrameworksBuildPhase section */
+		0B0EAC1C67A2F2EB9E6EB6F7 /* PBXFrameworksBuildPhase */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5D20DE02C56E2C76ACF96427 /* PBXFrameworksBuildPhase */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3EFACC966F0EBDF016AAE0F4 /* PBXFrameworksBuildPhase */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EC1DE11EBBF0D314FE1D19BE /* PBXFrameworksBuildPhase */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C19C4CB748941AE77FF9094C /* PBXFrameworksBuildPhase */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		/* End PBXFrameworksBuildPhase section */
+		/* Begin PBXGroup section */
+		D827E9BD39F5D345D611938A /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				C543071C0ABE71261C601717 /* DownloadStorage.swift */,
+				7A7AD1F67E86D5A996FDFD51 /* DownloadStore.swift */,
+				88F92BD8895AABD326934810 /* GIFFrameWriter.swift */,
+				52453B51D0AEB19F3C9E53FA /* HLSPlaylist.swift */,
+				5DDB4B8239F3FAE1D34928A0 /* HLSVideoDownload.swift */,
+				E6794A1B416C31FD64091CD7 /* InstagramPostDiscovery.swift */,
+				3EC80E05CF4921DF892B770B /* MediaDiscovery.swift */,
+				DC216B3042073C4984E2DABE /* MediaExperience.swift */,
+				D78E088CBDC7501831DB61A9 /* MediaQuality.swift */,
+				02B106EC21F1D9C0A659E500 /* Models.swift */,
+				6AB91433A9ACAECE62B251A3 /* PageMediaDiscovery.swift */,
+				C0243217CFB26610EC6220E7 /* PhotoLibrarySaver.swift */,
+				67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */,
+				6D32DD78BA89668DEBBDD794 /* SharedBrowserInput.swift */,
+				57BEE9DCF6E06B1B5DA62B0B /* SharedLinkDiscovery.swift */,
+				13EF488BE4DAE515FBE82BED /* VideoMetadata.swift */,
+				A45CB0F13BAE447E8859DD3A /* XGIFConverter.swift */,
+				FBE49544A63B25BE9CB029D1 /* XPostDiscovery.swift */,
+				854F035CE21737A5515972EB /* YouTubeDiscovery.swift */,
+			);
+			name = Core;
+			sourceTree = "<group>";
+		};
+		FCBDB7F273B0B07C7CAF9D83 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				06C6EF39817D18B3A8C9616F /* SafariMedia.js */,
+			);
+			name = Resources;
+			sourceTree = "<group>";
+		};
+		461437423236AA8B16706319 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				4BC1409196E53011E2AF2A0F /* ContentView.swift */,
+				D8E70302E642EDEE7C9BE054 /* DownloadListView.swift */,
+				06F18A454D0D92B4E86E17F6 /* MediaBrowserView.swift */,
+				81ED03E0A2F4CDFFE0878ADD /* SafariDownloadHelp.swift */,
+				1E4B704E5E4234454F6D86B9 /* SystemBrowserView.swift */,
+				3CDBBA199BCC54B4223ABD9B /* UIComponents.swift */,
+			);
+			name = UI;
+			sourceTree = "<group>";
+		};
+		61CB7ED19603820BC62A8B5D /* DylanDownloader */ = {
+			isa = PBXGroup;
+			children = (
+				D827E9BD39F5D345D611938A /* Core */,
+				FCBDB7F273B0B07C7CAF9D83 /* Resources */,
+				461437423236AA8B16706319 /* UI */,
+				3927046652FE18E0B7292B56 /* AppIcon.icon */,
+				4ED8759CAD24484DA4311077 /* Assets.xcassets */,
+				F1CCE9A2FD0811816D598DE4 /* DylanDownloaderApp.swift */,
+				AA070699827EB3BC4421A04C /* Info.plist */,
+				86DDABDB39F2BF1C893E280A /* PrivacyInfo.xcprivacy */,
+			);
+			name = DylanDownloader;
+			sourceTree = "<group>";
+		};
+		8828ED609A1D23A54025EE1A /* DylanDownloaderSafari */ = {
+			isa = PBXGroup;
+			children = (
+				E668DA3BD4689446018A4A06 /* ActionViewController.swift */,
+				3FB8308F776538973D3B0306 /* Info.plist */,
+				45C8E56F18B5F6E68B05DC38 /* SafariDownloadTransfer.swift */,
+				E238C6A803C901FEB13CA8FD /* SharePostBrowserViewController.swift */,
+			);
+			name = DylanDownloaderSafari;
+			sourceTree = "<group>";
+		};
+		1AE22C88CFA0F2D4988D9C49 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				8A1E38EAE2512DE4D756AC55 /* KimikoCapture.js */,
+				4E4EAA763CC442918655D4D7 /* manifest.json */,
+				2DCAE75B71086A75AF3F81A2 /* popup.html */,
+			);
+			name = Resources;
+			sourceTree = "<group>";
+		};
+		2DAF4C88A1AA3910BEEAA491 /* KimikoCapture */ = {
+			isa = PBXGroup;
+			children = (
+				1AE22C88CFA0F2D4988D9C49 /* Resources */,
+				99678EA0532C1F7422E45933 /* Info.plist */,
+				52B1EC7CC8F4A146BB2D77F7 /* SafariWebExtensionHandler.swift */,
+			);
+			name = KimikoCapture;
+			sourceTree = "<group>";
+		};
+		5ADC6A17DAC69D056C52A285 /* RuntimeTests */ = {
+			isa = PBXGroup;
+			children = (
+				268556FBD6E377103FACC17F /* BrowserRuntimeTests.swift */,
+				99A29B64BA474B1FDC1472CB /* ExperienceIntegrationTests.swift */,
+				BE3E0BFFED254F0C94775491 /* ExtensionActivationTests.swift */,
+				29C506FFF440CFC18A5BC74A /* HLSVariableFixtureMedia.swift */,
+				08AFAFF38FA968D72D4B4B3D /* HLSVideoDownloadTests.swift */,
+				379A93094966DEF8FE5F8828 /* InstagramPhotoRuntimeTests.swift */,
+				6E6B743E28F30107BA36157F /* PhotoLibrarySaveTests.swift */,
+				2FCD21DB5934F5A16BB97859 /* SafariRecoveryTests.swift */,
+				EF3F043AC8867C53ECDD5B91 /* SharePostBrowserTests.swift */,
+				C6ADC22612BED75990409273 /* SharePostRecoveryTests.swift */,
+				28BAC01404F53CDC52550684 /* ShareRequestEndingContext.swift */,
+				27DC71E0516E1D09A182F4EF /* ShareTransferRecoveryTests.swift */,
+				1C6B4E16FEDB8991DE68291F /* XGIFConverterTests.swift */,
+				38C3EF072E3613DD438A76F2 /* XPageScannerTests.swift */,
+			);
+			name = RuntimeTests;
+			sourceTree = "<group>";
+		};
+		C3B01C9F910E3ED582476CE6 /* RuntimeSupport */ = {
+			isa = PBXGroup;
+			children = (
+				A4E1ED8B793759E77BBFC2F2 /* PhotosPermissionFixture.swift */,
+			);
+			name = RuntimeSupport;
+			sourceTree = "<group>";
+		};
+		0D2A9A9888F7EF3667F9603B /* PermissionUITests */ = {
+			isa = PBXGroup;
+			children = (
+				C864950FBDCA43D8556DABBA /* PhotosPermissionUITests.swift */,
+			);
+			name = PermissionUITests;
+			sourceTree = "<group>";
+		};
+		6F7199ED7B63CDA338A0FB82 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				81F31879437340D5CD6ED968 /* DylanDownloader.app */,
+				5D451E2F0C1C7066661E562E /* DylanDownloaderSafari.appex */,
+				23321FFE07F29134F7885D00 /* KimikoCapture.appex */,
+				F36CA1181E2D81A7013DDFB7 /* BrowserRuntimeTests.xctest */,
+				1FAB229AE97FC71CF88BE3C5 /* PhotosPermissionUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		CC5D242D023A9271190EA7C6 /* PBXGroup */ = {
+			isa = PBXGroup;
+			children = (
+				61CB7ED19603820BC62A8B5D /* DylanDownloader */,
+				8828ED609A1D23A54025EE1A /* DylanDownloaderSafari */,
+				2DAF4C88A1AA3910BEEAA491 /* KimikoCapture */,
+				5ADC6A17DAC69D056C52A285 /* RuntimeTests */,
+				C3B01C9F910E3ED582476CE6 /* RuntimeSupport */,
+				0D2A9A9888F7EF3667F9603B /* PermissionUITests */,
+				6F7199ED7B63CDA338A0FB82 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		/* End PBXGroup section */
+		/* Begin PBXNativeTarget section */
+		BBBED775942ACE1BDAA0B465 /* DylanDownloaderSafari */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9DD242F52E6DF9125CBB2A18 /* XCConfigurationList */;
+			buildPhases = (
+				C6EE10D8FA35B9441CD99CD7 /* PBXSourcesBuildPhase */,
+				5D20DE02C56E2C76ACF96427 /* PBXFrameworksBuildPhase */,
+				51008D2ACACCDFF43F04A243 /* PBXResourcesBuildPhase */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = DylanDownloaderSafari;
+			productName = DylanDownloaderSafari;
+			productReference = 5D451E2F0C1C7066661E562E /* DylanDownloaderSafari.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		A8321DF22B3887A9A7922BFA /* KimikoCapture */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AD110C8F001FB9E96831F0B8 /* XCConfigurationList */;
+			buildPhases = (
+				71BBE5851432192952A8061A /* PBXSourcesBuildPhase */,
+				3EFACC966F0EBDF016AAE0F4 /* PBXFrameworksBuildPhase */,
+				9A1B6B0A03FF6E36912A0B53 /* PBXResourcesBuildPhase */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = KimikoCapture;
+			productName = KimikoCapture;
+			productReference = 23321FFE07F29134F7885D00 /* KimikoCapture.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		8C1A045E96B998B40533C7FF /* DylanDownloader */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D05CC899DA8284C7AA07FB25 /* XCConfigurationList */;
+			buildPhases = (
+				9261F04E014268C1FB6C1C5E /* PBXSourcesBuildPhase */,
+				0B0EAC1C67A2F2EB9E6EB6F7 /* PBXFrameworksBuildPhase */,
+				B04831CC372489EBF0287850 /* PBXResourcesBuildPhase */,
+				0361B1A3101748BE041FE9AD /* Embed App Extensions */,
+			);
+			buildRules = ();
+			dependencies = (
+				CDF2BE88612FBCF5AFE448CA /* PBXTargetDependency */,
+				03CA61CCC4DDA119822C8A14 /* PBXTargetDependency */,
+			);
+			name = DylanDownloader;
+			productName = DylanDownloader;
+			productReference = 81F31879437340D5CD6ED968 /* DylanDownloader.app */;
+			productType = "com.apple.product-type.application";
+		};
+		AE67E2A9020E9F8A88D99DBF /* BrowserRuntimeTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A26D061AB35CC82A19C3738 /* XCConfigurationList */;
+			buildPhases = (
+				74E4851FCB755ACDB71D1905 /* PBXSourcesBuildPhase */,
+				EC1DE11EBBF0D314FE1D19BE /* PBXFrameworksBuildPhase */,
+				E88FBCE93CD507F9DADFD99C /* PBXResourcesBuildPhase */,
+			);
+			buildRules = ();
+			dependencies = (
+				7448B76EC8DD66D4FC923589 /* PBXTargetDependency */,
+			);
+			name = BrowserRuntimeTests;
+			productName = BrowserRuntimeTests;
+			productReference = F36CA1181E2D81A7013DDFB7 /* BrowserRuntimeTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		F2F41BFAD683FD41D1F97DDF /* PhotosPermissionUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1960710426C5847894FA2A10 /* XCConfigurationList */;
+			buildPhases = (
+				D7039D7332B503B6B41B01A9 /* PBXSourcesBuildPhase */,
+				C19C4CB748941AE77FF9094C /* PBXFrameworksBuildPhase */,
+				4C8943335A20352D9E2AD7B5 /* PBXResourcesBuildPhase */,
+			);
+			buildRules = ();
+			dependencies = (
+				BF5783DB1CBFCDB08FA6E7D1 /* PBXTargetDependency */,
+			);
+			name = PhotosPermissionUITests;
+			productName = PhotosPermissionUITests;
+			productReference = 1FAB229AE97FC71CF88BE3C5 /* PhotosPermissionUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		/* End PBXNativeTarget section */
+		/* Begin PBXProject section */
+		244210E48437B6556980A702 /* PBXProject */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastSwiftUpdateCheck = "1600";
+				LastUpgradeCheck = "1600";
+				TargetAttributes = {
+					8C1A045E96B998B40533C7FF = {
+						CreatedOnToolsVersion = "16.0";
+						ProvisioningStyle = Automatic;
+					};
+					BBBED775942ACE1BDAA0B465 = {
+						CreatedOnToolsVersion = "16.0";
+						ProvisioningStyle = Automatic;
+					};
+					AE67E2A9020E9F8A88D99DBF = {
+						CreatedOnToolsVersion = "16.0";
+						TestTargetID = 8C1A045E96B998B40533C7FF /* DylanDownloader */;
+					};
+					F2F41BFAD683FD41D1F97DDF = {
+						CreatedOnToolsVersion = "16.0";
+						TestTargetID = 8C1A045E96B998B40533C7FF /* DylanDownloader */;
+					};
+				};
+			};
+			buildConfigurationList = 3F4E3252342126A3569A588E /* XCConfigurationList */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = CC5D242D023A9271190EA7C6 /* PBXGroup */;
+			productRefGroup = 6F7199ED7B63CDA338A0FB82 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				8C1A045E96B998B40533C7FF /* DylanDownloader */,
+				BBBED775942ACE1BDAA0B465 /* DylanDownloaderSafari */,
+				A8321DF22B3887A9A7922BFA /* KimikoCapture */,
+				AE67E2A9020E9F8A88D99DBF /* BrowserRuntimeTests */,
+				F2F41BFAD683FD41D1F97DDF /* PhotosPermissionUITests */,
+			);
+		};
+		/* End PBXProject section */
+		/* Begin PBXResourcesBuildPhase section */
+		B04831CC372489EBF0287850 /* PBXResourcesBuildPhase */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5AB4DBF5146925E89D0AB81D /* Assets.xcassets */,
+				931620D504A6BCFA9D172BAD /* AppIcon.icon */,
+				138D554C581D27C1CCF67A36 /* SafariMedia.js */,
+				5AFAD0914D8A31D9980FFD78 /* KimikoCapture.js */,
+				AD47B2D137FEB076F7B15C92 /* PrivacyInfo.xcprivacy */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		51008D2ACACCDFF43F04A243 /* PBXResourcesBuildPhase */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B9FA69AED96AFF7BB2FE5C65 /* SafariMedia.js */,
+				29A18CF73177D48A0FD81D81 /* KimikoCapture.js */,
+				55ED6E250562A1511E6BCB2A /* PrivacyInfo.xcprivacy */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9A1B6B0A03FF6E36912A0B53 /* PBXResourcesBuildPhase */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CFE4248B64788F2691FE984D /* KimikoCapture.js */,
+				469E4BDE8850A4449589383D /* manifest.json */,
+				58013FF96E47606AC9B6258B /* popup.html */,
+				C7EF8BA6A50B1192A9A81CC9 /* PrivacyInfo.xcprivacy */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E88FBCE93CD507F9DADFD99C /* PBXResourcesBuildPhase */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C8943335A20352D9E2AD7B5 /* PBXResourcesBuildPhase */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		/* End PBXResourcesBuildPhase section */
+		/* Begin PBXSourcesBuildPhase section */
+		9261F04E014268C1FB6C1C5E /* PBXSourcesBuildPhase */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AEFF14CC2C4E16818B175F0C /* DownloadStorage.swift */,
+				36CB9D7D2C6B98B4AA44E033 /* DownloadStore.swift */,
+				847098AF9B09299CF3E26953 /* GIFFrameWriter.swift */,
+				4FF2B8FB95163BE9A860ABE3 /* HLSPlaylist.swift */,
+				25D080B5C3E602A6F195D746 /* HLSVideoDownload.swift */,
+				1633D30F37D22509BCCDFB47 /* InstagramPostDiscovery.swift */,
+				41FB3783E4689B26C68A68A7 /* MediaDiscovery.swift */,
+				002129CC053D8AC5DA46437D /* MediaExperience.swift */,
+				8C7A2B88D282A15B0AED0502 /* MediaQuality.swift */,
+				B8088BD3AA9475A7CD753779 /* Models.swift */,
+				2B6128DB37CE0E5918F5A75B /* PageMediaDiscovery.swift */,
+				5EF529F9486717A958D562C1 /* PhotoLibrarySaver.swift */,
+				0FE7724FBB18DD3CA4946ED1 /* SafariPageRecovery.swift */,
+				2E5ABB8CD7E4FB3706AB7AA7 /* SharedBrowserInput.swift */,
+				A9B8CF0A26562C43C10011E0 /* SharedLinkDiscovery.swift */,
+				36372F746385274A51E48DA5 /* VideoMetadata.swift */,
+				CFBA2B79DAAB75DEA4B6B5A2 /* XGIFConverter.swift */,
+				A3F81EF6CD0E8734ECE41D94 /* XPostDiscovery.swift */,
+				97091C46DA3EBDFFEFCC0BFD /* YouTubeDiscovery.swift */,
+				F129AE877106D56F9B493DB4 /* DylanDownloaderApp.swift */,
+				F3FD13786023C99802C598AD /* ContentView.swift */,
+				358F19BA0900DDE8FCB1C36D /* DownloadListView.swift */,
+				E5A73645687918559F510BD6 /* MediaBrowserView.swift */,
+				395D1B01DA42A18F5C5DCD96 /* SafariDownloadHelp.swift */,
+				8053A84F176909A3BDA00720 /* SystemBrowserView.swift */,
+				6325EE3638DB10D62B88681A /* UIComponents.swift */,
+				465FF44A4F193DFBA2D9611B /* PhotosPermissionFixture.swift */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C6EE10D8FA35B9441CD99CD7 /* PBXSourcesBuildPhase */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				70D5242A9B79DB80BBCBBA13 /* InstagramPostDiscovery.swift */,
+				AA2FA6937CA53B42F6702174 /* GIFFrameWriter.swift */,
+				68637DAD130026C7104C7109 /* MediaExperience.swift */,
+				8253367D172B286587515F24 /* Models.swift */,
+				03E79A2605856AEAD2F003A6 /* MediaDiscovery.swift */,
+				10EEC90B701A534D1AF15AC0 /* XPostDiscovery.swift */,
+				9ECD9442B2D60153A91B1787 /* YouTubeDiscovery.swift */,
+				3F3905C73E46B0465788BF55 /* DownloadStorage.swift */,
+				4F867F58C130794438D87BCB /* PageMediaDiscovery.swift */,
+				78A152612619D11EDEE23815 /* SharedLinkDiscovery.swift */,
+				FB751BFA5B5583ACF71CE1A6 /* SharedBrowserInput.swift */,
+				D5C26C6A91B07930F7000391 /* SafariPageRecovery.swift */,
+				0448CF5A040B6F3B2034903A /* MediaQuality.swift */,
+				E79B3CC122E3E018682E1392 /* PhotoLibrarySaver.swift */,
+				121963B3548B37AE2685670A /* XGIFConverter.swift */,
+				AC240BE4F3C595988FFCF706 /* VideoMetadata.swift */,
+				A2A6A255FCED71796C2B643D /* HLSPlaylist.swift */,
+				DC0E282A8501F2CA337D895E /* HLSVideoDownload.swift */,
+				C1A3162DDE586F0F61A29BD3 /* ActionViewController.swift */,
+				39631C42CFE4A1ACA265BF34 /* SafariDownloadTransfer.swift */,
+				8BA614B6CB784D2BD6280E29 /* SharePostBrowserViewController.swift */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		71BBE5851432192952A8061A /* PBXSourcesBuildPhase */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6091237A2AAF2F536BD0ED83 /* SafariWebExtensionHandler.swift */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		74E4851FCB755ACDB71D1905 /* PBXSourcesBuildPhase */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6152A5039B1632F34E6D5C06 /* ActionViewController.swift */,
+				B414278542CDFF9BFDB61413 /* SafariDownloadTransfer.swift */,
+				B649B4950DBECF7A97C868CE /* SharePostBrowserViewController.swift */,
+				B7AD79256C8B70C790020CB5 /* BrowserRuntimeTests.swift */,
+				EB081EE8B33B2A6384D00CB0 /* ExperienceIntegrationTests.swift */,
+				F81EDE83C89003FD50B832BA /* ExtensionActivationTests.swift */,
+				08ADE943E70D4E95D1D9AF02 /* HLSVariableFixtureMedia.swift */,
+				440A2D8B2C662CB9D551D61E /* HLSVideoDownloadTests.swift */,
+				21428A9513E5A3F3DC04CDD9 /* InstagramPhotoRuntimeTests.swift */,
+				EC2B19261BB093D616A8D8F0 /* PhotoLibrarySaveTests.swift */,
+				C780A803167C14462469B787 /* SafariRecoveryTests.swift */,
+				83CE1918D180929C2D52FD2A /* SharePostBrowserTests.swift */,
+				252F84E0FC56C385521D5228 /* SharePostRecoveryTests.swift */,
+				7060483FB9C90C069207FE6F /* ShareRequestEndingContext.swift */,
+				F33AECE5FA9EB70349562FB1 /* ShareTransferRecoveryTests.swift */,
+				FD475659B5155F8D0DBE45B5 /* XGIFConverterTests.swift */,
+				787386DFFED0E50BFFFE0A51 /* XPageScannerTests.swift */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D7039D7332B503B6B41B01A9 /* PBXSourcesBuildPhase */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				041F34FB95C79BC40598650E /* PhotosPermissionUITests.swift */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		/* End PBXSourcesBuildPhase section */
+		/* Begin PBXTargetDependency section */
+		03CA61CCC4DDA119822C8A14 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A8321DF22B3887A9A7922BFA /* KimikoCapture */;
+			targetProxy = 4A5B5AC429B5D60AAF60B640 /* PBXContainerItemProxy */;
+		};
+		CDF2BE88612FBCF5AFE448CA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = BBBED775942ACE1BDAA0B465 /* DylanDownloaderSafari */;
+			targetProxy = 7F581410D10916E002187C01 /* PBXContainerItemProxy */;
+		};
+		7448B76EC8DD66D4FC923589 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 8C1A045E96B998B40533C7FF /* DylanDownloader */;
+			targetProxy = 2E999BDEB9E5B2C57ABAE5CB /* PBXContainerItemProxy */;
+		};
+		BF5783DB1CBFCDB08FA6E7D1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 8C1A045E96B998B40533C7FF /* DylanDownloader */;
+			targetProxy = 64F46DBFFEDAB6A4A00F29C7 /* PBXContainerItemProxy */;
+		};
+		/* End PBXTargetDependency section */
+		/* Begin XCBuildConfiguration section */
+		95AA40661CB6DF07E4144EF2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = "5.0";
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+			};
+			name = Debug;
+		};
+		48E388F89E67E9BAF7A3445D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "28";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "DylanDownloader/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = "0.1.27";
+				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1";
+			};
+			name = Debug;
+		};
+		8CD34EFB584A4729B5201C36 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "28";
+				MARKETING_VERSION = "0.1.27";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "DylanDownloaderSafari/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader.safari-action";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Debug;
+		};
+		EB8C39234DD464B6522EC4CE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "28";
+				MARKETING_VERSION = "0.1.27";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "KimikoCapture/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader.video-helper";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = "18.0";
+			};
+			name = Debug;
+		};
+		9F540A30B6ADDFA14F9E45C1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader.browser-runtime-tests";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DylanDownloader.app/DylanDownloader";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				OTHER_SWIFT_FLAGS = "$(inherited) -D DYLAN_SHARE_RUNTIME_TESTS";
+			};
+			name = Debug;
+		};
+		B1B66CBF1BCE4463C589E3DC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader.photos-permission-ui-tests";
+				TEST_TARGET_NAME = DylanDownloader;
+				SKIP_INSTALL = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				SDKROOT = iphonesimulator;
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+			};
+			name = Debug;
+		};
+		65C6F64AAF575DB1ACED7604 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = "5.0";
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		B587014173B933F8583C60FC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "28";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "DylanDownloader/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = "0.1.27";
+				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1";
+			};
+			name = Release;
+		};
+		7A7DD88003C32E1B73BA360B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "28";
+				MARKETING_VERSION = "0.1.27";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "DylanDownloaderSafari/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader.safari-action";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Release;
+		};
+		084CEBC41E71D1826C58B656 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "28";
+				MARKETING_VERSION = "0.1.27";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "KimikoCapture/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader.video-helper";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = "18.0";
+			};
+			name = Release;
+		};
+		7422A736D0CE23B460B3027C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader.browser-runtime-tests";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DylanDownloader.app/DylanDownloader";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				OTHER_SWIFT_FLAGS = "$(inherited) -D DYLAN_SHARE_RUNTIME_TESTS";
+			};
+			name = Release;
+		};
+		2EA8EF3284F85E5B2BF0BA03 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader.photos-permission-ui-tests";
+				TEST_TARGET_NAME = DylanDownloader;
+				SKIP_INSTALL = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				SDKROOT = iphonesimulator;
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+			};
+			name = Release;
+		};
+		/* End XCBuildConfiguration section */
+		/* Begin XCConfigurationList section */
+		3F4E3252342126A3569A588E /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				95AA40661CB6DF07E4144EF2 /* Debug */,
+				65C6F64AAF575DB1ACED7604 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D05CC899DA8284C7AA07FB25 /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				48E388F89E67E9BAF7A3445D /* Debug */,
+				B587014173B933F8583C60FC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		9DD242F52E6DF9125CBB2A18 /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8CD34EFB584A4729B5201C36 /* Debug */,
+				7A7DD88003C32E1B73BA360B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AD110C8F001FB9E96831F0B8 /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EB8C39234DD464B6522EC4CE /* Debug */,
+				084CEBC41E71D1826C58B656 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A26D061AB35CC82A19C3738 /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9F540A30B6ADDFA14F9E45C1 /* Debug */,
+				7422A736D0CE23B460B3027C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		1960710426C5847894FA2A10 /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B1B66CBF1BCE4463C589E3DC /* Debug */,
+				2EA8EF3284F85E5B2BF0BA03 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		/* End XCConfigurationList section */
+	};
+	rootObject = 244210E48437B6556980A702 /* PBXProject */;
+}

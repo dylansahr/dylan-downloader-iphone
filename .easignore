@@ -1,0 +1,18 @@
+# Upload the native source and wrapper, never previous build products or caches.
+.git
+**/.git
+.github
+**/.github
+node_modules
+**/node_modules
+**/__pycache__
+**/.DS_Store
+**/.cache
+**/.swiftpm
+**/.build
+ios/build
+ios/dist
+eas-artifacts
+eas-build.log
+eas-failure-diagnostics.zip
+.eas-stage-*
