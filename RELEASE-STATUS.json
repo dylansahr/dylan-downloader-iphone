@@ -1,0 +1,27 @@
+{
+  "version": "0.1.27",
+  "build": "28",
+  "status": "apple-verified-unsigned-ipa",
+  "githubRunID": 41957349287,
+  "sourceCommit": "bd43f64733c0133271e4cec511b450fcb601f89b",
+  "ipaSHA256": "976a151d12b7a4330207b7cadf54f230ad92b8515cdcdc70496f4ffc5b5c0cb4",
+  "nativeTests": {
+    "expected": 101,
+    "executed": 101,
+    "skipped": 0,
+    "failures": 0,
+    "unexpectedFailures": 0
+  },
+  "portableTests": {
+    "expected": 151,
+    "executed": 151,
+    "skipped": 0,
+    "failures": 0,
+    "unexpectedFailures": 0
+  },
+  "nativeSourceSHA256": "611035a153310450f0efad49103db129978190d74ea7c745c649605495b38225",
+  "realXAccountSignInTested": false,
+  "physicalIPhoneTested": false,
+  "physicalChromeOrXHostTested": false,
+  "universalDownloaderClaimed": false
+}
