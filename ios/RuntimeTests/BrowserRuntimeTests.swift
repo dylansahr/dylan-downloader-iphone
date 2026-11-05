@@ -553,12 +553,20 @@ private final class RuntimeBrowser {
         <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
         <body><main>WEBKIT READINESS FIXTURE</main></body></html>
         """, baseURL: nil)
-        let ready = await waitUntil(timeout: 10) {
+        // On a fresh CI simulator WebContent may restart after the live
+        // probes. Keep a finite cold-start allowance without accepting an
+        // earlier page or skipping any of the layout/UA assertions.
+        let ready = await waitUntil(timeout: 30) {
             self.recorder.commits > previousCommits && !self.webView.isLoading
         }
         guard ready else {
             throw NSError(domain: "BrowserRuntimeHarness", code: 3,
                           userInfo: [NSLocalizedDescriptionKey: "The local WebKit readiness document did not finish loading."])
+        }
+        let exactFixture = try await evaluate("document.readyState === 'complete' && document.querySelector('main')?.textContent === 'WEBKIT READINESS FIXTURE'") as? Bool
+        guard exactFixture == true else {
+            throw NSError(domain: "BrowserRuntimeHarness", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "WebKit did not render the exact offline readiness fixture."])
         }
         RuntimeReport.stage(mode.rawValue, "local-readiness-document-ready")
     }
