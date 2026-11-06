@@ -15,7 +15,7 @@
     "dist",
     "node_modules"
   ],
-  "provenance": "New 0.1.28 implementation: multi-item original saving, normal Share completion, fuzzy activation matching, ordinary video-to-GIF conversion, separate X-route diagnostics, and efficient unchanged Photos imports. Awaiting the Apple build gate.",
+  "provenance": "New 0.1.28 implementation: multi-item original saving, normal Share completion, fuzzy activation matching, ordinary video-to-GIF conversion, separate X-route diagnostics, and efficient unchanged Photos imports. Awaiting the Apple build gate. The offline X scanner fixture uses a bounded 30-second cold-start allowance and verifies its unique document before scanning; no production retry bound or media assertion was relaxed.",
   "filesSHA256": {
     ".gitignore": "e0335ad8511c6d36bf78c6641f07aa861a6043dcde2ba140988645fb895bbc34",
     "BUILDING.md": "a32244b1a6be9da35fcb7ca104c39ba35c101145d0949ee18d7fec4d8b865a60",
@@ -96,7 +96,7 @@
     "RuntimeTests/ShareRequestEndingContext.swift": "61c210323689b72e39d5b6ec185ed71bfc70e23515ed606807724df5fd355ead",
     "RuntimeTests/ShareTransferRecoveryTests.swift": "eaed8984053723f0635602bcac713b1b1301ac2254e727aa37e7a417db9e3828",
     "RuntimeTests/XGIFConverterTests.swift": "37a63d6f608b082a80bc5f1d06a81fbf391c960692df59ea4980fec879598bd7",
-    "RuntimeTests/XPageScannerTests.swift": "3eeb8747283f1324b8fcee2c7bf1609b0988d2d7e6c0b40866ab4007517c3749",
+    "RuntimeTests/XPageScannerTests.swift": "6c8c0b9308b8b134d9cad0d0a5517b0671b28625dbb97c38e331dfb0be945f71",
     "Tests/CoreTests.swift": "1942290e84a60f5a21530bae8e1ff5827e63c780fb55b19d24ead896264b9d1b",
     "Tests/ExperienceTests.swift": "731b87fcb7394b2b92fbd4b1156ee7865a5f989fbd91615f5492a23dda85496a",
     "Tests/HLSPlaylistTests.swift": "bac560d8180623be06a6d522108d9357a118e8080b24faa7c92f39a1a75c3001",
@@ -123,5 +123,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "5fedda33a9cab9e293cbc0d1d0f1777ce5bc9cdbe64a1e1cb93fae9dd6a91760"
   },
-  "sourceTreeSHA256": "1a1367bf82fa7c09df11e90809d1dafe5dd7a009ead0c6b1e562ffff79c21a6f"
+  "sourceTreeSHA256": "40141f5284ac3d9d4647c6f6db83cb22c1a1cb15bb722c2b118d4867835215fa"
 }

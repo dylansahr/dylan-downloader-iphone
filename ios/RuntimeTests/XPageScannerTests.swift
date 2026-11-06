@@ -237,17 +237,30 @@ private final class XScannerFixture: NSObject, WKNavigationDelegate {
     func load(_ body: String, pageURL: URL? = nil) async throws {
         didFinish = false
         navigationError = nil
+        let fixtureID = UUID().uuidString
         let html = """
         <!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+        <meta name="kimiko-scanner-fixture" content="\(fixtureID)">
         <title>Local X scanner fixture</title></head><body>\(body)</body></html>
         """
         webView.loadHTMLString(html, baseURL: pageURL ?? URL(string: Self.page)!)
-        let deadline = Date().addingTimeInterval(10)
-        while !didFinish, navigationError == nil, Date() < deadline {
+        // A fresh WebContent process can take longer after the preceding
+        // browser fixtures. Allow the same finite cold-start bound as the
+        // offline readiness fixture, without accepting an earlier document.
+        let deadline = Date().addingTimeInterval(30)
+        while (!didFinish || webView.isLoading), navigationError == nil, Date() < deadline {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         if let navigationError { throw navigationError }
-        guard didFinish else { throw NSError(domain: "XScannerFixture", code: 2) }
+        guard didFinish, !webView.isLoading else {
+            throw NSError(domain: "XScannerFixture", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "The exact offline scanner fixture did not finish loading within 30 seconds."])
+        }
+        let exactDocument = try await evaluate("document.readyState === 'complete' && document.querySelector('meta[name=kimiko-scanner-fixture]')?.content === '\(fixtureID)'") as? Bool
+        guard exactDocument == true else {
+            throw NSError(domain: "XScannerFixture", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "WebKit did not render the exact requested scanner fixture."])
+        }
     }
 
     func scan() async throws -> [String: Any] {

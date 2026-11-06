@@ -22,4 +22,6 @@ Photos staging first tries a same-volume hard link and falls back to a byte copy
 
 Local project and resource checks pass. The Apple gate requires **105 native iOS runtime tests and 151 portable core tests**, plus separate Photos permission preparation. New or expanded checks cover real Photos imports of a video/GIF batch with exact byte readback, retry without duplicate saves, cancellation, choosing another item in the same controller, and GIF conversion from animation, ordinary-video and local-movie inputs. A native build and these tests are pending; there is no compiled 0.1.28 IPA yet.
 
+The first Apple test attempt stopped without publishing an IPA when the existing delayed-source fixture timed out loading its local WebKit page. Its offline load now allows a finite 30-second cold start and verifies a per-load document identifier before running the unchanged source and completion assertions. The full gate must pass from this new source.
+
 The manual private GitHub workflow at `.github/workflows/ios-private-build.yml` runs the full native gate before publishing the unsigned IPA and verification archive. It uses installed Xcode and an iPhone simulator without Expo. A passing simulator run does not establish real X sign-in, physical Share-menu visibility, personal signing or iPhone installation.
