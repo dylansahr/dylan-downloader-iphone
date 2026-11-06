@@ -1,4 +1,4 @@
-# Kimiko’s Downloader 0.1.28 / build 29 — source candidate
+# Kimiko’s Downloader 0.1.28 / build 29
 
 This update adds **Save all remaining originals to Photos** for a post with multiple detected files. The foreground Share screen downloads and saves each file in turn, marks completed items and skips them on a retry. **Choose another item from this post** returns to the chooser without closing the extension or asking Safari to share again. A cancelled transfer removes its partial private files; already completed Photos saves remain saved.
 
@@ -20,8 +20,20 @@ Photos staging first tries a same-volume hard link and falls back to a byte copy
 
 ## Validation status
 
-Local project and resource checks pass. The Apple gate requires **105 native iOS runtime tests and 151 portable core tests**, plus separate Photos permission preparation. New or expanded checks cover real Photos imports of a video/GIF batch with exact byte readback, retry without duplicate saves, cancellation, choosing another item in the same controller, and GIF conversion from animation, ordinary-video and local-movie inputs. A native build and these tests are pending; there is no compiled 0.1.28 IPA yet.
+The complete GitHub Actions Mac build passed **105 native iOS runtime tests and 151 portable core tests**, with zero failures or skips, plus one separate Photos permission preparation test. Xcode compiled new simulator and arm64 iPhone products for the app, Share extension, and Safari helper. The downloaded unsigned IPA was independently checked against its frozen native source, bundle metadata, capture resources, test evidence, and SHA-256 records.
 
-The first Apple test attempt stopped without publishing an IPA when the existing delayed-source fixture timed out loading its local WebKit page. Its offline load now allows a finite 30-second cold start and verifies a per-load document identifier before running the unchanged source and completion assertions. The full gate must pass from this new source.
+The new video/GIF batch fixture creates real Photos assets and reads back each original resource byte for byte. Other fixtures cover retry without repeating completed saves, cancellation, choosing another item in the same controller, ordinary Close completion, and real Photos GIF imports from animation, ordinary-video and local-movie inputs. Tests do not equate host-request completion with a Photos save.
 
-The manual private GitHub workflow at `.github/workflows/ios-private-build.yml` runs the full native gate before publishing the unsigned IPA and verification archive. It uses installed Xcode and an iPhone simulator without Expo. A passing simulator run does not establish real X sign-in, physical Share-menu visibility, personal signing or iPhone installation.
+The first run stopped without publishing an IPA because an existing delayed-source fixture timed out loading its offline WebKit document. The corrected fixture allows a finite 30-second cold start and verifies a per-load document identifier before running the same source and completion assertions. The complete gate then ran again from the corrected frozen source; no test was skipped.
+
+Real X account sign-in, persistence across actual Share-extension processes, physical Safari/Chrome/X Share availability, reported-post downloading, and iPhone installation still require phone testing. The WebKit session fixture uses an isolated persistent store and synthetic cookie. Its result does not establish that X will accept a particular real account or session, or that Safari will keep the app visible in its Share row.
+
+## Build and installation
+
+Source commit: `bacee6bb88fa6e30826bd77d612d80409c4e9603`.
+
+[Verified build run](https://github.com/Fureason/dylan-downloader-iphone/actions/runs/42287385958)
+
+The manual workflow at `.github/workflows/ios-private-build.yml` runs on a Mac with installed Xcode 26 or newer and a compatible iPhone simulator. It publishes an unsigned IPA and verification archive only after the complete native gate passes. It uses no Expo service or X API. Private-repository build capacity depends on the account’s included allowance and billing settings.
+
+Install the unsigned IPA with the existing AltStore signing setup and keep both extensions. If the IPA link cannot be downloaded, extract the Install ZIP in Files and select its IPA with AltStore’s + button. Confirm 0.1.28 (29) after installation. After a reset, set Share Favorites again and sign in separately within **Open X in Kimiko** when needed. Keep the foreground Share screen open during batch saving or conversion. Test repeated Close/reopen and Save/Done on the phone.

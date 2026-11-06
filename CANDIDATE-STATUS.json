@@ -1,9 +1,0 @@
-{
-  "version": "0.1.28",
-  "build": "29",
-  "status": "source-ready-apple-gate-pending",
-  "requiredNativeTests": 105,
-  "requiredCoreTests": 151,
-  "physicalShareSheetVisibilityTested": false,
-  "realXAccountSignInTested": false
-}
