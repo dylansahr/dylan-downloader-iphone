@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP_PREFIX = "Payload/DylanDownloader.app/"
 EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
 CAPTURE_PREFIX = APP_PREFIX + "PlugIns/KimikoCapture.appex/"
-VERSION = "0.1.27"
-BUILD = "28"
+VERSION = "0.1.28"
+BUILD = "29"
 
 
 def require(condition, message):
@@ -93,7 +93,7 @@ def validate(path):
         activation = attributes.get("NSExtensionActivationRule", {})
         require(isinstance(activation, dict)
                 and activation.get("NSExtensionActivationDictionaryVersion") == 2
-                and activation.get("NSExtensionActivationUsesStrictMatching") is True
+                and activation.get("NSExtensionActivationUsesStrictMatching") is False
                 and activation.get("NSExtensionActivationSupportsWebPageWithMaxCount") == 1
                 and activation.get("NSExtensionActivationSupportsText") is True
                 and set(activation) == {
@@ -103,7 +103,7 @@ def validate(path):
                 }
                 and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount") == 1
                 and activation.get("NSExtensionActivationSupportsMovieWithMaxCount") == 1,
-                "Share action must use strict version-2 matching for one webpage, web URL, or bounded text link, including mixed representations")
+                "Share action must use fuzzy version-2 matching for one webpage, web URL, or bounded text link, including mixed representations")
         require(APP_PREFIX + "Assets.car" in entries, "Compiled app asset catalog is missing")
         primary_icon = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
         require(primary_icon.get("CFBundleIconName") == "AppIcon"

@@ -1,6 +1,6 @@
 {
   "status": "passed-local-source-checks-only",
-  "version": "0.1.27",
+  "version": "0.1.28",
   "build": "28",
   "checksPassed": [
     "Generated Xcode project and source/resource references",

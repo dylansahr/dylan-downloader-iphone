@@ -96,7 +96,11 @@ enum PhotoLibrarySaver {
                                                     attributes: [.posixPermissions: 0o700])
             do {
                 let file = directory.appendingPathComponent(url.lastPathComponent)
-                try FileManager.default.copyItem(at: url, to: file)
+                // Completed downloads are immutable. A same-volume hard link
+                // keeps the import alive independently of cleanup without a
+                // second full-file copy. Other volumes fall back to byte copy.
+                do { try FileManager.default.linkItem(at: url, to: file) }
+                catch { try FileManager.default.copyItem(at: url, to: file) }
                 try Task.checkCancellation()
                 return (directory, file)
             } catch {

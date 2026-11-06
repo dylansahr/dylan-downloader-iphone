@@ -77,7 +77,7 @@ if [[ -e "$run_dir/Payload/DylanDownloader.app/embedded.mobileprovision" || -e "
   exit 1
 fi
 
-ipa_name='KimikosDownloader-0.1.27-unsigned.ipa'
+ipa_name='KimikosDownloader-0.1.28-unsigned.ipa'
 COPYFILE_DISABLE=1 /usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$run_dir/Payload" "$package_dir/$ipa_name"
 python3 scripts/inspect_ipa.py "$package_dir/$ipa_name"
 python3 scripts/write_build_record.py "$package_dir/$ipa_name" --run-directory "$run_dir"
@@ -86,7 +86,7 @@ python3 scripts/source_manifest.py check "$manifest"
 # Rename a complete directory on the same filesystem. A failed record or
 # checksum check leaves its staged files in the diagnostic directory, not dist.
 run_token="${run_dir##*.}"
-release_dir="$project_root/dist/KimikosDownloader-0.1.27-local-$(date -u +%Y%m%dT%H%M%SZ)-$run_token"
+release_dir="$project_root/dist/KimikosDownloader-0.1.28-local-$(date -u +%Y%m%dT%H%M%SZ)-$run_token"
 python3 - "$package_dir" "$release_dir" <<'PY'
 import os
 from pathlib import Path

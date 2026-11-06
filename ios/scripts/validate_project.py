@@ -253,7 +253,7 @@ def main():
         activation = attributes.get("NSExtensionActivationRule", {})
         require(isinstance(activation, dict)
                 and activation.get("NSExtensionActivationDictionaryVersion") == 2
-                and activation.get("NSExtensionActivationUsesStrictMatching") is True
+                and activation.get("NSExtensionActivationUsesStrictMatching") is False
                 and activation.get("NSExtensionActivationSupportsWebPageWithMaxCount") == 1
                 and activation.get("NSExtensionActivationSupportsText") is True
                 and set(activation) == {
@@ -263,7 +263,7 @@ def main():
                 }
                 and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount") == 1
                 and activation.get("NSExtensionActivationSupportsMovieWithMaxCount") == 1,
-                "The Share extension must use strict version-2 matching for one webpage, web URL, or bounded text link, including mixed representations.")
+                "The Share extension must use fuzzy version-2 matching for one webpage, web URL, or bounded text link, including mixed representations.")
         require("NSAppTransportSecurity" not in extension_info and "UIBackgroundModes" not in extension_info,
                 "The foreground Safari action must retain HTTPS defaults without background modes.")
         require(not list((ROOT / "DylanDownloaderSafari").glob("*.entitlements")),

@@ -31,6 +31,9 @@ final class SharePostBrowserViewController: UIViewController, WKNavigationDelega
     private var clearingSession = false
     private var resetNavigation: WKNavigation?
     private var resetDataStarted = false
+    private var lastSnapshot: PageMediaResult?
+    private var scanAttempts = 0
+    private var lastScanState = "not scanned"
 
     #if DYLAN_SHARE_RUNTIME_TESTS
     // Offline native fixtures use the actual controller, navigation policy and
@@ -54,6 +57,7 @@ final class SharePostBrowserViewController: UIViewController, WKNavigationDelega
     private let returnToPost = UIButton(type: .system)
     private let close = UIButton(type: .system)
     private let clearSignIn = UIButton(type: .system)
+    private let copyDiagnostics = UIButton(type: .system)
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let background = UIColor(red: 0.03, green: 0.10, blue: 0.14, alpha: 1)
     private let mint = UIColor(red: 0.70, green: 0.97, blue: 0.85, alpha: 1)
@@ -177,6 +181,10 @@ final class SharePostBrowserViewController: UIViewController, WKNavigationDelega
         clearSignIn.configuration?.title = "Clear Kimiko sign-in"
         clearSignIn.accessibilityIdentifier = "KimikoPostBrowserClearSignIn"
         clearSignIn.addTarget(self, action: #selector(clearSignInTapped), for: .touchUpInside)
+        copyDiagnostics.configuration = secondary
+        copyDiagnostics.configuration?.title = "Copy diagnostics"
+        copyDiagnostics.accessibilityIdentifier = "KimikoPostBrowserCopyDiagnostics"
+        copyDiagnostics.addTarget(self, action: #selector(copyBrowserDiagnostics), for: .touchUpInside)
 
         let titleRow = UIStackView(arrangedSubviews: [heading, spinner])
         titleRow.spacing = 10
@@ -186,7 +194,9 @@ final class SharePostBrowserViewController: UIViewController, WKNavigationDelega
         let secondaryRow = UIStackView(arrangedSubviews: [returnToPost, close])
         secondaryRow.spacing = 12
         secondaryRow.distribution = .fillProportionally
-        let footer = UIStackView(arrangedSubviews: [find, secondaryRow, clearSignIn])
+        let sessionRow = UIStackView(arrangedSubviews: [clearSignIn, copyDiagnostics])
+        sessionRow.distribution = .fillEqually
+        let footer = UIStackView(arrangedSubviews: [find, secondaryRow, sessionRow])
         footer.axis = .vertical
         footer.spacing = 2
         for item in [header, browser, footer] {
@@ -319,6 +329,8 @@ final class SharePostBrowserViewController: UIViewController, WKNavigationDelega
             return
         }
         let operationID = UUID()
+        scanAttempts += 1
+        lastScanState = "scanning"
         scanID = operationID
         scanning = true
         status.text = "Checking this post’s video…"
@@ -345,11 +357,13 @@ final class SharePostBrowserViewController: UIViewController, WKNavigationDelega
                           XPostDiscovery.postID(for: snapshot.pageURL) == self.postID else {
                         throw PageMediaDiscoveryError.invalidPayload
                     }
+                    self.lastSnapshot = snapshot
                     let media = snapshot.candidates.filter {
                         $0.sourcePageURL.flatMap { XPostDiscovery.postID(for: $0) } == self.postID
                             && ($0.kind == .image || $0.kind == .video || HLSDownloadPolicy.canDownload($0))
                     }
                     guard !media.isEmpty else {
+                        self.lastScanState = "no exposed source"
                         self.status.text = snapshot.xVideoCount > 0
                             ? "The video player is present, but its file is not exposed yet. Play it here, then tap Find media again."
                             : "This scan did not find the shared post’s video. Let the post finish loading, reveal or play its video, then try again."
@@ -361,13 +375,23 @@ final class SharePostBrowserViewController: UIViewController, WKNavigationDelega
                         capped: snapshot.capped, xVideoState: snapshot.xVideoState,
                         xVideoCount: snapshot.xVideoCount, xDiscovery: snapshot.xDiscovery)
                     let completion = self.onResult
+                    self.lastScanState = "source found"
                     self.stop()
                     completion?(selected)
                 } catch {
+                    self.lastScanState = "scanner failed or page changed"
                     self.status.text = "The page changed or could not be scanned. Return to the shared post, play its video, then try again."
                 }
             }
         }
+    }
+
+    @objc private func copyBrowserDiagnostics() {
+        let location = isOnSharedPost ? "shared post" : (webView?.url.map(XPostDiscovery.isLoginURL) == true ? "X sign-in page" : "other X page or not loaded")
+        UIPasteboard.general.string = DownloadDiagnostics.report(candidate: nil, sourceURL: postURL,
+            stage: "owned X browser", error: lastScanState, page: lastSnapshot)
+            + "\nBrowser: \(location); HTTP=\(mainResponseStatus.map { String($0) } ?? "unknown"); loading=\(loading); scans=\(scanAttempts)"
+        copyDiagnostics.configuration?.title = "Diagnostics copied"
     }
 
     @objc private func closeTapped() {

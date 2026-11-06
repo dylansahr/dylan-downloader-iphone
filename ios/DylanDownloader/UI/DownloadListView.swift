@@ -107,7 +107,7 @@ struct DownloadListView: View {
                                 canSaveToPhotos: fileURL.map(PhotoLibrarySaver.canSave) ?? false,
                                 isSavingToPhotos: photoSave.savingID == item.id || downloads.savingPhotoID == item.id,
                                 savedToPhotos: item.savedToPhotos == true || photoSave.savedIDs.contains(item.id),
-                                canConvertGIF: item.candidate.canConvertToGIF && fileURL?.pathExtension.lowercased() == "mp4",
+                                canConvertGIF: item.candidate.canConvertToGIF && fileURL.map { ["mp4", "mov", "m4v"].contains($0.pathExtension.lowercased()) } == true,
                                 photoSaveBusy: photoSave.savingID != nil || downloads.savingPhotoID != nil,
                                 saveToPhotos: { saveToPhotos(item) },
                                 saveAsGIF: { saveToPhotos(item, asGIF: true) },
@@ -123,7 +123,7 @@ struct DownloadListView: View {
                 DDInfoNote(
                     icon: "photo.on.rectangle",
                     title: "Save videos and GIFs to Photos",
-                    message: "Photos is the only export destination. Save an X GIF as its original MP4 (best color fidelity) or choose a looping GIF conversion. After Photos confirms the import, Kimiko’s Downloader removes its private temporary file."
+                    message: "Photos is the only export destination. Save the original file for unchanged quality, or choose an optional looping GIF conversion (up to 30 seconds; no audio). After Photos confirms the import, Kimiko’s Downloader removes its private temporary file."
                 )
                 .padding(.horizontal, 3)
             }

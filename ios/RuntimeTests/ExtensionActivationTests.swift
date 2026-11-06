@@ -36,7 +36,7 @@ final class ExtensionActivationTests: XCTestCase {
         // Apple's version 1 requires every offered asset type to be supported.
         // Version 2 permits a supported URL alongside unused preview formats.
         XCTAssertEqual(activation["NSExtensionActivationDictionaryVersion"] as? Int, 2)
-        XCTAssertEqual(activation["NSExtensionActivationUsesStrictMatching"] as? Bool, true)
+        XCTAssertEqual(activation["NSExtensionActivationUsesStrictMatching"] as? Bool, false)
         XCTAssertEqual(activation["NSExtensionActivationSupportsWebPageWithMaxCount"] as? Int, 1)
         XCTAssertEqual(activation["NSExtensionActivationSupportsWebURLWithMaxCount"] as? Int, 1)
         XCTAssertEqual(activation["NSExtensionActivationSupportsText"] as? Bool, true)
@@ -54,7 +54,7 @@ final class ExtensionActivationTests: XCTestCase {
                        "Safari and the app must ship the same reviewed scanner.")
         try attach(["fixtureOnly": true, "embeddedActionPresent": true, "dictionaryVersion": 2,
                     "extensionPoint": "com.apple.share-services", "iconSource": "containing-app", "appIconName": "AppIcon",
-                    "strictMatching": true, "webPageMaxCount": 1, "webURLMaxCount": 1, "supportsText": true, "supportsMovieFiles": true,
+                    "strictMatching": false, "webPageMaxCount": 1, "webURLMaxCount": 1, "supportsText": true, "supportsMovieFiles": true,
                     "preprocessingResourcesMatch": true, "physicalShareSheetVisibilityTested": false],
                    name: "share-action-configuration")
     }

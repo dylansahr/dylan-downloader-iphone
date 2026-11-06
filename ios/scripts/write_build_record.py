@@ -75,7 +75,7 @@ def release_fixture_evidence(directory):
         "share-action-configuration": {
             "embeddedActionPresent": True, "dictionaryVersion": 2,
             "extensionPoint": "com.apple.share-services", "iconSource": "containing-app",
-            "appIconName": "AppIcon", "strictMatching": True, "webPageMaxCount": 1,
+            "appIconName": "AppIcon", "strictMatching": False, "webPageMaxCount": 1,
             "webURLMaxCount": 1, "supportsText": True, "preprocessingResourcesMatch": True,
             "physicalShareSheetVisibilityTested": False,
         },
@@ -101,11 +101,15 @@ def release_fixture_evidence(directory):
         "x-poster-bound-master": {"masterRecovered": True, "signedURLPreserved": True, "playerShellCovered": True, "bothMediaFamiliesCovered": True},
         "x-resource-scope-reject": {"unrelatedRejected": True, "untrustedRejected": True, "childPlaylistsRejected": True, "partialMP4Rejected": True},
         "x-direct-source-minimal-read": {"directSourcePreserved": True, "timelineNotRead": True},
-        "share-empty-close-cancel": {"freshInvocations": 2, "cancelledOncePerInvocation": True, "falseSuccessfulCompletions": 0, "controllersReleased": True, "physicalSafariShareSheetTested": False},
+        "share-empty-close-complete": {"freshInvocations": 2, "completedOncePerInvocation": True, "photosSavesClaimed": 0, "controllersReleased": True, "physicalSafariShareSheetTested": False},
         "system-safari-app-route": {"systemSafariController": True, "standardShareControls": True, "twoOrdinarySpacesPackaged": True, "physicalHomeScreenAppearanceTested": False},
         "instagram-full-frame-safari": {"width": 1440, "height": 1920, "squarePreviewRejected": True, "signedURLUnchanged": True, "nonMediaTextOmitted": True},
         "photos-webp-full-frame": {"width": 16, "height": 24, "originalBytesPreserved": True, "originalFilenamePreserved": True},
-        "share-gif-photos-roundtrip": {"freshInvocations": 2, "framesPerGIF": 24, "photoAssetCreated": True, "gifResourceVerified": True, "originalMP4Preserved": True, "staysOpenUntilPhotosSuccess": True},
+        "share-batch-originals": {"itemsSaved": 2, "videoBytesUnchanged": True, "gifBytesUnchanged": True, "singleInvocation": True, "completedOnce": True},
+        "share-batch-retry": {"savedItems": 2, "firstRequests": 1, "secondRequests": 2, "alreadySavedNotRepeated": True},
+        "share-batch-cancel": {"savedItems": 1, "activeTransferStopped": True, "temporaryFilesRemoved": True, "completedOnce": True},
+        "share-save-another": {"itemsSaved": 2, "sameController": True, "alreadySavedDisabled": True, "reshareRequired": False},
+        "share-gif-photos-roundtrip": {"freshInvocations": 3, "framesPerGIF": 24, "photoAssetCreated": True, "gifResourceVerified": True, "originalMP4Preserved": True, "staysOpenUntilPhotosSuccess": True, "ordinaryVideoConversionVerified": True, "sharedLocalVideoConverted": True},
         "chrome-link-auth-browser": {"linkOnlyInput": True, "originalURLRequested": True, "ownedPageReturnedToSaveScreen": True, "extraPublicLookups": 0, "hostLoginImported": False, "actualChromeHostTested": False},
         "share-selection-stable-layout": {"reselectionCount": 5, "previewLoads": 1, "saveButtonFrameUnchanged": True, "animationRemainsSelected": True},
         "x-gif-conversion": {"frames": 24, "width": 160, "height": 90, "loopCount": 0,
@@ -252,7 +256,7 @@ def local_evidence(run_directory, root):
     driver = json.loads((runtime / "driver-summary.json").read_text())
     native_log_path = runtime / "xcodebuild-browser-runtime.log"
     native_text = native_log_path.read_text(errors="replace")
-    native_summary = source_manifest.xctest_summary(native_text, 101, "native runtime")
+    native_summary = source_manifest.xctest_summary(native_text, 105, "native runtime")
     require_fields(driver, {
         "runID": manifest["runID"], "sourceTreeSHA256": manifest["sourceTreeSHA256"],
         "logSHA256": file_digest(native_log_path), "testSummary": native_summary,

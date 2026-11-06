@@ -142,6 +142,12 @@ final class SharePostBrowserTests: XCTestCase {
         try await fixture.waitUntil { find.isEnabled }
         XCTAssertTrue(fixture.results.pages.isEmpty)
         XCTAssertTrue(try fixture.status().text?.contains("player is present") ?? false)
+        try fixture.button("KimikoPostBrowserCopyDiagnostics").sendActions(for: .touchUpInside)
+        let diagnostic = try XCTUnwrap(UIPasteboard.general.string)
+        XCTAssertTrue(diagnostic.contains("Stage: owned X browser"))
+        XCTAssertTrue(diagnostic.contains("scans=1"))
+        XCTAssertTrue(diagnostic.contains("Players detected: 1"))
+        XCTAssertFalse(diagnostic.contains(SharePostBrowserFixture.page.absoluteString))
         let browser = try fixture.browser()
         let completedNavigation = try XCTUnwrap(fixture.controller.fixtureActiveNavigation)
         let cancellation = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)

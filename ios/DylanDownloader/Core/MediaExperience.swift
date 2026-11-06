@@ -6,7 +6,7 @@ extension MediaCandidate {
         animated == true || XPostDiscovery.isGIFVideoURL(url) ||
             url.pathExtension.lowercased() == "gif" || DownloadPolicy.mime(mimeType) == "image/gif"
     }
-    var canConvertToGIF: Bool { isAnimation && (kind == .video || kind == .stream) }
+    var canConvertToGIF: Bool { kind == .video || HLSDownloadPolicy.canDownload(self) }
     static func checkedPreview(_ raw: String?) -> URL? {
         guard let raw, let url = try? MediaDiscovery.validatedURL(raw), url.scheme == "https" else { return nil }
         return url

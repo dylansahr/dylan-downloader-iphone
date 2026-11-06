@@ -319,10 +319,10 @@ expected = {
     'shared-page-with-previews', 'shared-previews-rejected', 'shared-chrome-file-fallback',
     'x-gif-conversion', 'x-gif-cancellation', 'x-gif-bounded-memory', 'x-gif-mid-conversion-cancel',
     'system-safari-app-route', 'instagram-full-frame-safari', 'photos-webp-full-frame',
-    'share-gif-photos-roundtrip', 'chrome-link-auth-browser', 'share-selection-stable-layout',
+    'share-batch-originals', 'share-batch-retry', 'share-batch-cancel', 'share-save-another', 'share-gif-photos-roundtrip', 'chrome-link-auth-browser', 'share-selection-stable-layout',
     'shared-native-text-link', 'shared-native-text-precedence', 'shared-native-text-rejected',
     'shared-native-text-bounds', 'shared-native-text-cancellation',
-    'share-transfer-recovery', 'share-extension-cancel', 'share-extension-retry', 'share-empty-close-cancel', 'x-late-hls-source', 'x-poster-bound-master', 'x-resource-scope-reject', 'x-direct-source-minimal-read', 'x-container-poster-recovery', 'x-resource-failure-evidence', 'x-capture-empty-timeline', 'x-capture-hook-transparency', 'x-capture-scope-rejection', 'x-capture-bounds-navigation',
+    'share-transfer-recovery', 'share-extension-cancel', 'share-extension-retry', 'share-empty-close-complete', 'x-late-hls-source', 'x-poster-bound-master', 'x-resource-scope-reject', 'x-direct-source-minimal-read', 'x-container-poster-recovery', 'x-resource-failure-evidence', 'x-capture-empty-timeline', 'x-capture-hook-transparency', 'x-capture-scope-rejection', 'x-capture-bounds-navigation',
     'share-post-lookup-recovery', 'share-post-reopen', 'share-post-cancel', 'share-post-lookup-policy',
     'share-safari-page-handoff',
     'share-post-browser', 'share-post-browser-media', 'share-post-browser-ownership',
@@ -341,7 +341,7 @@ driver_status = status if status else (1 if missing else 0)
 test_summary = None
 summary_error = None
 try:
-    test_summary = source_manifest.xctest_summary(text, 101 if scheme == 'BrowserRuntimeDiagnostics' else 97, 'native runtime')
+    test_summary = source_manifest.xctest_summary(text, 105 if scheme == 'BrowserRuntimeDiagnostics' else 101, 'native runtime')
 except ValueError as error:
     summary_error = str(error)
     driver_status = driver_status or 1

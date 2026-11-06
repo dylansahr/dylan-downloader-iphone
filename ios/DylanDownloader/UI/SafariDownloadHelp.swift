@@ -79,7 +79,7 @@ struct SafariDownloadHelp: View {
                     DDInfoNote(
                         icon: "square.and.arrow.up",
                         title: "Find the Kimiko plushie in Share",
-                        message: "Open the iPhone’s Share menu and look in the horizontal row of app icons for Kimiko’s Downloader or Save with Kimiko. If it is missing, swipe left across that row → More → Edit, then enable Kimiko’s Downloader and add it to Favorites. This option is in the app row, above the list of actions."
+                        message: "Open the iPhone’s Share menu and look in the horizontal row of app icons for Kimiko’s Downloader or Save with Kimiko. If it is missing, swipe left across that row → More → Edit, then enable Kimiko’s Downloader and add it to Favorites. Drag Kimiko near the top of Favorites. Repeat this setup in each app after reinstalling. The Safari helper setting and Share Favorites are separate."
                     )
                     Button("Check this installation again") {
                         installation = SafariShareInstallation.status()
@@ -108,7 +108,7 @@ struct SafariDownloadHelp: View {
                     DDInfoNote(
                         icon: "3.circle",
                         title: "Download to Photos",
-                        message: "Choose the video or GIF and tap Download to Photos. Keep this window open and allow Kimiko’s Downloader to add it when asked. Wait for Saved to Photos. For an X GIF, choose the original MP4 or Save as animated GIF. Only Photos is used as the destination."
+                        message: "Choose the video or GIF and tap Download to Photos. Keep this window open and allow Kimiko’s Downloader to add it when asked. Wait for Saved to Photos. Use Save all to save the remaining items in this post, or Convert video to GIF for an optional conversion. Only Photos is used as the destination."
                     )
                     DDInfoNote(
                         icon: "link",
@@ -123,7 +123,7 @@ struct SafariDownloadHelp: View {
                     DDInfoNote(
                         icon: "info.circle",
                         title: "Keep the source quality",
-                        message: "Complete videos and GIFs are added to Photos from their original downloaded file. Supported streams are assembled without re-encoding. GIF files retain animation. X GIFs can stay MP4 for best color fidelity or be converted to true GIFs using 256 colors per frame. Some sources and formats still cannot be saved."
+                        message: "Complete videos and GIFs are added to Photos from their original downloaded file. Supported streams are assembled without re-encoding. GIF files retain animation. Keep videos in their original format for unchanged source quality. Optional video-to-GIF conversion has no audio, uses 256 colors per frame, rounds timing and changes file size. Some sources and formats still cannot be saved."
                     )
                     Text("If Kimiko’s Downloader is still absent from More → Edit, import the complete update again and keep its extension. The app cannot switch on a Share option inside iOS for you.")
                         .font(.footnote)

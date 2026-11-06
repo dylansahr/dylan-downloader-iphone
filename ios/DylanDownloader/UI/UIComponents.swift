@@ -138,7 +138,7 @@ extension MediaCandidate {
     }
 
     var ddTypeLabel: String {
-        if canConvertToGIF { return "X GIF · MP4 original" }
+        if isAnimation && (kind == .video || kind == .stream) { return "Animation · video original" }
         if url.pathExtension.lowercased() == "gif" || mimeType?.lowercased() == "image/gif" { return "GIF image" }
         let format = formatLabel
         return format.caseInsensitiveCompare(kind.ddLabel) == .orderedSame

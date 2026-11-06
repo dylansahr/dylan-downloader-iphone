@@ -99,7 +99,7 @@ final class ShareTransferRecoveryTests: XCTestCase {
         XCTAssertTrue(fixture.isEmpty)
         XCTAssertEqual(fixture.requestCount, 1)
         primary.sendActions(for: .touchUpInside)
-        try await waitUntil { primary.configuration?.title == "Save to Photos" && primary.isEnabled }
+        try await waitUntil { primary.configuration?.title == "Save original to Photos" && primary.isEnabled }
         XCTAssertEqual(fixture.requestCount, 2)
         XCTAssertEqual(fixture.inputReadCount, 1)
         XCTAssertNil(try? button("SafariSaveToFiles", in: view), "Photos-only should have no Files action")
@@ -115,7 +115,7 @@ final class ShareTransferRecoveryTests: XCTestCase {
     }
 
     @MainActor
-    func testClosingEmptySharesCancelsTheHostOnceAndAllowsAFreshInvocation() async throws {
+    func testClosingEmptySharesCompletesTheHostOnceWithoutReportingAPhotosSave() async throws {
         for _ in 0..<2 {
             let context = ShareRequestEndingContext()
             let item = NSExtensionItem()
@@ -136,16 +136,125 @@ final class ShareTransferRecoveryTests: XCTestCase {
             let close = try button("SafariDownloadClose", in: view)
             close.sendActions(for: .touchUpInside)
             close.sendActions(for: .touchUpInside)
-            XCTAssertEqual(context.completions, 0)
-            XCTAssertEqual(context.cancellationErrors.count, 1)
-            XCTAssertEqual(context.cancellationErrors.first?.domain, NSCocoaErrorDomain)
-            XCTAssertEqual(context.cancellationErrors.first?.code, NSUserCancelledError)
+            XCTAssertEqual(context.completions, 1)
+            XCTAssertTrue(context.cancellationErrors.isEmpty)
             controller = nil
             try await waitUntil { released == nil }
         }
-        report("share-empty-close-cancel", ["freshInvocations": 2, "cancelledOncePerInvocation": true,
-            "falseSuccessfulCompletions": 0, "controllersReleased": true,
+        report("share-empty-close-complete", ["freshInvocations": 2, "completedOncePerInvocation": true,
+            "photosSavesClaimed": 0, "controllersReleased": true,
             "physicalSafariShareSheetTested": false])
+    }
+
+    @MainActor
+    func testBatchFailureRetriesOnlyTheUnsavedOriginal() async throws {
+        let first = try ShareTransferFixture(responses: [.reply(200)])
+        let second = try ShareTransferFixture(responses: [.reply(503), .reply(200)])
+        defer { first.cleanup(); second.cleanup() }
+        let controller = batchController([first, second])
+        var saves = 0
+        controller.fixtureSaveOriginal = { file in
+            XCTAssertEqual(try Data(contentsOf: file), ShareTransferFixture.gif)
+            saves += 1
+            return UUID().uuidString
+        }
+        controller.loadViewIfNeeded()
+        let all = try button("SafariSaveAll", in: controller.view)
+        try await waitUntil { !all.isHidden && all.isEnabled }
+        all.sendActions(for: .touchUpInside)
+        let primary = try button("SafariDownloadPrimary", in: controller.view)
+        try await waitUntil { primary.configuration?.title == "Try download again" && primary.isEnabled }
+        XCTAssertEqual(saves, 1)
+        XCTAssertEqual(first.requestCount, 1)
+        XCTAssertEqual(second.requestCount, 1)
+        primary.sendActions(for: .touchUpInside)
+        let close = try button("SafariDownloadClose", in: controller.view)
+        try await waitUntil { close.configuration?.title == "Done" }
+        XCTAssertEqual(saves, 2)
+        XCTAssertEqual(first.requestCount, 1, "Retry must not download or save the first original again.")
+        XCTAssertEqual(second.requestCount, 2)
+        XCTAssertTrue(first.isEmpty)
+        report("share-batch-retry", ["savedItems": 2, "firstRequests": 1, "secondRequests": 2,
+            "alreadySavedNotRepeated": true])
+    }
+
+    @MainActor
+    func testClosingABatchCancelsItsActiveTransferAndCompletesOnce() async throws {
+        let started = expectation(description: "Second batch file started")
+        let stopped = expectation(description: "Second batch file stopped")
+        let first = try ShareTransferFixture(responses: [.reply(200)])
+        let second = try ShareTransferFixture(responses: [.stall(started, stopped)])
+        defer { first.cleanup(); second.cleanup() }
+        let controller = batchController([first, second])
+        let context = ShareRequestEndingContext()
+        controller.fixtureEndingContext = context
+        var saves = 0
+        controller.fixtureSaveOriginal = { _ in saves += 1; return UUID().uuidString }
+        controller.loadViewIfNeeded()
+        let all = try button("SafariSaveAll", in: controller.view)
+        try await waitUntil { !all.isHidden && all.isEnabled }
+        all.sendActions(for: .touchUpInside)
+        await fulfillment(of: [started], timeout: 5)
+        let close = try button("SafariDownloadClose", in: controller.view)
+        close.sendActions(for: .touchUpInside)
+        close.sendActions(for: .touchUpInside)
+        await fulfillment(of: [stopped], timeout: 5)
+        XCTAssertEqual(saves, 1)
+        XCTAssertEqual(context.completions, 1)
+        XCTAssertTrue(context.cancellationErrors.isEmpty)
+        XCTAssertTrue(first.isEmpty)
+        report("share-batch-cancel", ["savedItems": 1, "activeTransferStopped": true,
+            "temporaryFilesRemoved": true, "completedOnce": true])
+    }
+
+    @MainActor
+    func testAnotherOriginalCanBeSavedWithoutClosingOrRereadingTheShare() async throws {
+        let first = try ShareTransferFixture(responses: [.reply(200)])
+        let second = try ShareTransferFixture(responses: [.reply(200)])
+        defer { first.cleanup(); second.cleanup() }
+        let controller = batchController([first, second])
+        var saves = 0
+        controller.fixtureSaveOriginal = { _ in saves += 1; return UUID().uuidString }
+        controller.loadViewIfNeeded()
+        let firstChoice = try await waitForChoice(controller)
+        firstChoice.sendActions(for: .touchUpInside)
+        let primary = try button("SafariDownloadPrimary", in: controller.view)
+        primary.sendActions(for: .touchUpInside)
+        try await waitUntil { primary.configuration?.title == "Choose another item from this post" && primary.isEnabled }
+        primary.sendActions(for: .touchUpInside)
+        XCTAssertFalse(firstChoice.isEnabled)
+        XCTAssertTrue(try button("SafariMediaChoice1", in: controller.view).isEnabled)
+        primary.sendActions(for: .touchUpInside)
+        let close = try button("SafariDownloadClose", in: controller.view)
+        try await waitUntil { close.configuration?.title == "Done" }
+        XCTAssertEqual(saves, 2)
+        XCTAssertEqual(first.requestCount, 1)
+        XCTAssertEqual(second.requestCount, 1)
+        report("share-save-another", ["itemsSaved": 2, "sameController": true,
+            "alreadySavedDisabled": true, "reshareRequired": false])
+    }
+
+    @MainActor
+    private func batchController(_ fixtures: [ShareTransferFixture]) -> ActionViewController {
+        let controller = ActionViewController()
+        let item = NSExtensionItem()
+        let page = URL(string: "https://example.test/batch")!
+        item.attachments = [NSItemProvider(item: page as NSURL, typeIdentifier: UTType.url.identifier)]
+        controller.fixtureSharedItems = [item]
+        controller.fixtureSessionConfiguration = fixtures[0].configuration()
+        controller.fixtureTemporaryDirectory = fixtures[0].directory
+        controller.fixturePreviewLoader = { _ in nil }
+        controller.fixtureSharedLinkLookup = { url in
+            PageMediaResult(pageURL: url, candidates: fixtures.map(\.candidate), mode: .generic,
+                            explanation: "Two synthetic originals", capped: false)
+        }
+        return controller
+    }
+
+    @MainActor
+    private func waitForChoice(_ controller: ActionViewController) async throws -> UIButton {
+        try await waitUntil { (try? self.button("SafariMediaChoice0", in: controller.view)) != nil }
+        return try button("SafariMediaChoice0", in: controller.view)
     }
 
     @MainActor

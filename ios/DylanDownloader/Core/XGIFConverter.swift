@@ -12,7 +12,7 @@ enum XGIFConverter {
         case notMovie, noVideo, tooLong, tooManyFrames, tooLarge, decodeFailed, encodeFailed
         var errorDescription: String? {
             switch self {
-            case .notMovie: return "Only a downloaded MP4 animation can be converted to GIF."
+            case .notMovie: return "Download an MP4, MOV or M4V video before converting it to GIF."
             case .noVideo: return "The video does not contain readable picture frames."
             case .tooLong: return "This animation exceeds the 30-second GIF conversion limit. Its original MP4 remains available."
             case .tooManyFrames: return "This animation exceeds the 1,500-frame GIF conversion limit. Its original MP4 remains available."
@@ -32,7 +32,7 @@ enum XGIFConverter {
     static func convert(_ mp4: URL, into directory: URL? = nil,
                         progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Result {
         try Task.checkCancellation()
-        guard mp4.isFileURL, mp4.pathExtension.lowercased() == "mp4" else { throw ConversionError.notMovie }
+        guard mp4.isFileURL, ["mp4", "mov", "m4v"].contains(mp4.pathExtension.lowercased()) else { throw ConversionError.notMovie }
         let outputDirectory = directory ?? FileManager.default.temporaryDirectory
         let conversion = Task.detached(priority: .userInitiated) { () async throws -> Result in
             try Task.checkCancellation()

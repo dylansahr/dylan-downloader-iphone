@@ -164,7 +164,7 @@ private struct AddLinkView: View {
                     browserButton
                 }
 
-                Text("Original quality is saved to Photos. Recognized animations also offer an optional GIF conversion.")
+                Text("Original quality is saved to Photos. Videos also offer an optional GIF conversion.")
                     .font(.footnote)
                     .foregroundStyle(DDTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -284,8 +284,8 @@ private struct AddLinkView: View {
             if candidates.contains(where: { $0.canConvertToGIF }) {
                 DDInfoNote(
                     icon: "play.rectangle",
-                    title: "X GIF · original MP4 available",
-                    message: "X serves this animation as an MP4. Download it, then choose Save original MP4 or Save as GIF in Downloads. GIF conversion changes colors and rounds frame timing."
+                    title: "Video original or converted GIF",
+                    message: "Save the original for unchanged quality. Optional GIF conversion supports up to 30 seconds and 1,500 frames, changes colors and timing, and removes audio."
                 )
             }
             Button {

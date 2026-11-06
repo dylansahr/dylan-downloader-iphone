@@ -6,7 +6,10 @@ final class ExperienceTests: XCTestCase {
     func testAnimationMetadataRecognizesNonstandardMP4WithoutGuessingNormalVideos() {
         let url = URL(string: "https://video.twimg.com/ext_tw_video/clip.mp4")!
         XCTAssertTrue(MediaCandidate(url: url, title: "Animation", kind: .video, animated: true).canConvertToGIF)
-        XCTAssertFalse(MediaCandidate(url: url, title: "Ordinary video", kind: .video).canConvertToGIF)
+        let ordinary = MediaCandidate(url: url, title: "Ordinary video", kind: .video)
+        XCTAssertTrue(ordinary.canConvertToGIF)
+        XCTAssertFalse(ordinary.isAnimation, "Conversion eligibility must not mislabel a normal video as an animation.")
+        XCTAssertFalse(MediaCandidate(url: URL(string: "https://example.test/a.jpg")!, title: "Photo", kind: .image).canConvertToGIF)
     }
     func testLookupDiagnosticsKeepHostAndMarkUnidentifiedAnimationUnknown() {
         let source = URL(string: "https://x.com/fixture/status/123456789?token=PRIVATE")!

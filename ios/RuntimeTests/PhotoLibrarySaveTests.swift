@@ -96,18 +96,29 @@ final class PhotoLibrarySaveTests: XCTestCase {
     }
 
     @MainActor
-    func testShareGIFButtonCreatesRealPhotosGIFOnTwoFreshInvocations() async throws {
+    func testShareGIFButtonConvertsAnimationsOrdinaryVideosAndSharedMoviesIntoPhotos() async throws {
         try await requireFixtureLibraryAccess()
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }
         let movie = try await fixture.download()
         let original = try Data(contentsOf: movie)
-        let remote = URL(string: "https://video.twimg.com/tweet_video/controlled-photos.mp4")!
+        let remote = URL(string: "https://video.twimg.com/ext_tw_video/fixture/pu/vid/controlled-photos.mp4")!
         HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
         let pageURL = URL(string: "https://x.com/fixture/status/123456789")!
-        for _ in 0..<2 {
+        for inputKind in 0..<3 {
+            let animation = inputKind == 0
             let item = NSExtensionItem()
-            item.attachments = [NSItemProvider(item: pageURL as NSURL, typeIdentifier: UTType.url.identifier)]
+            if inputKind == 2 {
+                let provider = NSItemProvider()
+                provider.registerFileRepresentation(forTypeIdentifier: UTType.mpeg4Movie.identifier,
+                    fileOptions: [], visibility: .all) { completion in
+                    completion(movie, false, nil)
+                    return nil
+                }
+                item.attachments = [provider]
+            } else {
+                item.attachments = [NSItemProvider(item: pageURL as NSURL, typeIdentifier: UTType.url.identifier)]
+            }
             let controller = ActionViewController()
             let ending = ShareRequestEndingContext()
             controller.fixtureEndingContext = ending
@@ -117,7 +128,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
             controller.fixtureSessionConfiguration = config
             controller.fixtureSharedLinkLookup = { url in
                 PageMediaResult(pageURL: url, candidates: [MediaCandidate(url: remote, title: "Controlled animation", kind: .video,
-                    sourcePageURL: url, animated: true)], mode: .xPost, explanation: "Controlled animation", capped: false)
+                    sourcePageURL: url, animated: animation)], mode: .xPost, explanation: "Controlled video", capped: false)
             }
             controller.loadViewIfNeeded()
             let gif = try shareButton("SafariSaveAsGIF", in: controller.view)
@@ -139,9 +150,62 @@ final class PhotoLibrarySaveTests: XCTestCase {
             XCTAssertEqual(ending.completions, 1)
             XCTAssertTrue(ending.cancellationErrors.isEmpty)
         }
-        report("share-gif-photos-roundtrip", ["freshInvocations": 2, "framesPerGIF": 24,
+        report("share-gif-photos-roundtrip", ["freshInvocations": 3, "framesPerGIF": 24,
             "photoAssetCreated": true, "gifResourceVerified": true, "originalMP4Preserved": true,
-            "staysOpenUntilPhotosSuccess": true])
+            "staysOpenUntilPhotosSuccess": true, "ordinaryVideoConversionVerified": true, "sharedLocalVideoConverted": true])
+    }
+
+    @MainActor
+    func testShareBatchSavesVideoAndGIFOriginalBytesInOneInvocation() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let movie = try await fixture.download()
+        let videoBytes = try Data(contentsOf: movie)
+        let gifBytes = try XCTUnwrap(Data(base64Encoded: Self.gif))
+        let urls = [URL(string: "https://media.example.test/batch-\(UUID().uuidString).mp4")!,
+                    URL(string: "https://media.example.test/batch-\(UUID().uuidString).gif")!]
+        HLSFixtureURLProtocol.register(.data(videoBytes, status: 200, headers: ["Content-Type": "video/mp4"]), for: urls[0])
+        HLSFixtureURLProtocol.register(.data(gifBytes, status: 200, headers: ["Content-Type": "image/gif"]), for: urls[1])
+        let page = URL(string: "https://example.test/batch")!
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: page as NSURL, typeIdentifier: UTType.url.identifier)]
+        let controller = ActionViewController()
+        let context = ShareRequestEndingContext()
+        controller.fixtureEndingContext = context
+        controller.fixtureSharedItems = [item]
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HLSFixtureURLProtocol.self]
+        controller.fixtureSessionConfiguration = config
+        controller.fixtureTemporaryDirectory = fixture.directory
+        controller.fixtureSharedLinkLookup = { url in
+            PageMediaResult(pageURL: url, candidates: [
+                MediaCandidate(url: urls[0], title: "Video", kind: .video, sourcePageURL: url),
+                MediaCandidate(url: urls[1], title: "GIF", kind: .image, sourcePageURL: url)
+            ], mode: .generic, explanation: "Two original files", capped: false)
+        }
+        controller.loadViewIfNeeded()
+        let all = try shareButton("SafariSaveAll", in: controller.view)
+        let deadline = Date().addingTimeInterval(25)
+        while all.isHidden, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertFalse(all.isHidden)
+        all.sendActions(for: .touchUpInside)
+        let close = try shareButton("SafariDownloadClose", in: controller.view)
+        while close.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(close.configuration?.title, "Done")
+        XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, 2)
+        guard controller.fixtureSavedPhotoIdentifiers.count == 2 else { return }
+        let video = try await readOriginal(controller.fixtureSavedPhotoIdentifiers[0], type: .video, directory: fixture.directory)
+        let gif = try await readOriginal(controller.fixtureSavedPhotoIdentifiers[1], type: .photo, directory: fixture.directory)
+        XCTAssertEqual(video.2, videoBytes)
+        XCTAssertEqual(gif.2, gifBytes)
+        XCTAssertEqual(context.completions, 0, "The user can inspect the completed batch before closing.")
+        close.sendActions(for: .touchUpInside)
+        close.sendActions(for: .touchUpInside)
+        XCTAssertEqual(context.completions, 1)
+        XCTAssertTrue(context.cancellationErrors.isEmpty)
+        report("share-batch-originals", ["itemsSaved": 2, "videoBytesUnchanged": true,
+            "gifBytesUnchanged": true, "singleInvocation": true, "completedOnce": true])
     }
 
     @MainActor

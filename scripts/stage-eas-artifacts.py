@@ -13,8 +13,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 NATIVE = ROOT / "ios"
-IPA_NAME = "KimikosDownloader-0.1.27-unsigned.ipa"
-EVIDENCE_NAME = "KimikosDownloader-0.1.27-verification.zip"
+IPA_NAME = "KimikosDownloader-0.1.28-unsigned.ipa"
+EVIDENCE_NAME = "KimikosDownloader-0.1.28-verification.zip"
 EXCLUDED = {".git", ".github", ".build", "build", "dist", "node_modules",
             "__pycache__", ".cache", ".swiftpm", ".DS_Store"}
 
@@ -35,8 +35,8 @@ def regular_file(path):
 
 def check_native_copy():
     manifest = json.loads(regular_file(ROOT / "native-copy-manifest.json").read_text())
-    if (manifest.get("schemaVersion") != 1 or manifest.get("nativeVersion") != "0.1.27"
-            or manifest.get("nativeBuild") != "28"
+    if (manifest.get("schemaVersion") != 1 or manifest.get("nativeVersion") != "0.1.28"
+            or manifest.get("nativeBuild") != "29"
             or set(manifest.get("excludedNames", [])) != EXCLUDED):
         raise ValueError("Invalid native copy manifest.")
     if NATIVE.is_symlink() or not NATIVE.is_dir():
@@ -86,7 +86,7 @@ def stage():
     destination = ROOT / "eas-artifacts"
     if destination.exists() or destination.is_symlink():
         raise ValueError("Artifact staging already exists; refusing to replace it.")
-    releases = sorted((NATIVE / "dist").glob("KimikosDownloader-0.1.27-local-*"))
+    releases = sorted((NATIVE / "dist").glob("KimikosDownloader-0.1.28-local-*"))
     if len(releases) != 1 or releases[0].is_symlink() or not releases[0].is_dir():
         raise ValueError("Exactly one completed native release from this fresh build is required.")
     release = releases[0]
@@ -95,7 +95,7 @@ def stage():
     manifest_path = regular_file(release / "source-manifest.json")
     checksums = regular_file(release / "SHA256SUMS")
     ipa_digest = digest(ipa)
-    if (record.get("version") != "0.1.27" or record.get("build") != "28"
+    if (record.get("version") != "0.1.28" or record.get("build") != "29"
             or record.get("signed") is not False or record.get("artifact") != IPA_NAME
             or record.get("sha256") != ipa_digest
             or checksums.read_text() != ipa_digest + "  " + IPA_NAME + "\n"):
