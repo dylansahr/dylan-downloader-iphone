@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import UniformTypeIdentifiers
 import SafariServices
 import WebKit
 @testable import DylanDownloader
@@ -7,14 +8,23 @@ import WebKit
 final class InstagramPhotoRuntimeTests: XCTestCase {
     @MainActor
     func testAppSafariRouteUsesSystemControlsAndSpacedDisplayName() throws {
+        let clipboard = UIPasteboard.withUniqueName()
+        defer { UIPasteboard.remove(withName: clipboard.name) }
+        let source = "https://x.com/fixture/status/123?sig=unchanged%2Bvalue"
+        clipboard.setItems([[UTType.url.identifier: source]])
+        XCTAssertEqual(LinkPasteboard.read(clipboard), source)
+        clipboard.string = "  " + source + "\n"
+        XCTAssertEqual(LinkPasteboard.read(clipboard), source)
+        clipboard.items = []
+        XCTAssertNil(LinkPasteboard.read(clipboard))
         let browser = SafariBrowserPage.controller(for: URL(string: "https://127.0.0.1:9/fixture")!)
         XCTAssertEqual(browser.dismissButtonStyle, .done)
         XCTAssertFalse(browser.configuration.entersReaderIfAvailable)
         XCTAssertNil(browser.configuration.activityButton)
-        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Kimiko's  Downloader")
-        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleSpokenName") as? String, "Kimiko's Downloader")
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Kimiko’s\u{2002}Downloader")
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleSpokenName") as? String, "Kimiko’s Downloader")
         report("system-safari-app-route", ["systemSafariController": true, "standardShareControls": true,
-            "twoOrdinarySpacesPackaged": true, "physicalHomeScreenAppearanceTested": false])
+            "localizedVisibleSpacePackaged": true, "URLAndTextPasteVerified": true, "physicalHomeScreenAppearanceTested": false])
     }
 
     @MainActor

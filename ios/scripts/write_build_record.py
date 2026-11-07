@@ -102,7 +102,7 @@ def release_fixture_evidence(directory):
         "x-resource-scope-reject": {"unrelatedRejected": True, "untrustedRejected": True, "childPlaylistsRejected": True, "partialMP4Rejected": True},
         "x-direct-source-minimal-read": {"directSourcePreserved": True, "timelineNotRead": True},
         "share-empty-close-complete": {"freshInvocations": 2, "completedOncePerInvocation": True, "photosSavesClaimed": 0, "controllersReleased": True, "physicalSafariShareSheetTested": False},
-        "system-safari-app-route": {"systemSafariController": True, "standardShareControls": True, "twoOrdinarySpacesPackaged": True, "physicalHomeScreenAppearanceTested": False},
+        "system-safari-app-route": {"systemSafariController": True, "standardShareControls": True, "localizedVisibleSpacePackaged": True, "URLAndTextPasteVerified": True, "physicalHomeScreenAppearanceTested": False},
         "instagram-full-frame-safari": {"width": 1440, "height": 1920, "squarePreviewRejected": True, "signedURLUnchanged": True, "nonMediaTextOmitted": True},
         "photos-webp-full-frame": {"width": 16, "height": 24, "originalBytesPreserved": True, "originalFilenamePreserved": True},
         "share-batch-originals": {"itemsSaved": 2, "videoBytesUnchanged": True, "gifBytesUnchanged": True, "singleInvocation": True, "completedOnce": True},

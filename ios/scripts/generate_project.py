@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "DylanDownloader"
 EXTENSION = ROOT / "DylanDownloaderSafari"
 PROJECT = ROOT / "DylanDownloader.xcodeproj"
-VERSION = "0.1.28"
-BUILD = "29"
+VERSION = "0.1.29"
+BUILD = "30"
 SHARED_SCRIPT = "DylanDownloader/Resources/SafariMedia.js"
 CAPTURE_SCRIPT = "KimikoCapture/Resources/KimikoCapture.js"
 CAPTURE_SOURCES = ["KimikoCapture/SafariWebExtensionHandler.swift"]
@@ -128,7 +128,7 @@ def project_contents():
     if not sources or "DylanDownloader/DylanDownloaderApp.swift" not in sources:
         raise ValueError("The app entry point DylanDownloader/DylanDownloaderApp.swift is missing.")
     resources = ["DylanDownloader/Assets.xcassets", "DylanDownloader/AppIcon.icon", SHARED_SCRIPT]
-    resources += [CAPTURE_SCRIPT]
+    resources += [CAPTURE_SCRIPT, "DylanDownloader/en.lproj"]
     resources += sorted(p.relative_to(ROOT).as_posix() for p in APP.rglob("*.xcprivacy"))
     extension_resources = [SHARED_SCRIPT, CAPTURE_SCRIPT, "DylanDownloader/PrivacyInfo.xcprivacy"]
     plist_paths = ["DylanDownloader/Info.plist", "DylanDownloaderSafari/Info.plist"]
@@ -152,6 +152,8 @@ def project_contents():
             kind = "folder.assetcatalog"
         elif relative.endswith(".icon"):
             kind = "folder.iconcomposer.icon"
+        elif relative.endswith(".lproj"):
+            kind = "folder"
         elif relative.endswith(".js"):
             kind = "sourcecode.javascript"
         elif relative.endswith(".json"):

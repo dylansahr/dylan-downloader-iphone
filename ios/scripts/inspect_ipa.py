@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP_PREFIX = "Payload/DylanDownloader.app/"
 EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
 CAPTURE_PREFIX = APP_PREFIX + "PlugIns/KimikoCapture.appex/"
-VERSION = "0.1.28"
-BUILD = "29"
+VERSION = "0.1.29"
+BUILD = "30"
 
 
 def require(condition, message):
@@ -76,6 +76,7 @@ def validate(path):
                 require(name.startswith((EXTENSION_PREFIX, CAPTURE_PREFIX)), "Unexpected item in PlugIns/")
 
         info = validate_bundle(archive, APP_PREFIX, "app.dylan.downloader", "DylanDownloader", "APPL")
+        require(archive.read(APP_PREFIX + "en.lproj/InfoPlist.strings") == (ROOT / "DylanDownloader/en.lproj/InfoPlist.strings").read_bytes(), "The localized visible name must be packaged unchanged")
         require(info.get("CFBundleName") == "Kimiko's Downloader" and info.get("CFBundleDisplayName") == "Kimiko's  Downloader", "The installed app name must include its space")
         require(info.get("UIFileSharingEnabled") is False and info.get("LSSupportsOpeningDocumentsInPlace") is False,
                 "Photos-only Dylan must not expose an app Documents folder in Files")

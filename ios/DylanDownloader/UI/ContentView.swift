@@ -226,11 +226,17 @@ private struct AddLinkView: View {
                 HStack {
                     Label("Your link", systemImage: "link").font(.headline)
                     Spacer()
-                    PasteButton(payloadType: String.self) { values in
-                        guard let value = values.first else { return }
-                        link = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                        errorMessage = nil
+                    Button {
+                        if let value = LinkPasteboard.read(.general) {
+                            link = value
+                            errorMessage = nil
+                        } else {
+                            errorMessage = "No link was available to paste. Copy the link again and allow pasting if iOS asks. You can also paste directly into the link field."
+                        }
+                    } label: {
+                        Label("Paste", systemImage: "doc.on.clipboard")
                     }
+                    .accessibilityIdentifier("MainPasteLink")
                     .buttonBorderShape(.capsule)
                     .labelStyle(.titleAndIcon)
                     .disabled(isInspecting)
@@ -411,5 +417,17 @@ private struct AddLinkView: View {
         link = ""
         resetResults()
         onQueued()
+    }
+}
+
+
+/// Read only after the user's explicit Paste action. URL-only clipboard items
+/// and plain text are both supported; no cached availability disables Paste.
+@MainActor
+enum LinkPasteboard {
+    static func read(_ pasteboard: UIPasteboard) -> String? {
+        let value = pasteboard.url?.absoluteString ?? pasteboard.string
+        guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
     }
 }
