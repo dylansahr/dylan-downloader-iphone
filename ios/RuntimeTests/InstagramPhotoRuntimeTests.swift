@@ -13,6 +13,10 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         let source = "https://x.com/fixture/status/123?sig=unchanged%2Bvalue"
         clipboard.setItems([[UTType.url.identifier: source]])
         XCTAssertEqual(LinkPasteboard.read(clipboard), source)
+        clipboard.setItems([[UTType.url.identifier: Data(source.utf8)]])
+        XCTAssertEqual(LinkPasteboard.read(clipboard), source)
+        clipboard.url = try XCTUnwrap(URL(string: source))
+        XCTAssertEqual(LinkPasteboard.read(clipboard), source)
         clipboard.string = "  " + source + "\n"
         XCTAssertEqual(LinkPasteboard.read(clipboard), source)
         clipboard.items = []

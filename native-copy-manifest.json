@@ -61,7 +61,7 @@
     "DylanDownloader/Core/XPostDiscovery.swift": "d12b5d0c66d6d595dd14564ae7988814df47ad1cb78e59ffcb7a22e320800945",
     "DylanDownloader/Core/YouTubeDiscovery.swift": "5e755a294d2b144f76dfbb56e1b2d9782269c94435d15870c5eef6d7dc1f5e40",
     "DylanDownloader/Resources/SafariMedia.js": "c22669fefd2c0e77aac41865f8598540937307e609a96e2c52fe9f76cbb7bef7",
-    "DylanDownloader/UI/ContentView.swift": "bcbcbc1f0098c1a009a6df67d35401d0c3175e82b9100a658119eef9d3427007",
+    "DylanDownloader/UI/ContentView.swift": "714fd41dbd51b726563172e283217ee07f65078e3fc834646341ace322f63c5b",
     "DylanDownloader/UI/DownloadListView.swift": "7b1dedc5628ccd76716ef620858ec9a199a37019fb89f95551f4b0c05827bfd8",
     "DylanDownloader/UI/MediaBrowserView.swift": "46c4feeea0093a281fab0dd368391f094236524e4d638dc9affb369de98567ac",
     "DylanDownloader/UI/SafariDownloadHelp.swift": "f81a3f50e2c4f1f16ddb19bb5b85b4b01b623e1755dbcc2454b38d935ab6c65b",
@@ -89,7 +89,7 @@
     "RuntimeTests/ExtensionActivationTests.swift": "0551905cbf77ae1b9bfd1c7f1006272be251fd78165b97634ab6f6293c2939b9",
     "RuntimeTests/HLSVariableFixtureMedia.swift": "eb60bebd06734fe8079f3b57a931eba60ebe00eb2d03fce15f0d16de6efb5f57",
     "RuntimeTests/HLSVideoDownloadTests.swift": "a6f4a9825e83e62e46fc1b7cf7f0a4e648ed11ae58228a54e2d7fc7c50413f2d",
-    "RuntimeTests/InstagramPhotoRuntimeTests.swift": "508d4ee118f86a7aa7b92f1f646151209a33fe1b57a46ca099a642e5980590da",
+    "RuntimeTests/InstagramPhotoRuntimeTests.swift": "0ee8cfe91e67316168f54224bdbf977671b428ed1181dbee962b01571b1daa92",
     "RuntimeTests/PhotoLibrarySaveTests.swift": "eaa45340735e2fbb992e0f6c6c2bd25a5712d25a5229340bd2f261802f29cf81",
     "RuntimeTests/SafariRecoveryTests.swift": "e7e8aa829aa9ce46b1ae6de63b2fa01c4d9d8b9960d2e383c6213a4ee3216253",
     "RuntimeTests/SharePostBrowserTests.swift": "0592be76eafc5f36976a8a3ab6de8b83eeb135bde7c4d8185505a7cd628b51d0",
@@ -124,5 +124,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "b84569b4fe60d37d8a4a236789774d29a46a571e18ed3a9387ed1e84473ed421"
   },
-  "sourceTreeSHA256": "aebb4511d52daf079b84c82e8bd4274f482f4815aa59f254eba7bf8c8289bb42"
+  "sourceTreeSHA256": "ab1a08fd7427feaf68db1eda5af9e03a4f6ffeda94c7f7ae81551a9a032926b5"
 }

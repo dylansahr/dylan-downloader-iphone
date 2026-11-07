@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 @MainActor
 struct ContentView: View {
@@ -426,7 +427,12 @@ private struct AddLinkView: View {
 @MainActor
 enum LinkPasteboard {
     static func read(_ pasteboard: UIPasteboard) -> String? {
-        let value = pasteboard.url?.absoluteString ?? pasteboard.string
+        let rawURL = pasteboard.value(forPasteboardType: UTType.url.identifier)
+        let value = pasteboard.url?.absoluteString
+            ?? (rawURL as? URL)?.absoluteString
+            ?? (rawURL as? String)
+            ?? (rawURL as? Data).flatMap { String(data: $0, encoding: .utf8) }
+            ?? pasteboard.string
         guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
         return text
     }
