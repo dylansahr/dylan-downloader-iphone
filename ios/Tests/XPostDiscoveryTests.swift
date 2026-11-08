@@ -566,3 +566,66 @@ final class PublicFallbackAndFacebookTests: XCTestCase {
         }
     }
 }
+
+
+final class FacebookPublicEmbedTests: XCTestCase {
+    private let page = URL(string: "https://www.facebook.com/reel/123456789/")!
+    private let hd = "https://video.fixture.fbcdn.net/original-hd.mp4?sig=fixture%2Bvalue&tag=hd"
+    private let sd = "https://video.fixture.fbcdn.net/original-sd.mp4?sig=fixture%2Bvalue"
+    private func object(id: String = "123456789") -> [String: Any] {
+        ["video_id": id, "video_url": "https://www.facebook.com/reel/" + id + "/",
+         "is_hls": false, "is_live_stream": false, "stream_type": "progressive", "hd_src": hd, "sd_src": sd]
+    }
+    private func literal(_ value: [String: Any]) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]), as: UTF8.self)
+    }
+    private func html(_ value: [String: Any]) throws -> String {
+        "<script>requireLazy(['VideoConfig'],function(config){config.init({\"videoData\":[" + (try literal(value)) + "]});});</script>"
+    }
+    func testPublicEmbedExtractsOwnedHDDataWithoutEvaluatingItsWrapper() throws {
+        let cover = URL(string: "https://scontent.fixture.fbcdn.net/cover.jpg")!
+        let found = MediaDiscovery.facebookEmbedCandidates(in: try html(object()), for: page, previewURL: cover)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.url.absoluteString, hd)
+        XCTAssertEqual(found.first?.kind, .video)
+        XCTAssertEqual(found.first?.sourcePageURL, page)
+        XCTAssertEqual(found.first?.coverCandidate?.url, cover)
+        let endpoint = try MediaDiscovery.facebookEmbedURL(for: page)
+        let parts = try XCTUnwrap(URLComponents(url: endpoint, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(parts.host, "www.facebook.com")
+        XCTAssertEqual(parts.path, "/plugins/video.php")
+        XCTAssertEqual(parts.queryItems?.first(where: { $0.name == "href" })?.value, page.absoluteString)
+        XCTAssertThrowsError(try MediaDiscovery.facebookEmbedURL(for: URL(string: "https://facebook.com/share/r/opaque/")!))
+    }
+    func testPublicEmbedFallsBackToSDAndRejectsWrongPostAndForeignSources() throws {
+        var invalidHD = object(); invalidHD["hd_src"] = "https://foreign.example/wrong.mp4"
+        XCTAssertEqual(MediaDiscovery.facebookEmbedCandidates(in: try html(invalidHD), for: page).first?.url.absoluteString, sd)
+        let mixed = "<script>const recommendations=" + (try literal(object(id: "987"))) + ";use(" + (try literal(object())) + ");</script>"
+        XCTAssertEqual(MediaDiscovery.facebookEmbedCandidates(in: mixed, for: page).map(\.url.absoluteString), [hd])
+        for value in ["https://video.fixture.fbcdn.net.evil.example/movie.mp4", "http://video.fixture.fbcdn.net/movie.mp4",
+                      "https://user:secret@video.fixture.fbcdn.net/movie.mp4", "https://video.fixture.fbcdn.net/cover.jpg"] {
+            var row = object(); row["hd_src"] = value; row["sd_src"] = value
+            XCTAssertTrue(MediaDiscovery.facebookEmbedCandidates(in: try html(row), for: page).isEmpty)
+        }
+        XCTAssertTrue(MediaDiscovery.facebookEmbedCandidates(in: try html(object(id: "987")), for: page).isEmpty)
+    }
+    func testPublicEmbedRejectsLiveStreamsAndConflictingCanonicalContext() throws {
+        for (field, value) in [("is_hls", true as Any), ("is_live_stream", true as Any),
+                               ("stream_type", "live" as Any), ("video_url", "https://facebook.com/reel/987/" as Any)] {
+            var row = object(); row[field] = value
+            XCTAssertTrue(MediaDiscovery.facebookEmbedCandidates(in: try html(row), for: page).isEmpty)
+        }
+        XCTAssertTrue(MediaDiscovery.facebookEmbedCandidates(in: try html(object()), for: URL(string: "https://facebook.com/login/")!).isEmpty)
+    }
+    func testPublicEmbedIgnoresQuotedAndCommentedDataAndBoundsInput() throws {
+        let row = try literal(object())
+        let quoted = String(decoding: try JSONSerialization.data(withJSONObject: [row]), as: UTF8.self)
+        for script in ["/* " + row + " */", "// " + row + "\n", "const caption=" + quoted + ";",
+                       "const template=`" + row + "`;", "use({video_id:'123456789',hd_src:runCode()});"] {
+            XCTAssertTrue(MediaDiscovery.facebookEmbedCandidates(in: "<script>" + script + "</script>", for: page).isEmpty)
+        }
+        var rowWithBraces = object(); rowWithBraces["caption"] = "quotes \\\" and braces } { are data"
+        XCTAssertEqual(MediaDiscovery.facebookEmbedCandidates(in: try html(rowWithBraces), for: page).first?.url.absoluteString, hd)
+        XCTAssertTrue(MediaDiscovery.facebookEmbedCandidates(in: String(repeating: " ", count: DownloadPolicy.maximumHTMLBytes + 1), for: page).isEmpty)
+    }
+}

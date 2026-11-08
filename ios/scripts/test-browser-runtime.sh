@@ -309,6 +309,7 @@ for match in re.finditer(r'BROWSER_RUNTIME_REPORT ([A-Za-z0-9_-]+) (?=\{)', text
                     'outcome': report.get('outcome', 'fixture-recorded' if report.get('fixtureOnly') is True else None),
                     'mode': report.get('mode'), 'fixtureOnly': report.get('fixtureOnly') is True})
 expected = {
+    'facebook-public-embed-photos',
     'x-fxembed-share-photos', 'facebook-reel-cover-policy', 'share-video-and-cover',
     'production-layout', 'deterministic-cancel-preserves-document',
     'safari-exact-post-parity', 'safari-gif-source', 'safari-reject-unowned',
@@ -343,7 +344,7 @@ driver_status = status if status else (1 if missing else 0)
 test_summary = None
 summary_error = None
 try:
-    test_summary = source_manifest.xctest_summary(text, 113 if scheme == 'BrowserRuntimeDiagnostics' else 109, 'native runtime')
+    test_summary = source_manifest.xctest_summary(text, 114 if scheme == 'BrowserRuntimeDiagnostics' else 110, 'native runtime')
 except ValueError as error:
     summary_error = str(error)
     driver_status = driver_status or 1

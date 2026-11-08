@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import Photos
 import ImageIO
 import CryptoKit
+import AVFoundation
 @testable import DylanDownloader
 
 /// Only synthetic files are imported. The CI runner owns and discards the
@@ -137,6 +138,58 @@ final class PhotoLibrarySaveTests: XCTestCase {
         report("share-video-and-cover", ["bothAssetsVerified": true, "originalBytesPreserved": true,
             "coverBytesPreserved": true, "coverRetryDoesNotDuplicateVideo": true, "singleInvocation": true,
             "videoOnlyVerified": true, "coverOnlyVerified": true, "independentSelections": true])
+    }
+
+    @MainActor
+    func testFacebookPublicEmbedSourceSavesOriginalVideoAndAudioIntoPhotos() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let movie = try await fixture.download()
+        let original = try Data(contentsOf: movie)
+        let audio = try await AVURLAsset(url: movie).loadTracks(withMediaType: .audio)
+        XCTAssertEqual(audio.count, 1)
+        let remote = URL(string: "https://video.fixture.fbcdn.net/hd.mp4?sig=fixture%2Bvalue")!
+        HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
+        let page = URL(string: "https://www.facebook.com/reel/123456789/")!
+        let shared = URL(string: "https://www.facebook.com/share/r/Fixture/")!
+        let json = try JSONSerialization.data(withJSONObject: ["video_id": "123456789", "video_url": page.absoluteString,
+            "is_hls": false, "is_live_stream": false, "stream_type": "progressive", "hd_src": remote.absoluteString,
+            "sd_src": "https://video.fixture.fbcdn.net/other-sd.mp4"])
+        let markup = "<script>requireLazy(['VideoConfig'],function(v){v.init({\"videoData\":[" + String(decoding: json, as: UTF8.self) + "]});});</script>"
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: shared as NSURL, typeIdentifier: UTType.url.identifier)]
+        let controller = ActionViewController()
+        let ending = ShareRequestEndingContext()
+        controller.fixtureSharedItems = [item]
+        controller.fixtureEndingContext = ending
+        controller.fixturePreviewLoader = { _ in nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HLSFixtureURLProtocol.self]
+        controller.fixtureSessionConfiguration = config
+        controller.fixtureSharedLinkLookup = { requested in
+            let candidates = MediaDiscovery.facebookEmbedCandidates(in: markup, for: page)
+            XCTAssertEqual(candidates.first?.url, remote)
+            return try SharedLinkDiscovery.result(from: candidates, requestedURL: requested)
+        }
+        controller.loadViewIfNeeded()
+        let primary = try shareButton("SafariDownloadPrimary", in: controller.view)
+        let done = try shareButton("SafariDownloadClose", in: controller.view)
+        let deadline = Date().addingTimeInterval(30)
+        while !primary.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(primary.isEnabled)
+        primary.sendActions(for: .touchUpInside)
+        while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(done.configuration?.title, "Done")
+        let id = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
+        let (_, _, returned) = try await readOriginal(id, type: .video, directory: fixture.directory)
+        XCTAssertEqual(returned, original)
+        XCTAssertEqual(ending.completions, 0)
+        done.sendActions(for: .touchUpInside)
+        XCTAssertEqual(ending.completions, 1)
+        report("facebook-public-embed-photos", ["exactPostOnly": true, "HDSelected": true,
+            "originalBytesPreserved": true, "audioTrackPreserved": true, "photosAssetVerified": true,
+            "hostLoginImported": false, "physicalFacebookAppShareTested": false])
     }
 
     func testAnimatedGIFOriginalBytesFilenameAndFramesSurvivePhotosImport() async throws {

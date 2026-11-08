@@ -3,7 +3,7 @@ name: Kimiko unsigned iOS build
 on:
   workflow_dispatch:
   push:
-    branches: [build/kimiko-0.1.32]
+    branches: [build/kimiko-0.1.32, build/kimiko-0.1.32-facebook]
     paths: ["ios/**", "scripts/**", "native-copy-manifest.json", ".github/workflows/ios-private-build.yml"]
 
 permissions:

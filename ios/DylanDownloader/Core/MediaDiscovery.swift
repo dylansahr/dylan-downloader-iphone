@@ -137,6 +137,105 @@ enum MediaDiscovery {
         return found
     }
 
+    static func facebookEmbedURL(for pageURL: URL) throws -> URL {
+        guard let id = facebookVideoID(for: pageURL) else { throw FacebookVideoDiscoveryError.noVideo }
+        var parts = URLComponents(string: "https://www.facebook.com/plugins/video.php")!
+        parts.queryItems = [URLQueryItem(name: "href", value: "https://www.facebook.com/reel/" + id + "/"),
+                            URLQueryItem(name: "show_text", value: "false"), URLQueryItem(name: "width", value: "560")]
+        return parts.url!
+    }
+
+    /// Parse the public embedded player's data literals without running any
+    /// website JavaScript. Only a literal belonging to this exact video is usable.
+    static func facebookEmbedCandidates(in html: String, for pageURL: URL, previewURL: URL? = nil) -> [MediaCandidate] {
+        guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes, let id = facebookVideoID(for: pageURL) else { return [] }
+        var found: [MediaCandidate] = [], seen: Set<String> = []
+        func accept(_ data: Data) {
+            guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  object["video_id"] as? String == id,
+                  object["is_hls"] as? Bool == false, object["is_live_stream"] as? Bool == false,
+                  object["stream_type"] as? String == "progressive",
+                  let rawPage = object["video_url"] as? String, let sourcePage = URL(string: rawPage),
+                  facebookVideoID(for: sourcePage) == id else { return }
+            for key in ["hd_src", "sd_src"] {
+                guard let raw = object[key] as? String, raw.utf8.count <= 8_192,
+                      let url = try? validatedURL(raw), url.scheme == "https", url.port == nil || url.port == 443,
+                      let host = url.host?.lowercased(),
+                      host.hasSuffix(".fbcdn.net") || host.hasSuffix(".fbsbx.com"),
+                      url.pathExtension.lowercased() == "mp4" else { continue }
+                if seen.insert(raw).inserted {
+                    found.append(MediaCandidate(url: url, title: "Facebook video · " + (key == "hd_src" ? "HD source" : "SD source"),
+                        kind: .video, sourcePageURL: pageURL, mimeType: "video/mp4", quality: MediaQuality.from(url: url),
+                        previewURL: previewURL))
+                }
+                // The public player supplies the preferred complete HD file,
+                // with SD used only if HD is absent or invalid.
+                break
+            }
+        }
+        var attempts = 0
+        for match in matches(pattern: "(?is)<script\\b[^>]*>(.*?)</script\\s*>", in: html).prefix(80) {
+            guard let body = capture(match, 1, in: html) else { continue }
+            let bytes = Array(body.utf8)
+            var starts: [Int] = [], marked: Set<Int> = []
+            var quote: UInt8?, escaped = false, lineComment = false, blockComment = false, index = 0
+            while index < bytes.count, attempts < 64, found.count < 20 {
+                let byte = bytes[index], next = index + 1 < bytes.count ? bytes[index + 1] : 0
+                if lineComment { if byte == 10 || byte == 13 { lineComment = false }; index += 1; continue }
+                if blockComment { if byte == 42 && next == 47 { blockComment = false; index += 1 }; index += 1; continue }
+                if let delimiter = quote {
+                    if escaped { escaped = false }
+                    else if byte == 92 { escaped = true }
+                    else if byte == delimiter { quote = nil }
+                    index += 1; continue
+                }
+                if byte == 47 && next == 47 { lineComment = true; index += 2; continue }
+                if byte == 47 && next == 42 { blockComment = true; index += 2; continue }
+                if byte == 34 || byte == 39 || byte == 96 {
+                    if byte == 34, let start = starts.last, index + 10 <= bytes.count,
+                       bytes[index..<(index + 10)].elementsEqual(Array("\"video_id\"".utf8)) {
+                        var cursor = index + 10
+                        while cursor < bytes.count, [9, 10, 13, 32].contains(bytes[cursor]) { cursor += 1 }
+                        if cursor < bytes.count, bytes[cursor] == 58 { marked.insert(start) }
+                    }
+                    quote = byte
+                } else if byte == 123 {
+                    guard starts.count < 128 else { break }
+                    starts.append(index)
+                } else if byte == 125, let start = starts.popLast(), marked.remove(start) != nil {
+                    attempts += 1
+                    accept(Data(bytes[start...index]))
+                }
+                index += 1
+            }
+        }
+        return found
+    }
+
+    private static func inspectFacebookEmbed(_ pageURL: URL, coverHTML: String) async throws -> [MediaCandidate] {
+        try Task.checkCancellation()
+        let endpoint = try facebookEmbedURL(for: pageURL)
+        let fetched = try await BoundedPageLoader.fetch(endpoint)
+        try Task.checkCancellation()
+        guard !fetched.isDirectFile, let returned = fetched.response.url,
+              returned.scheme == "https", returned.host?.lowercased() == "www.facebook.com",
+              returned.path == "/plugins/video.php",
+              let parts = URLComponents(url: returned, resolvingAgainstBaseURL: false),
+              let hrefs = parts.queryItems?.filter({ $0.name == "href" }), hrefs.count == 1,
+              let href = hrefs.first?.value, let embeddedPage = URL(string: href),
+              facebookVideoID(for: embeddedPage) == facebookVideoID(for: pageURL) else { throw FacebookVideoDiscoveryError.noVideo }
+        var cover: URL?
+        for tag in matches(pattern: "(?is)<meta\\b([^>]*)>", in: coverHTML) {
+            let attrs = attributes(capture(tag, 1, in: coverHTML) ?? "")
+            if attrs["property"]?.lowercased() == "og:image", let raw = attrs["content"],
+               let url = resolve(raw, relativeTo: pageURL), url.scheme == "https" { cover = url; break }
+        }
+        let html = String(decoding: fetched.data, as: UTF8.self)
+        let found = facebookEmbedCandidates(in: html, for: pageURL, previewURL: cover)
+        guard !found.isEmpty else { throw FacebookVideoDiscoveryError.noVideo }
+        return found
+    }
+
     static func isSnapchatVideoURL(_ url: URL) -> Bool {
         guard url.absoluteString.utf8.count <= 8_192,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -272,7 +371,12 @@ enum MediaDiscovery {
         let html = String(data: fetched.data, encoding: encoding) ?? String(decoding: fetched.data, as: UTF8.self)
         let found = candidates(in: html, pageURL: finalURL, requestedURL: safeURL, videosOnly: videosOnly)
         if found.isEmpty {
-            if requestedFacebookURL != nil || isFacebookVideoURL(finalURL) { throw FacebookVideoDiscoveryError.noVideo }
+            if requestedFacebookURL != nil || isFacebookVideoURL(finalURL) {
+                guard facebookVideoID(for: finalURL) != nil else { throw FacebookVideoDiscoveryError.noVideo }
+                do { return try await inspectFacebookEmbed(finalURL, coverHTML: html) }
+                catch is CancellationError { throw CancellationError() }
+                catch { throw FacebookVideoDiscoveryError.noVideo }
+            }
             if InstagramPostDiscovery.postID(for: safeURL) != nil { throw InstagramPostDiscovery.LookupError.fullFrameUnavailable }
             if requestedReelURL != nil || isInstagramReelURL(finalURL) { throw InstagramReelDiscoveryError.noVideo }
             throw DownloaderError.noMedia
