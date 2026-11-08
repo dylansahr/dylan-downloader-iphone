@@ -1,10 +1,85 @@
 import XCTest
 import UIKit
 import WebKit
+import UniformTypeIdentifiers
 @testable import DylanDownloader
 
 /// These fixtures contain no user media and block every network resource.
 final class XPageScannerTests: XCTestCase {
+    @MainActor
+    func testSafariFinalizeAllowsSameDocumentCloseSaveAndRepeatSave() async throws {
+        let fixture = try await XScannerFixture.make()
+        defer { fixture.close() }
+        let media = try HLSNativeFixture()
+        defer { media.cleanup() }
+        let movie = try await media.download()
+        let original = try Data(contentsOf: movie)
+        let remote = URL(string: "https://video.twimg.com/ext_tw_video/fixture/pu/vid/repeated.mp4")!
+        HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
+        try await fixture.load(fixture.article("<video src='\(remote.absoluteString)'></video>"))
+        let before = try await fixture.documentSnapshot()
+        var saved = 0
+        for iteration in 0..<3 {
+            let payload = try await fixture.run(reusePreprocessor: iteration > 0)
+            XCTAssertEqual(try PageMediaDiscovery.parse(payload).candidates.first?.url, remote)
+            let item = NSExtensionItem()
+            item.attachments = [NSItemProvider(item: [NSExtensionJavaScriptPreprocessingResultsKey: payload] as NSDictionary,
+                typeIdentifier: UTType.propertyList.identifier)]
+            let controller = ActionViewController()
+            let ending = ShareRequestEndingContext()
+            controller.fixtureSharedItems = [item]
+            controller.fixtureEndingContext = ending
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [HLSFixtureURLProtocol.self]
+            controller.fixtureSessionConfiguration = config
+            controller.fixturePreviewLoader = { _ in nil }
+            controller.fixtureSaveOriginal = { file in
+                XCTAssertEqual(try Data(contentsOf: file), original)
+                saved += 1
+                return "fixture-save-\(saved)"
+            }
+            controller.loadViewIfNeeded()
+            let primary = try fixture.button("SafariDownloadPrimary", in: controller.view)
+            let close = try fixture.button("SafariDownloadClose", in: controller.view)
+            let deadline = Date().addingTimeInterval(10)
+            while !primary.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertTrue(primary.isEnabled)
+            if iteration > 0 {
+                primary.sendActions(for: .touchUpInside)
+                while close.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+                XCTAssertEqual(close.configuration?.title, "Done")
+            }
+            close.sendActions(for: .touchUpInside)
+            close.sendActions(for: .touchUpInside)
+            XCTAssertEqual(ending.completions, 1)
+            let returned = try XCTUnwrap(ending.returnedItems.first as? NSExtensionItem)
+            let provider = try XCTUnwrap(returned.attachments?.first)
+            let arguments: [String: Any] = try await withCheckedThrowingContinuation { continuation in
+                provider.loadItem(forTypeIdentifier: UTType.propertyList.identifier, options: nil) { value, error in
+                    if let error { continuation.resume(throwing: error); return }
+                    guard let values = value as? [String: Any],
+                          let args = values[NSExtensionJavaScriptFinalizeArgumentKey] as? [String: Any] else {
+                        continuation.resume(throwing: NSError(domain: "SafariFinalizeFixture", code: 1)); return
+                    }
+                    continuation.resume(returning: args)
+                }
+            }
+            XCTAssertEqual(Set(arguments.keys), ["version", "closed"])
+            XCTAssertEqual(arguments["closed"] as? Bool, true)
+            try await fixture.finalize(arguments)
+            try await fixture.finalize(arguments)
+            let after = try await fixture.documentSnapshot()
+            let count = try await fixture.completionCount()
+            XCTAssertEqual(after, before)
+            XCTAssertEqual(count, 1)
+        }
+        XCTAssertEqual(saved, 2)
+        report("safari-repeat-finalization", ["invocations": 3, "sameDocumentWithoutReload": true,
+            "closeAndSaveCompletedOnce": true, "sameOriginalSavedTwice": true,
+            "finalizePayloadMinimal": true, "documentUnchanged": true,
+            "physicalShareSheetVisibilityTested": false])
+    }
+
     @MainActor
     func testAttachedHLSBeatsBlobAndMP4RetainsFirstPriority() async throws {
         let fixture = try await XScannerFixture.make()
@@ -268,16 +343,16 @@ private final class XScannerFixture: NSObject, WKNavigationDelegate {
         return try XCTUnwrap(value as? [String: Any])
     }
 
-    func run(_ mutation: String = "") async throws -> [String: Any] {
+    func run(_ mutation: String = "", reusePreprocessor: Bool = false) async throws -> [String: Any] {
         let resource = try XCTUnwrap(Bundle.main.url(forResource: "SafariMedia", withExtension: "js"))
         let script = try String(contentsOf: resource, encoding: .utf8)
         _ = try await evaluate("""
         (function () {
-          \(script)
+          \(reusePreprocessor ? "" : script + "\nwindow.__kimikoPreprocessor = ExtensionPreprocessingJS;")
           window.__dylanFixtureResult = null;
           window.__dylanFixtureCount = 0;
           \(mutation)
-          ExtensionPreprocessingJS.run({completionFunction: function(value) {
+          window.__kimikoPreprocessor.run({completionFunction: function(value) {
             window.__dylanFixtureResult = value;
             window.__dylanFixtureCount++;
           }});
@@ -294,6 +369,24 @@ private final class XScannerFixture: NSObject, WKNavigationDelegate {
 
     func completionCount() async throws -> Int {
         try await evaluate("window.__dylanFixtureCount") as? Int ?? -1
+    }
+
+    func documentSnapshot() async throws -> String {
+        let value = try await evaluate("document.documentElement.outerHTML")
+        return try XCTUnwrap(value as? String)
+    }
+
+    func finalize(_ arguments: [String: Any]) async throws {
+        let data = try JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys])
+        _ = try await evaluate("window.__kimikoPreprocessor.finalize(\(String(decoding: data, as: UTF8.self))); true;")
+    }
+
+    func button(_ identifier: String, in view: UIView) throws -> UIButton {
+        if let button = view as? UIButton, button.accessibilityIdentifier == identifier { return button }
+        for child in view.subviews {
+            if let found = try? button(identifier, in: child) { return found }
+        }
+        throw NSError(domain: "SafariFinalizeFixture", code: 2, userInfo: [NSLocalizedDescriptionKey: identifier])
     }
 
     private func evaluate(_ script: String) async throws -> Any? {

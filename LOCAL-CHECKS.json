@@ -1,11 +1,7 @@
 {
-  "version": "0.1.29",
-  "build": "30",
-  "status": "Apple-gate-passed",
-  "nativeTestsExecuted": 105,
-  "coreTestsExecuted": 151,
-  "failures": 0,
-  "skipped": 0,
-  "physicalHomeScreenAppearanceTested": false,
-  "physicalPastePermissionTested": false
+  "version": "0.1.30",
+  "build": "31",
+  "status": "pending-Apple-gate",
+  "physicalSafariShareSheetVisibilityTested": false,
+  "originalVideoBytesModified": false
 }

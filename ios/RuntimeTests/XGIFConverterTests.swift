@@ -3,6 +3,8 @@ import Foundation
 import ImageIO
 import CoreGraphics
 import Darwin
+import AVFoundation
+import CoreVideo
 @testable import DylanDownloader
 
 final class XGIFConverterTests: XCTestCase {
@@ -34,6 +36,96 @@ final class XGIFConverterTests: XCTestCase {
         report("x-gif-conversion", ["frames": result.frames, "width": result.width,
             "height": result.height, "duration": duration, "loopCount": 0,
             "originalBytesPreserved": true])
+    }
+
+    func testLongMovieAndSixtyFPSKeepAllFramesAndCumulativeGIFTiming() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for (frames, fps) in [(1601, 25), (120, 60)] {
+            let movie = try await makeMovie(in: directory, frames: frames, fps: fps)
+            let original = try Data(contentsOf: movie)
+            let converted = try await XGIFConverter.convert(movie)
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(converted.fileURL as CFURL,
+                [kCGImageSourceShouldCache: false] as CFDictionary))
+            XCTAssertEqual(converted.frames, frames)
+            XCTAssertEqual(CGImageSourceGetCount(source), frames)
+            var total = 0.0
+            for index in 0..<frames {
+                let metadata = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any])
+                XCTAssertEqual((metadata[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, 48)
+                XCTAssertEqual((metadata[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, 32)
+                let timing = try XCTUnwrap(metadata[kCGImagePropertyGIFDictionary] as? [CFString: Any])
+                total += try XCTUnwrap(timing[kCGImagePropertyGIFUnclampedDelayTime] as? NSNumber).doubleValue
+            }
+            XCTAssertEqual(total, Double(frames) / Double(fps), accuracy: 0.011)
+            XCTAssertEqual(try Data(contentsOf: movie), original)
+        }
+        report("x-gif-long-video", ["longFrames": 1601, "longFPS": 25, "longDuration": 64.04,
+            "fastFrames": 120, "fastFPS": 60, "sourceDimensionsKept": true,
+            "allSourceFramesKept": true, "cumulativeTimingWithinCentisecond": true,
+            "originalBytesPreserved": true, "playbackAppTimingGuaranteed": false])
+    }
+
+    func testLowStorageDoesNotCreateGIFAndInvalidDelayDoesNotSilentlyClamp() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let gif = directory.appendingPathComponent("low-space.gif")
+        XCTAssertThrowsError(try GIFFrameWriter(url: gif, width: 48, height: 32, availableBytes: { _ in 0 })) { error in
+            guard case XGIFConverter.ConversionError.insufficientSpace = error else { return XCTFail("Unexpected storage error: \(error)") }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: gif.path))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 48, height: 32, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let image = try XCTUnwrap(context.makeImage())
+        let writer = try GIFFrameWriter(url: directory.appendingPathComponent("timing.gif"), width: 48, height: 32)
+        for delay in [0, 65_536] {
+            XCTAssertThrowsError(try writer.add(image, delayCentiseconds: delay)) { error in
+                guard case XGIFConverter.ConversionError.unsupportedTiming = error else { return XCTFail("Unexpected timing error: \(error)") }
+            }
+        }
+        XCTAssertEqual(writer.frames, 0)
+        report("x-gif-resource-policy", ["lowStorageRejectedBeforeCreation": true,
+            "invalidTimingRejectedWithoutClamping": true, "fixedOutputByteCapRemoved": true])
+    }
+
+    private func makeMovie(in directory: URL, frames: Int, fps: Int) async throws -> URL {
+        let url = directory.appendingPathComponent("frames-\(frames)-\(fps).mp4")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 48, AVVideoHeightKey: 32,
+            AVVideoCompressionPropertiesKey: [AVVideoAllowFrameReorderingKey: false]])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input,
+            sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 48, kCVPixelBufferHeightKey as String: 32])
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? XGIFConverter.ConversionError.encodeFailed }
+        writer.startSession(atSourceTime: .zero)
+        for index in 0..<frames {
+            let deadline = Date().addingTimeInterval(10)
+            while !input.isReadyForMoreMediaData, writer.status == .writing, Date() < deadline {
+                try await Task.sleep(nanoseconds: 1_000_000)
+            }
+            guard input.isReadyForMoreMediaData else { throw writer.error ?? XGIFConverter.ConversionError.encodeFailed }
+            var pixel: CVPixelBuffer?
+            XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault, 48, 32, kCVPixelFormatType_32BGRA,
+                nil, &pixel), kCVReturnSuccess)
+            let buffer = try XCTUnwrap(pixel)
+            CVPixelBufferLockBaseAddress(buffer, [])
+            if let base = CVPixelBufferGetBaseAddress(buffer) {
+                memset(base, index % 2 == 0 ? 40 : 220, CVPixelBufferGetBytesPerRow(buffer) * 32)
+            }
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            guard adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(index), timescale: Int32(fps))) else {
+                throw writer.error ?? XGIFConverter.ConversionError.encodeFailed
+            }
+        }
+        writer.endSession(atSourceTime: CMTime(value: Int64(frames), timescale: Int32(fps)))
+        input.markAsFinished()
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? XGIFConverter.ConversionError.encodeFailed }
+        return url
     }
 
     func testCancelledConversionDoesNotCreateAnOutput() async throws {

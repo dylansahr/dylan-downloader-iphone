@@ -89,6 +89,22 @@ def release_fixture_evidence(directory):
                                         "frameTimestampsPreserved": True, "rawFragmentContinuityRetained": True},
         "shared-chrome-file-fallback": {"directMovieCopied": True,
                                         "brokenMoviePreviewFallsBackToURL": True, "browserCookiesImported": False},
+        "safari-repeat-finalization": {"invocations": 3, "sameDocumentWithoutReload": True,
+            "closeAndSaveCompletedOnce": True, "sameOriginalSavedTwice": True,
+            "finalizePayloadMinimal": True, "documentUnchanged": True, "physicalShareSheetVisibilityTested": False},
+        "x-gif-long-video": {"longFrames": 1601, "longFPS": 25, "longDuration": 64.04,
+            "fastFrames": 120, "fastFPS": 60, "sourceDimensionsKept": True, "allSourceFramesKept": True,
+            "cumulativeTimingWithinCentisecond": True, "originalBytesPreserved": True, "playbackAppTimingGuaranteed": False},
+        "x-gif-resource-policy": {"lowStorageRejectedBeforeCreation": True,
+            "invalidTimingRejectedWithoutClamping": True, "fixedOutputByteCapRemoved": True},
+        "safari-repeat-finalization": {"invocations": 3, "sameDocumentWithoutReload": True,
+            "closeAndSaveCompletedOnce": True, "sameOriginalSavedTwice": True,
+            "finalizePayloadMinimal": True, "documentUnchanged": True, "physicalShareSheetVisibilityTested": False},
+        "x-gif-long-video": {"longFrames": 1601, "longFPS": 25, "longDuration": 64.04,
+            "fastFrames": 120, "fastFPS": 60, "sourceDimensionsKept": True, "allSourceFramesKept": True,
+            "cumulativeTimingWithinCentisecond": True, "originalBytesPreserved": True, "playbackAppTimingGuaranteed": False},
+        "x-gif-resource-policy": {"lowStorageRejectedBeforeCreation": True,
+            "invalidTimingRejectedWithoutClamping": True, "fixedOutputByteCapRemoved": True},
         "x-gif-bounded-memory": {"frames": 180, "width": 720, "height": 1280, "pastFramesNotRetained": True, "localPalettesVerified": True},
         "x-gif-mid-conversion-cancel": {"encodedBeforeCancellation": 3, "originalBytesPreserved": True, "partialOutputAbsent": True},
         "x-capture-empty-timeline": {"emptyTimelineRecovered": True, "isolatedWorldBridge": True, "exactSignedURLPreserved": True},
@@ -256,7 +272,7 @@ def local_evidence(run_directory, root):
     driver = json.loads((runtime / "driver-summary.json").read_text())
     native_log_path = runtime / "xcodebuild-browser-runtime.log"
     native_text = native_log_path.read_text(errors="replace")
-    native_summary = source_manifest.xctest_summary(native_text, 105, "native runtime")
+    native_summary = source_manifest.xctest_summary(native_text, 108, "native runtime")
     require_fields(driver, {
         "runID": manifest["runID"], "sourceTreeSHA256": manifest["sourceTreeSHA256"],
         "logSHA256": file_digest(native_log_path), "testSummary": native_summary,

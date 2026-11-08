@@ -11,14 +11,22 @@ final class GIFFrameWriter {
     private let handle: FileHandle
     private let width: Int
     private let height: Int
-    private var bytes = 0
+    private var bytesSinceCapacityCheck = 0
+    private let outputDirectory: URL
+    private let availableBytes: (URL) throws -> Int64?
     private(set) var frames = 0
     private var finished = false
-    private let maximumBytes = 268_435_456
 
-    init(url: URL, width: Int, height: Int) throws {
+    init(url: URL, width: Int, height: Int,
+         availableBytes: ((URL) throws -> Int64?)? = nil) throws {
         guard (1...4096).contains(width), (1...4096).contains(height) else {
             throw XGIFConverter.ConversionError.encodeFailed
+        }
+        outputDirectory = url.deletingLastPathComponent()
+        let capacity = availableBytes ?? Self.freeBytes
+        self.availableBytes = capacity
+        if let free = try capacity(outputDirectory), free < 16 * 1_024 * 1_024 {
+            throw XGIFConverter.ConversionError.insufficientSpace
         }
         let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
         guard descriptor >= 0 else { throw XGIFConverter.ConversionError.encodeFailed }
@@ -50,7 +58,10 @@ final class GIFFrameWriter {
             guard CGImageDestinationFinalize(destination) else { throw XGIFConverter.ConversionError.encodeFailed }
             let encoded = data as Data
             let frame = try Self.frameBlock(encoded, width: width, height: height)
-            let delay = min(65_535, max(2, delayCentiseconds))
+            guard (1...65_535).contains(delayCentiseconds) else {
+                throw XGIFConverter.ConversionError.unsupportedTiming
+            }
+            let delay = delayCentiseconds
             // Keep a frame's transparency flag/index; use disposal 1 because
             // every video picture covers the entire logical screen.
             var control = Data([0x21, 0xf9, 4, 0x04 | frame.transparencyFlag])
@@ -70,9 +81,19 @@ final class GIFFrameWriter {
     }
 
     private func append(_ data: Data) throws {
-        guard data.count <= maximumBytes - bytes else { throw XGIFConverter.ConversionError.tooLarge }
+        if bytesSinceCapacityCheck >= 1_024 * 1_024 {
+            if let free = try availableBytes(outputDirectory), free < Int64(data.count) + 16 * 1_024 * 1_024 {
+                throw XGIFConverter.ConversionError.insufficientSpace
+            }
+            bytesSinceCapacityCheck = 0
+        }
         try handle.write(contentsOf: data)
-        bytes += data.count
+        bytesSinceCapacityCheck += data.count
+    }
+
+    private static func freeBytes(_ directory: URL) throws -> Int64? {
+        let values = try directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        return values.volumeAvailableCapacityForImportantUsage ?? values.volumeAvailableCapacity.map(Int64.init)
     }
 
     private static func word(_ value: Int) -> [UInt8] { [UInt8(value & 255), UInt8((value >> 8) & 255)] }

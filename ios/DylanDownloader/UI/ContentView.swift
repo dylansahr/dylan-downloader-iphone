@@ -292,7 +292,7 @@ private struct AddLinkView: View {
                 DDInfoNote(
                     icon: "play.rectangle",
                     title: "Video original or converted GIF",
-                    message: "Save the original for unchanged quality. Optional GIF conversion supports up to 30 seconds and 1,500 frames, changes colors and timing, and removes audio."
+                    message: "Save the original for unchanged quality. GIF conversion keeps the source dimensions and frames within supported size and timing limits, changes colors and timing, and removes audio. Long conversions need free storage; keep this screen open."
                 )
             }
             Button {

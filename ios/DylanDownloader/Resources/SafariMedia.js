@@ -484,25 +484,39 @@ var ExtensionPreprocessingJS = new (function () {
     }
     return Object.assign(base, scanGeneric(false));
   };
+  this.finalize = function () {
+    if (this._cancelPending) this._cancelPending();
+  };
   this.run = function (args) {
+    if (this._cancelPending) this._cancelPending();
     let result;
     try { result = this.scan(); }
     catch (_) {
       result = {version: 1, pageURL: '', title: '', mode: 'generic', postID: '', matchedPost: false, items: [], capped: false};
     }
     const initial = result;
-    let attempts = 0, finished = false;
+    let attempts = 0, finished = false, timer = null;
+    const cancel = () => {
+      finished = true;
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      if (this._cancelPending === cancel) this._cancelPending = null;
+    };
+    this._cancelPending = cancel;
     const finish = value => {
       if (finished) return;
-      finished = true;
+      cancel();
       args.completionFunction(value);
     };
     const needsSource = value => value.mode === 'xPost' &&
       (!value.matchedPost || value.xVideoState === 'sourcePending');
     const poll = () => {
+      if (finished) return;
       if (!needsSource(result) || attempts >= 10) { finish(result); return; }
       attempts++;
-      setTimeout(() => {
+      timer = setTimeout(() => {
+        timer = null;
+        if (finished) return;
         try { result = this.scan(); }
         catch (_) { finish(initial); return; }
         if (result.pageURL !== initial.pageURL) {

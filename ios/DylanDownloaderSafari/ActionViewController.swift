@@ -24,6 +24,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var transferID: UUID?
     private var file: SafariDownloadedFile?
     private var hasFinished = false
+    private var needsSafariFinalization = false
     private var receivedLink = false
     private var saveToPhotosWhenReady = false
     private var saveAsGIFWhenReady = false
@@ -288,6 +289,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 guard self?.hasFinished == false, self?.lookupID == operationID else { return }
                 switch input {
                 case .page(let page):
+                    self?.needsSafariFinalization = true
                     self?.inputURL = page.pageURL
                     self?.sharedPostURL = XPostDiscovery.isPostURL(page.pageURL) ? page.pageURL : nil
                     self?.receivedLink = false
@@ -557,7 +559,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let readyGIF = stage == .ready && file.map { ["mp4", "mov", "m4v"].contains($0.url.pathExtension.lowercased()) } == true && xGIF
         gifButton.isHidden = !((stage == .choices || stage == .failed) && xGIF || readyGIF)
         gifButton.isEnabled = !working && (stage == .choices || stage == .failed || readyGIF)
-        gifButton.configuration?.title = "Convert video to GIF · no audio · ≤30 s"
+        gifButton.configuration?.title = "Convert video to GIF · no audio"
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
             stage == .empty ? (sharedPostURL == nil ? "Check shared link again" : "Open X in Kimiko") : stage == .failed ? "Try download again" :
             stage == .ready ? "Save original to Photos" : "Save to Photos"
@@ -889,7 +891,16 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         #endif
         batchActive = false
         batchIndices = []
-        context?.completeRequest(returningItems: [], completionHandler: nil)
+        // Safari's documented preprocessing/finalization handshake closes the
+        // page invocation too. Never return media, page data or credentials.
+        var returningItems: [NSExtensionItem] = []
+        if needsSafariFinalization {
+            let item = NSExtensionItem()
+            item.attachments = [NSItemProvider(item: [NSExtensionJavaScriptFinalizeArgumentKey:
+                ["version": 1, "closed": true]] as NSDictionary, typeIdentifier: UTType.propertyList.identifier)]
+            returningItems = [item]
+        }
+        context?.completeRequest(returningItems: returningItems, completionHandler: nil)
     }
 
     static func message(for error: Error) -> String {

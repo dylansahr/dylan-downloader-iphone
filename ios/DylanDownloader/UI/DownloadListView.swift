@@ -123,7 +123,7 @@ struct DownloadListView: View {
                 DDInfoNote(
                     icon: "photo.on.rectangle",
                     title: "Save videos and GIFs to Photos",
-                    message: "Photos is the only export destination. Save the original file for unchanged quality, or choose an optional looping GIF conversion (up to 30 seconds; no audio). After Photos confirms the import, Kimiko’s Downloader removes its private temporary file."
+                    message: "Photos is the only export destination. Save the original file for unchanged quality, or choose an optional looping GIF conversion (no duration cap; GIF colors and timing; no audio). Keep this screen open for long conversions. After Photos confirms the import, Kimiko’s Downloader removes its private temporary file."
                 )
                 .padding(.horizontal, 3)
             }
