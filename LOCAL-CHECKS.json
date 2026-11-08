@@ -1,7 +1,11 @@
 {
   "version": "0.1.30",
   "build": "31",
-  "status": "pending-Apple-gate",
-  "physicalSafariShareSheetVisibilityTested": false,
-  "originalVideoBytesModified": false
+  "status": "Apple-gate-passed",
+  "nativeTestsExecuted": 110,
+  "coreTestsExecuted": 151,
+  "failures": 0,
+  "skipped": 0,
+  "physicalSafariShareMenuVisibilityTested": false,
+  "combinedVideoAndGIFPhotoKitRoundtripVerified": true
 }

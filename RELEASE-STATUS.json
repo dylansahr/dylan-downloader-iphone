@@ -1,12 +1,12 @@
 {
-  "version": "0.1.29",
-  "build": "30",
-  "githubRunID": 42407838073,
-  "githubCommit": "ddf46d00a48b9aa2f7fd71090732be6d743bc777",
-  "ipaSHA256": "53ff2880e7b30437c545e1f83859d5f165c4b59393baeed3eea4b3515e372fcf",
+  "version": "0.1.30",
+  "build": "31",
+  "githubRunID": 42462019535,
+  "githubCommit": "ce15a0e2c0af17e9e57cd5b73f6b7b4eb981fa68",
+  "ipaSHA256": "45879611fa6d807bf134495a114dd00cd59a91d6705c5cb23ca230160b83e166",
   "nativeTests": {
-    "expected": 105,
-    "executed": 105,
+    "expected": 110,
+    "executed": 110,
     "skipped": 0,
     "failures": 0,
     "unexpectedFailures": 0
@@ -18,8 +18,9 @@
     "failures": 0,
     "unexpectedFailures": 0
   },
-  "buildInputTreeSHA256": "ddf1192f463fd39a42d05e0f3eb0a91df9b0e50f5604337e5d8ffdef5f702a30",
+  "buildInputTreeSHA256": "5271ab6c46648cc4ae3e6b064b3dab8ff3d4767e3fcf2b35a061b1a4db9c3e70",
   "status": "apple-verified-unsigned-ipa",
-  "physicalHomeScreenAppearanceTested": false,
-  "physicalPastePermissionTested": false
+  "physicalSafariShareMenuVisibilityTested": false,
+  "combinedVideoAndGIFPhotoKitRoundtripVerified": true,
+  "longGIFFrameAndTimingFixtureVerified": true
 }
