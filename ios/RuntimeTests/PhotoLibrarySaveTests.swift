@@ -9,6 +9,118 @@ import CryptoKit
 /// Only synthetic files are imported. The CI runner owns and discards the
 /// fresh simulator; no existing assets are enumerated, modified or deleted.
 final class PhotoLibrarySaveTests: XCTestCase {
+    @MainActor
+    func testFxEmbedFallbackShareSavesExactOriginalIntoPhotos() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let movie = try await fixture.download()
+        let original = try Data(contentsOf: movie)
+        let remote = URL(string: "https://video.twimg.com/amplify_video/987/vid/avc1/160x90/fixture.mp4?sig=fixture%2Bvalue")!
+        HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
+        let post = URL(string: "https://x.com/fixture/status/123456789?s=46")!
+        let json = try JSONSerialization.data(withJSONObject: ["code": 200, "status": ["id": "123456789",
+            "url": "https://x.com/fixture/status/123456789", "provider": "twitter", "author": ["protected": false],
+            "media": ["all": [["type": "video", "url": remote.absoluteString]]]]])
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: post as NSURL, typeIdentifier: UTType.url.identifier)]
+        let controller = ActionViewController()
+        let ending = ShareRequestEndingContext()
+        controller.fixtureSharedItems = [item]
+        controller.fixtureEndingContext = ending
+        controller.fixturePreviewLoader = { _ in nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HLSFixtureURLProtocol.self]
+        controller.fixtureSessionConfiguration = config
+        var fallbackUsed = false
+        controller.fixtureSharedLinkLookup = { url in
+            let candidates = try await XPostDiscovery.resolvePublicPost(url, primary: { _ in throw XPostDiscoveryError.unavailable }, fallback: { requested in
+                fallbackUsed = true
+                XCTAssertEqual(requested, post)
+                XCTAssertEqual(try XPostDiscovery.fxEmbedURL(for: requested).absoluteString, "https://api.fxtwitter.com/2/status/123456789")
+                return try XPostDiscovery.fxEmbedCandidates(in: json, for: requested)
+            })
+            return try SharedLinkDiscovery.result(from: candidates, requestedURL: url)
+        }
+        controller.loadViewIfNeeded()
+        let primary = try shareButton("SafariDownloadPrimary", in: controller.view)
+        let done = try shareButton("SafariDownloadClose", in: controller.view)
+        let deadline = Date().addingTimeInterval(30)
+        while !primary.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(primary.isEnabled)
+        primary.sendActions(for: .touchUpInside)
+        while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(done.configuration?.title, "Done")
+        XCTAssertEqual(ending.completions, 0)
+        let id = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
+        let (_, _, returned) = try await readOriginal(id, type: .video, directory: fixture.directory)
+        XCTAssertEqual(returned, original)
+        XCTAssertTrue(fallbackUsed)
+        done.sendActions(for: .touchUpInside)
+        XCTAssertEqual(ending.completions, 1)
+        report("x-fxembed-share-photos", ["fallbackUsed": true, "exactPostPreserved": true,
+            "originalBytesPreserved": true, "photosAssetVerified": true,
+            "noHostLoginImported": true, "physicalXShareInvocationTested": false])
+    }
+
+    @MainActor
+    func testVideoAndCoverSavesBothAndRetriesCoverWithoutDuplicateVideo() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let movie = try await fixture.download()
+        let original = try Data(contentsOf: movie)
+        let picture = try XCTUnwrap(Data(base64Encoded: Self.gif))
+        for failCover in [false, true] {
+            let remote = URL(string: "https://media.example.test/cover-\(UUID().uuidString).mp4")!
+            let cover = URL(string: "https://media.example.test/cover-\(UUID().uuidString).gif?sig=fixture%2Bvalue")!
+            HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
+            HLSFixtureURLProtocol.register(.data(picture, status: failCover ? 500 : 200, headers: ["Content-Type": "image/gif"]), for: cover)
+            let page = URL(string: "https://www.facebook.com/reel/123/")!
+            let item = NSExtensionItem()
+            item.attachments = [NSItemProvider(item: page as NSURL, typeIdentifier: UTType.url.identifier)]
+            let controller = ActionViewController()
+            let ending = ShareRequestEndingContext()
+            controller.fixtureSharedItems = [item]
+            controller.fixtureEndingContext = ending
+            controller.fixturePreviewLoader = { _ in nil }
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [HLSFixtureURLProtocol.self]
+            controller.fixtureSessionConfiguration = config
+            controller.fixtureSharedLinkLookup = { url in
+                PageMediaResult(pageURL: url, candidates: [MediaCandidate(url: remote, title: "Video", kind: .video,
+                    sourcePageURL: url, previewURL: cover)], mode: .generic, explanation: "Fixture", capped: false)
+            }
+            controller.loadViewIfNeeded()
+            let both = try shareButton("SafariSaveVideoAndCover", in: controller.view)
+            let done = try shareButton("SafariDownloadClose", in: controller.view)
+            let deadline = Date().addingTimeInterval(30)
+            while both.isHidden || !both.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertFalse(both.isHidden); XCTAssertTrue(both.isEnabled)
+            both.sendActions(for: .touchUpInside)
+            if failCover {
+                let choice = try shareButton("SafariMediaChoice1", in: controller.view)
+                while controller.fixtureSavedPhotoIdentifiers.count != 1 || !choice.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+                XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, 1)
+                HLSFixtureURLProtocol.register(.data(picture, status: 200, headers: ["Content-Type": "image/gif"]), for: cover)
+                choice.sendActions(for: .touchUpInside)
+                try shareButton("SafariDownloadPrimary", in: controller.view).sendActions(for: .touchUpInside)
+            }
+            while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertEqual(done.configuration?.title, "Done")
+            let ids = controller.fixtureSavedPhotoIdentifiers
+            XCTAssertEqual(ids.count, 2)
+            let (_, _, video) = try await readOriginal(XCTUnwrap(ids.first), type: .video, directory: fixture.directory)
+            let (_, _, image) = try await readOriginal(XCTUnwrap(ids.last), type: .photo, directory: fixture.directory)
+            XCTAssertEqual(video, original); XCTAssertEqual(image, picture)
+            XCTAssertEqual(ending.completions, 0)
+            done.sendActions(for: .touchUpInside)
+            XCTAssertEqual(ending.completions, 1)
+        }
+        report("share-video-and-cover", ["bothAssetsVerified": true, "originalBytesPreserved": true,
+            "coverBytesPreserved": true, "coverRetryDoesNotDuplicateVideo": true, "singleInvocation": true])
+    }
+
     func testAnimatedGIFOriginalBytesFilenameAndFramesSurvivePhotosImport() async throws {
         try await requireFixtureLibraryAccess()
         let directory = try fixtureDirectory()

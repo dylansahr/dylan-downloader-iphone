@@ -84,6 +84,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var previewURL: URL?
     private let gifButton = UIButton(type: .system)
     private let bothButton = UIButton(type: .system)
+    private let coverButton = UIButton(type: .system)
     private let batchButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
 
@@ -135,7 +136,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         stack.spacing = 18
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
-        let actions = UIStackView(arrangedSubviews: [primary, batchButton, bothButton, gifButton, detailsButton, diagnosticsButton, closeButton])
+        let actions = UIStackView(arrangedSubviews: [primary, batchButton, coverButton, bothButton, gifButton, detailsButton, diagnosticsButton, closeButton])
         actions.axis = .vertical
         actions.spacing = 4
         actions.translatesAutoresizingMaskIntoConstraints = false
@@ -208,6 +209,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         gifButton.configuration = gifConfiguration
         gifButton.addTarget(self, action: #selector(gifTapped), for: .touchUpInside)
         gifButton.accessibilityIdentifier = "SafariSaveAsGIF"
+        coverButton.configuration = gifConfiguration
+        coverButton.configuration?.title = "Save video + cover"
+        coverButton.configuration?.image = UIImage(systemName: "photo.on.rectangle")
+        coverButton.accessibilityIdentifier = "SafariSaveVideoAndCover"
+        coverButton.addTarget(self, action: #selector(coverTapped), for: .touchUpInside)
         bothButton.configuration = gifConfiguration
         bothButton.configuration?.title = "Save video + GIF"
         bothButton.configuration?.image = UIImage(systemName: "square.stack")
@@ -537,6 +543,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             diagnosticsButton.isEnabled = false
             gifButton.isEnabled = false
             bothButton.isEnabled = false
+            coverButton.isEnabled = false
             closeButton.isEnabled = false
             isModalInPresentation = false
             return
@@ -555,7 +562,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         if sharedPostURL != nil {
             recoveryLabel.text = "Open this post in Kimiko, sign in on X if needed, then play the video and tap Find media. This view keeps its own sign-in; Chrome and the X app keep theirs separately."
         } else {
-            recoveryLabel.text = "Apps share a link without their signed-in session. If the shared link does not expose the media, you can also share the open webpage from Safari."
+            recoveryLabel.text = "Apps share a link without their signed-in session. For X posts, Kimiko also checks FxEmbed using the public post ID when X’s lookup fails. No account login is shared. Safari remains available if neither lookup finds media."
         }
         progressView.isHidden = stage != .downloading
         progressLabel.isHidden = stage != .convertingGIF && (!showDetails || !(stage == .downloading || stage == .ready || stage == .savingPhotos || stage == .savedPhotos))
@@ -570,6 +577,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         gifButton.isHidden = !((stage == .choices || stage == .failed) && xGIF || readyGIF)
         gifButton.isEnabled = !working && (stage == .choices || stage == .failed || readyGIF)
         gifButton.configuration?.title = originalVideoSavedForGIF ? "Retry GIF · video already saved" : "Convert video to GIF · no audio"
+        coverButton.isHidden = !((stage == .choices || stage == .failed) && selectedCandidate?.coverCandidate != nil)
+        coverButton.isEnabled = !working && selectedCandidate.map(canDownload) == true
         bothButton.isHidden = gifButton.isHidden || originalVideoSavedForGIF
         bothButton.isEnabled = gifButton.isEnabled
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
@@ -622,6 +631,23 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         else if stage == .choices || stage == .failed {
             startSelectedDownload(saveToPhotos: true, asGIF: true)
         }
+    }
+
+    @objc private func coverTapped() {
+        guard !hasFinished, stage == .choices || stage == .failed,
+              let page = result, let index = selectedIndex, !savedCandidateIndices.contains(index),
+              let candidate = selectedCandidate, canDownload(candidate), let cover = candidate.coverCandidate else { return }
+        var assets = page.candidates
+        let coverIndex: Int
+        if let existing = assets.firstIndex(where: { $0.id == cover.id }) { coverIndex = existing }
+        else { coverIndex = assets.count; assets.append(cover) }
+        result = PageMediaResult(pageURL: page.pageURL, candidates: assets, mode: page.mode,
+            explanation: page.explanation, capped: page.capped, xVideoState: page.xVideoState,
+            xVideoCount: page.xVideoCount, xDiscovery: page.xDiscovery)
+        makeChoices(assets)
+        batchIndices = [index] + (savedCandidateIndices.contains(coverIndex) ? [] : [coverIndex])
+        batchActive = true
+        startSelectedDownload(saveToPhotos: true)
     }
 
     @objc private func bothTapped() {

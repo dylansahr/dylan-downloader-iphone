@@ -7,6 +7,15 @@ extension MediaCandidate {
             url.pathExtension.lowercased() == "gif" || DownloadPolicy.mime(mimeType) == "image/gif"
     }
     var canConvertToGIF: Bool { kind == .video || HLSDownloadPolicy.canDownload(self) }
+    /// A cover is an optional second asset, never evidence that a video exists.
+    var coverCandidate: MediaCandidate? {
+        guard canConvertToGIF, let previewURL,
+              let safe = Self.checkedPreview(previewURL.absoluteString),
+              safe.port == nil || safe.port == 443,
+              ![.video, .audio, .stream].contains(MediaDiscovery.kind(for: safe)) else { return nil }
+        return MediaCandidate(url: safe, title: title + " · cover image", kind: .image,
+                              sourcePageURL: sourcePageURL)
+    }
     static func checkedPreview(_ raw: String?) -> URL? {
         guard let raw, let url = try? MediaDiscovery.validatedURL(raw), url.scheme == "https" else { return nil }
         return url

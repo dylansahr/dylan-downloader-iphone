@@ -413,3 +413,150 @@ final class XPostDiscoveryTests: XCTestCase {
         ["content_type": "video/mp4", "url": url, "bitrate": bitrate]
     }
 }
+
+
+final class PublicFallbackAndFacebookTests: XCTestCase {
+    private let post = URL(string: "https://x.com/fixture/status/123456789?s=46&tracking=discard")!
+    private let mp4 = "https://video.twimg.com/amplify_video/987/vid/avc1/720x1080/original.mp4?sig=fixture%2Bvalue"
+    private func payload(_ items: [[String: Any]]) -> [String: Any] {
+        ["code": 200, "status": ["id": "123456789", "url": "https://x.com/fixture/status/123456789",
+            "provider": "twitter", "author": ["protected": false], "media": ["all": items],
+            "quoted_status": ["id": "456", "media": ["all": [["type": "video", "url": "https://video.twimg.com/quoted.mp4"]]]]]]
+    }
+    private func data(_ payload: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: payload) }
+
+    func testFxEmbedSelectsOwnedHighestQualityAndPreservesSignedSource() throws {
+        let input = payload([["type": "video", "url": mp4, "formats": [
+            ["container": "mp4", "url": "https://video.twimg.com/vid/320x480/small.mp4", "bitrate": 100],
+            ["container": "mp4", "url": mp4, "bitrate": 900]]]])
+        let found = try XPostDiscovery.fxEmbedCandidates(in: data(input), for: post)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.url.absoluteString, mp4)
+        XCTAssertEqual(found.first?.sourcePageURL, post)
+        XCTAssertTrue(found.first?.title.contains("FxEmbed") == true)
+        XCTAssertEqual(try XPostDiscovery.fxEmbedURL(for: post).absoluteString, "https://api.fxtwitter.com/2/status/123456789")
+    }
+
+    func testFxEmbedRejectsOtherPostsPrivateDataQuotesAndForeignDownloads() throws {
+        let good = payload([["type": "video", "url": mp4]])
+        for field in ["id", "url", "provider", "author", "media"] {
+            var root = good, status = root["status"] as! [String: Any]
+            switch field {
+            case "id": status[field] = "999"
+            case "url": status[field] = "https://x.com/other/status/999"
+            case "provider": status[field] = "other"
+            case "author": status[field] = ["protected": true]
+            default: status[field] = ["all": []]
+            }
+            root["status"] = status
+            XCTAssertThrowsError(try XPostDiscovery.fxEmbedCandidates(in: data(root), for: post), field)
+        }
+        for source in ["https://evil.example/movie.mp4", "http://video.twimg.com/movie.mp4", "https://video.twimg.com.evil.example/movie.mp4", "https://user:secret@video.twimg.com/movie.mp4"] {
+            XCTAssertThrowsError(try XPostDiscovery.fxEmbedCandidates(in: data(payload([["type": "video", "url": source]])), for: post))
+        }
+    }
+
+    func testFxEmbedRetainsGIFPhotosAndSupportedHLS() throws {
+        let playlist = "https://video.twimg.com/ext_tw_video/fixture/pl/master.m3u8?sig=fixture%2Bvalue"
+        let found = try XPostDiscovery.fxEmbedCandidates(in: data(payload([
+            ["type": "gif", "url": "https://video.twimg.com/tweet_video/Animation.mp4"],
+            ["type": "photo", "url": "https://pbs.twimg.com/media/Original.jpg?name=orig"],
+            ["type": "video", "formats": [["container": "m3u8", "url": playlist]]]
+        ])), for: post)
+        XCTAssertEqual(found.count, 3)
+        XCTAssertEqual(found.first?.animated, true)
+        XCTAssertTrue(found.contains { $0.kind == .stream && $0.url.absoluteString == playlist })
+        XCTAssertTrue(found.contains { $0.kind == .image })
+    }
+
+    func testFallbackRunsOnlyAfterUnavailablePublicLookup() async throws {
+        let expected = try XPostDiscovery.fxEmbedCandidates(in: data(payload([["type": "video", "url": mp4]])), for: post)
+        var calls = 0
+        _ = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in expected }, fallback: { _ in calls += 1; return [] })
+        XCTAssertEqual(calls, 0)
+        for error in [XPostDiscoveryError.unavailable, .noAttachments, .noDirectVideo] {
+            let found = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in throw error }, fallback: { _ in calls += 1; return expected })
+            XCTAssertEqual(found, expected)
+        }
+        XCTAssertEqual(calls, 3)
+    }
+
+    func testFallbackDoesNotRetryRateLimitsCancellationOrInvalidURLs() async {
+        var calls = 0
+        for error in [XPostDiscoveryError.rateLimited, .responseTooLarge, .tokenUnavailable] {
+            do {
+                _ = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in throw error }, fallback: { _ in calls += 1; return [] })
+                XCTFail("Must retain primary error")
+            } catch let actual as XPostDiscoveryError { XCTAssertEqual(actual, error) }
+            catch { XCTFail("Unexpected error: \(error)") }
+        }
+        do {
+            _ = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in throw CancellationError() }, fallback: { _ in calls += 1; return [] })
+            XCTFail("Must retain cancellation")
+        } catch is CancellationError {} catch { XCTFail("Unexpected cancellation: \(error)") }
+        do {
+            _ = try await XPostDiscovery.resolvePublicPost(URL(string: "https://example.test/not-x")!, primary: { _ in calls += 1; return [] }, fallback: { _ in calls += 1; return [] })
+            XCTFail("Must reject invalid input")
+        } catch {}
+        XCTAssertEqual(calls, 0)
+    }
+
+    func testFacebookVideoRoutesAreStrictAndOrdinaryPhotosRemainPhotos() {
+        for value in ["https://www.facebook.com/share/r/1C1aR2pMVp/", "https://facebook.com/reel/123/", "https://m.facebook.com/watch/?v=123", "https://fb.watch/AbCd/", "https://www.facebook.com/user/videos/123/"] {
+            XCTAssertTrue(MediaDiscovery.isFacebookVideoURL(URL(string: value)!), value)
+        }
+        for value in ["https://facebook.com.evil.test/reel/123/", "http://facebook.com/reel/123/", "https://user:secret@facebook.com/reel/123/", "https://facebook.com/photo/?fbid=123", "https://facebook.com/watch/?v=123&v=456"] {
+            XCTAssertFalse(MediaDiscovery.isFacebookVideoURL(URL(string: value)!), value)
+        }
+        let photo = URL(string: "https://facebook.com/photo/?fbid=123")!
+        XCTAssertEqual(MediaDiscovery.candidates(in: "<meta property='og:image' content='https://scontent.fixture.fbcdn.net/original.jpg'>", pageURL: photo).first?.kind, .image)
+    }
+
+    func testVideoCoverIsOptionalSeparatePhotoAndCannotCreateVideo() {
+        let page = URL(string: "https://www.facebook.com/reel/123/")!
+        let cover = "https://scontent.fixture.fbcdn.net/cover.jpg?sig=fixture%2Bvalue"
+        let html = "<meta property='og:image' content='\(cover)'><video src='https://scontent.fixture.fbcdn.net/movie.mp4'></video>"
+        let found = MediaDiscovery.candidates(in: html, pageURL: page)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.kind, .video)
+        XCTAssertEqual(found.first?.coverCandidate?.url.absoluteString, cover)
+        XCTAssertEqual(found.first?.coverCandidate?.kind, .image)
+        for source in ["http://example.test/cover.jpg", "https://example.test/movie.mp4", "https://user:secret@example.test/cover.jpg"] {
+            let candidate = MediaCandidate(url: URL(string: mp4)!, title: "Video", kind: .video, previewURL: URL(string: source))
+            XCTAssertNil(candidate.coverCandidate)
+        }
+        let image = MediaCandidate(url: URL(string: cover)!, title: "Cover", kind: .image, previewURL: URL(string: cover))
+        XCTAssertNil(image.coverCandidate)
+    }
+
+    func testFacebookReelCoverNeverBecomesSuccessfulVideo() throws {
+        let reel = URL(string: "https://www.facebook.com/reel/123/")!
+        let cover = URL(string: "https://scontent.fixture.fbcdn.net/cover.jpg")!
+        let html = "<meta property='og:image' content='\(cover)'><video poster='\(cover)'></video>"
+        XCTAssertTrue(MediaDiscovery.candidates(in: html, pageURL: reel).isEmpty)
+        let picture = MediaCandidate(url: cover, title: "Cover", kind: .image, sourcePageURL: reel)
+        XCTAssertThrowsError(try SharedLinkDiscovery.result(from: [picture], requestedURL: reel))
+        let payload: [String: Any] = ["version": 1, "pageURL": reel.absoluteString, "title": "Fixture", "mode": "generic", "capped": false,
+            "items": [["url": cover.absoluteString, "kind": "image", "title": "Cover"]]]
+        XCTAssertTrue(try PageMediaDiscovery.parse(payload).candidates.isEmpty)
+    }
+
+    func testFacebookExactVideoJSONIgnoresRecommendationsAndKeepsURL() throws {
+        let reel = URL(string: "https://www.facebook.com/reel/123/")!
+        let direct = "https://scontent.fixture.fbcdn.net/v/720x1280/original.mp4?sig=fixture%2Bvalue"
+        let json: [String: Any] = ["data": ["own": ["__typename": "Video", "id": "123", "browser_native_hd_url": direct],
+            "recommended": ["__typename": "Video", "id": "456", "browser_native_hd_url": "https://scontent.fixture.fbcdn.net/other.mp4"]]]
+        let html = "<script type='application/json'>" + String(decoding: try data(json), as: UTF8.self) + "</script>"
+        let found = MediaDiscovery.candidates(in: html, pageURL: reel, requestedURL: URL(string: "https://facebook.com/share/r/Fixture/")!)
+        XCTAssertEqual(found.map(\.url.absoluteString), [direct])
+        XCTAssertEqual(found.first?.kind, .video)
+    }
+
+    func testFacebookRedirectedLoginAndWrongPostCannotSupplyMedia() {
+        let requested = URL(string: "https://facebook.com/reel/123/")!
+        let markup = "<video src='https://scontent.fixture.fbcdn.net/recommended.mp4'></video>"
+        for page in ["https://facebook.com/login/", "https://facebook.com/reel/456/", "https://other.example/video"] {
+            XCTAssertTrue(MediaDiscovery.candidates(in: markup, pageURL: URL(string: page)!, requestedURL: requested).isEmpty)
+        }
+    }
+}

@@ -7,6 +7,26 @@ import UniformTypeIdentifiers
 /// These fixtures contain no user media and block every network resource.
 final class XPageScannerTests: XCTestCase {
     @MainActor
+    func testFacebookReelScannerRejectsCoverOnlyAndRetainsVideoPoster() async throws {
+        let fixture = try await XScannerFixture.make()
+        defer { fixture.close() }
+        let page = URL(string: "https://www.facebook.com/reel/123/")!
+        let cover = "https://scontent.fixture.fbcdn.net/cover.jpg?sig=fixture%2Bvalue"
+        let movie = "https://scontent.fixture.fbcdn.net/movie.mp4?sig=fixture%2Bvalue"
+        try await fixture.load("<meta property='og:image' content='\(cover)'><video poster='\(cover)'></video>", pageURL: page)
+        let empty = try await fixture.scan()
+        XCTAssertTrue(try PageMediaDiscovery.parse(empty).candidates.isEmpty)
+        try await fixture.load("<meta property='og:image' content='\(cover)'><video poster='\(cover)' src='\(movie)'></video>", pageURL: page)
+        let exposed = try await fixture.scan()
+        let found = try PageMediaDiscovery.parse(exposed).candidates
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.url.absoluteString, movie)
+        XCTAssertEqual(found.first?.coverCandidate?.url.absoluteString, cover)
+        report("facebook-reel-cover-policy", ["coverRejected": true, "exposedVideoRetained": true,
+            "sourceQueryPreserved": true, "optionalCoverPreserved": true, "physicalFacebookDownloadTested": false])
+    }
+
+    @MainActor
     func testSafariFinalizeAllowsSameDocumentCloseSaveAndRepeatSave() async throws {
         let fixture = try await XScannerFixture.make()
         defer { fixture.close() }

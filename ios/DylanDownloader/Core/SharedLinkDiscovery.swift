@@ -118,6 +118,11 @@ enum SharedLinkDiscovery {
                     candidate = video
                 }
             }
+            if MediaDiscovery.isFacebookVideoURL(requested) || candidate.sourcePageURL.map(MediaDiscovery.isFacebookVideoURL) == true {
+                guard let video = MediaDiscovery.reelCandidates(in: [candidate], pageURL: requested).first,
+                      video.kind == .video || video.kind == .stream else { return nil }
+                candidate = video
+            }
             guard seen.insert(candidate.id).inserted else { return nil }
             return candidate
         }
@@ -149,6 +154,8 @@ enum SharedLinkDiscovery {
 
     static func message(for error: Error) -> String {
         if let error = error as? SharedLinkDiscoveryError { return error.localizedDescription }
+        if let error = error as? FacebookVideoDiscoveryError { return error.localizedDescription }
+        if let error = error as? FxEmbedLookupError { return error.localizedDescription }
         if let error = error as? YouTubeDiscoveryError { return error.localizedDescription }
         if let error = error as? XPostDiscoveryError {
             switch error {

@@ -482,6 +482,10 @@ var ExtensionPreprocessingJS = new (function () {
         /^\/(?:spotlight|t)\/[A-Za-z0-9_-]{1,300}\/?$/.test(page.pathname)) {
       return Object.assign(base, scanGeneric(true));
     }
+    if (['facebook.com', 'www.facebook.com', 'm.facebook.com', 'mbasic.facebook.com', 'web.facebook.com', 'fb.watch', 'www.fb.watch'].includes(host) && !page.port &&
+        (host.endsWith('fb.watch') || /^\/(?:share\/[rv]\/|reels?\/|watch\/?$|(?:[A-Za-z0-9._-]+\/)?videos\/)/.test(page.pathname))) {
+      return Object.assign(base, scanGeneric(true));
+    }
     return Object.assign(base, scanGeneric(false));
   };
   this.finalize = function () {

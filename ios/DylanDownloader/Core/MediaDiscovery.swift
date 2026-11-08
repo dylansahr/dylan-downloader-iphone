@@ -78,6 +78,65 @@ enum MediaDiscovery {
 
     static func isInstagramReelURL(_ url: URL) -> Bool { instagramReelID(for: url) != nil }
 
+    static func isFacebookVideoURL(_ url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443, parts.percentEncodedPath == parts.path,
+              let host = parts.host?.lowercased() else { return false }
+        if ["fb.watch", "www.fb.watch"].contains(host) {
+            return firstCapture(pattern: #"^/([A-Za-z0-9_-]{1,128})/?$"#, in: parts.path) != nil
+        }
+        guard ["facebook.com", "www.facebook.com", "m.facebook.com", "mbasic.facebook.com", "web.facebook.com"].contains(host) else { return false }
+        return facebookVideoID(for: url) != nil || firstCapture(pattern: #"^/share/([rv])/[A-Za-z0-9_-]{1,128}/?$"#, in: parts.path) != nil
+    }
+
+    static func facebookVideoID(for url: URL) -> String? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443, parts.percentEncodedPath == parts.path,
+              ["facebook.com", "www.facebook.com", "m.facebook.com", "mbasic.facebook.com", "web.facebook.com"].contains(parts.host?.lowercased() ?? "") else { return nil }
+        if let id = firstCapture(pattern: #"^/reels?/([1-9][0-9]{0,19})/?$"#, in: parts.path) { return id }
+        if let id = firstCapture(pattern: #"^/(?:[A-Za-z0-9._-]+/)?videos/([1-9][0-9]{0,19})/?$"#, in: parts.path) { return id }
+        if ["/watch", "/watch/"].contains(parts.path) {
+            let ids = (parts.queryItems ?? []).filter { $0.name == "v" }
+            if ids.count == 1, let value = ids.first?.value,
+               firstCapture(pattern: #"^([1-9][0-9]{0,19})$"#, in: value) != nil { return value }
+        }
+        return nil
+    }
+
+    /// Only inspect JSON objects belonging to the exact canonical Reel/video.
+    /// Never collect URLs from recommendations or evaluate page scripts.
+    private static func facebookVideoSources(in html: String, pageURL: URL) -> [String] {
+        guard let id = facebookVideoID(for: pageURL) else { return [] }
+        var found: [String] = [], visits = 0
+        func visit(_ node: Any, depth: Int) {
+            guard depth <= 32, visits < 10_000, found.count < 40 else { return }
+            visits += 1
+            if let object = node as? [String: Any] {
+                if object["id"] as? String == id, object["__typename"] as? String == "Video" {
+                    for key in ["browser_native_hd_url", "playable_url_quality_hd", "hd_src", "browser_native_sd_url", "playable_url", "sd_src"] {
+                        guard let raw = object[key] as? String, let url = try? validatedURL(raw),
+                              let host = url.host?.lowercased(),
+                              host.hasSuffix(".fbcdn.net") || host == "fbcdn.net" || host.hasSuffix(".fbsbx.com"),
+                              kind(for: url) == .video, !found.contains(raw) else { continue }
+                        found.append(raw)
+                    }
+                }
+                for value in object.values { visit(value, depth: depth + 1) }
+            } else if let array = node as? [Any] {
+                for value in array { visit(value, depth: depth + 1) }
+            }
+        }
+        for match in matches(pattern: "(?is)<script\\b[^>]*>(.*?)</script\\s*>", in: html) {
+            guard let body = capture(match, 1, in: html), let data = body.data(using: .utf8),
+                  data.count <= DownloadPolicy.maximumHTMLBytes,
+                  let json = try? JSONSerialization.jsonObject(with: data) else { continue }
+            visit(json, depth: 0)
+        }
+        return found
+    }
+
     static func isSnapchatVideoURL(_ url: URL) -> Bool {
         guard url.absoluteString.utf8.count <= 8_192,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -102,7 +161,7 @@ enum MediaDiscovery {
     /// as the requested video. Other pages, including photo carousels, retain
     /// their complete result list. The original signed media URLs are kept.
     static func reelCandidates(in candidates: [MediaCandidate], pageURL: URL) -> [MediaCandidate] {
-        guard isInstagramReelURL(pageURL) || isSnapchatVideoURL(pageURL) else { return candidates }
+        guard isInstagramReelURL(pageURL) || isSnapchatVideoURL(pageURL) || isFacebookVideoURL(pageURL) else { return candidates }
         return candidates.compactMap { reelCandidate($0) }
     }
 
@@ -148,6 +207,7 @@ enum MediaDiscovery {
         let safeURL = try validatedURL(url.absoluteString)
         let requestedReelURL = isInstagramReelURL(safeURL) ? safeURL : nil
         let requestedSnapchatURL = isSnapchatVideoURL(safeURL) ? safeURL : nil
+        let requestedFacebookURL = isFacebookVideoURL(safeURL) ? safeURL : nil
         if videosOnly, PageMediaDiscovery.isInstagramSignInURL(safeURL) {
             throw DownloaderError.authenticationRequired
         }
@@ -176,12 +236,14 @@ enum MediaDiscovery {
         }
         // Apply the same rule after a short link redirects onto X.
         if XPostDiscovery.isWebsiteURL(finalURL) {
+            guard requestedFacebookURL == nil else { throw FacebookVideoDiscoveryError.noVideo }
             guard requestedSnapchatURL == nil else { throw DownloaderError.noMedia }
             guard requestedReelURL == nil else { throw InstagramReelDiscoveryError.noVideo }
             guard XPostDiscovery.isPostURL(finalURL) else { throw XPostDiscoveryError.choosePost }
             return try await XPostDiscovery.inspect(finalURL)
         }
         if YouTubeDiscovery.isWebsiteURL(finalURL) {
+            guard requestedFacebookURL == nil else { throw FacebookVideoDiscoveryError.noVideo }
             guard requestedSnapchatURL == nil else { throw DownloaderError.noMedia }
             guard requestedReelURL == nil else { throw InstagramReelDiscoveryError.noVideo }
             return try YouTubeDiscovery.result(in: fetched.data, for: finalURL).candidates
@@ -189,8 +251,8 @@ enum MediaDiscovery {
         if fetched.isDirectFile {
             let detectedKind = kind(for: finalURL, mimeType: fetched.response.mimeType)
             let resolvedKind = detectedKind == .file ? (DownloadDiskStore.sniffKind(fetched.data) ?? .file) : detectedKind
-            let reelPageURL = requestedReelURL ?? requestedSnapchatURL
-                ?? (isInstagramReelURL(finalURL) || isSnapchatVideoURL(finalURL) ? finalURL : nil)
+            let reelPageURL = requestedReelURL ?? requestedSnapchatURL ?? requestedFacebookURL
+                ?? (isInstagramReelURL(finalURL) || isSnapchatVideoURL(finalURL) || isFacebookVideoURL(finalURL) ? finalURL : nil)
             let candidate = MediaCandidate(url: finalURL,
                                            title: DownloadPolicy.cleanTitle(fetched.response.suggestedFilename ?? title(for: finalURL)),
                                            kind: resolvedKind, sourcePageURL: reelPageURL, mimeType: fetched.response.mimeType,
@@ -199,6 +261,7 @@ enum MediaDiscovery {
                 let found = reelCandidates(in: [candidate], pageURL: reelPageURL)
                 guard !found.isEmpty else {
                     if isInstagramReelURL(reelPageURL) { throw InstagramReelDiscoveryError.noVideo }
+                    if isFacebookVideoURL(reelPageURL) { throw FacebookVideoDiscoveryError.noVideo }
                     throw DownloaderError.noMedia
                 }
                 return found
@@ -209,6 +272,7 @@ enum MediaDiscovery {
         let html = String(data: fetched.data, encoding: encoding) ?? String(decoding: fetched.data, as: UTF8.self)
         let found = candidates(in: html, pageURL: finalURL, requestedURL: safeURL, videosOnly: videosOnly)
         if found.isEmpty {
+            if requestedFacebookURL != nil || isFacebookVideoURL(finalURL) { throw FacebookVideoDiscoveryError.noVideo }
             if InstagramPostDiscovery.postID(for: safeURL) != nil { throw InstagramPostDiscovery.LookupError.fullFrameUnavailable }
             if requestedReelURL != nil || isInstagramReelURL(finalURL) { throw InstagramReelDiscoveryError.noVideo }
             throw DownloaderError.noMedia
@@ -248,8 +312,12 @@ enum MediaDiscovery {
         // Reel. Do not inspect its avatars or unrelated players as a success.
         if let requestedURL, let requestedID = instagramReelID(for: requestedURL),
            instagramReelID(for: safePageURL) != requestedID { return [] }
+        if let requestedURL, isFacebookVideoURL(requestedURL) {
+            guard isFacebookVideoURL(safePageURL) else { return [] }
+            if let id = facebookVideoID(for: requestedURL), facebookVideoID(for: safePageURL) != id { return [] }
+        }
         let isReelPage = isInstagramReelURL(safePageURL)
-        let isVideoPage = isReelPage || isSnapchatVideoURL(safePageURL)
+        let isVideoPage = isReelPage || isFacebookVideoURL(safePageURL) || requestedURL.map(isFacebookVideoURL) == true || isSnapchatVideoURL(safePageURL)
             || requestedURL.map(isSnapchatVideoURL) == true
         let rawMarkup = replacing(pattern: "(?is)<!--.*?-->", in: html, with: "")
         let markup = replacing(pattern: "(?is)<(script|style)\\b[^>]*>.*?</\\1\\s*>", in: rawMarkup, with: "")
@@ -304,6 +372,9 @@ enum MediaDiscovery {
             }
         }
         let mediaTitle = metadata["og:title"]?.first ?? pageTitle
+        for source in facebookVideoSources(in: html, pageURL: safePageURL) {
+            append(source, kind: .video, mime: "video/mp4", title: mediaTitle)
+        }
         let ogVideoURLs = Set(["og:video", "og:video:url", "og:video:secure_url"].flatMap { metadata[$0] ?? [] })
         let ogQuality = ogVideoURLs.count == 1 ? MediaQuality.from(attributes: [
             "width": metadata["og:video:width"]?.first ?? "", "height": metadata["og:video:height"]?.first ?? ""
@@ -388,6 +459,15 @@ enum MediaDiscovery {
                   let body = capture(script, 2, in: rawMarkup), let data = body.data(using: .utf8),
                   let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { continue }
             walkJSON(json)
+        }
+        // Facebook OG images are retained only as optional covers attached to
+        // an actual exposed video. A cover-only response still has no results.
+        if isFacebookVideoURL(safePageURL),
+           let raw = metadata["og:image"]?.first,
+           let cover = resolve(raw, relativeTo: baseURL) {
+            for index in output.indices where output[index].kind == .video || output[index].kind == .stream {
+                output[index].previewURL = cover
+            }
         }
         return MediaQuality.orderedCandidates(output)
     }
@@ -598,5 +678,12 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         safe.setValue(nil, forHTTPHeaderField: "Cookie")
         safe.setValue(nil, forHTTPHeaderField: "Authorization")
         completionHandler(safe)
+    }
+}
+
+enum FacebookVideoDiscoveryError: LocalizedError {
+    case noVideo
+    var errorDescription: String? {
+        "Facebook returned no downloadable video for this Reel. Its cover picture was ignored. Open the Reel in Safari, sign in if needed and play it before sharing the page to Kimiko. Facebook may still withhold a downloadable source."
     }
 }

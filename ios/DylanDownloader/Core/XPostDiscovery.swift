@@ -82,6 +82,85 @@ enum XPostDiscovery {
     }
 
     static func inspect(_ url: URL) async throws -> [MediaCandidate] {
+        try await resolvePublicPost(url, primary: inspectXEmbed, fallback: inspectFxEmbed)
+    }
+
+    /// Only an unavailable public embed can use the secondary public service.
+    /// Cancellation, rate limits and invalid inputs never launch another request.
+    static func resolvePublicPost(_ url: URL,
+        primary: (URL) async throws -> [MediaCandidate],
+        fallback: (URL) async throws -> [MediaCandidate]) async throws -> [MediaCandidate] {
+        guard postID(for: url) != nil else { throw DownloaderError.invalidURL }
+        try Task.checkCancellation()
+        do { return try await primary(url) }
+        catch let error as XPostDiscoveryError {
+            guard [.unavailable, .noAttachments, .noDirectVideo].contains(error) else { throw error }
+            try Task.checkCancellation()
+            return try await fallback(url)
+        }
+    }
+
+    static func fxEmbedURL(for url: URL) throws -> URL {
+        guard let id = postID(for: url), let endpoint = URL(string: "https://api.fxtwitter.com/2/status/" + id) else {
+            throw DownloaderError.invalidURL
+        }
+        return endpoint
+    }
+
+    private static func inspectFxEmbed(_ url: URL) async throws -> [MediaCandidate] {
+        let endpoint = try fxEmbedURL(for: url)
+        do {
+            let data = try await XPostJSONLoader.fetch(endpoint)
+            try Task.checkCancellation()
+            return try fxEmbedCandidates(in: data, for: url)
+        } catch is CancellationError { throw CancellationError() }
+        catch { throw FxEmbedLookupError.unavailable }
+    }
+
+    /// Parse only the requested public post's own media. Quoted/reposted
+    /// objects, profiles, proxy URLs and non-X downloads cannot become files.
+    static func fxEmbedCandidates(in data: Data, for url: URL) throws -> [MediaCandidate] {
+        guard data.count <= maximumResponseBytes, let requested = postID(for: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (root["code"] as? Int) == 200,
+              let status = root["status"] as? [String: Any], status["id"] as? String == requested,
+              status["provider"] as? String == "twitter",
+              let rawPost = status["url"] as? String, let returnedURL = URL(string: rawPost), postID(for: returnedURL) == requested,
+              let author = status["author"] as? [String: Any], author["protected"] as? Bool == false,
+              let media = status["media"] as? [String: Any], let own = media["all"] as? [[String: Any]],
+              !own.isEmpty, own.count <= DownloadPolicy.maximumCandidates else { throw FxEmbedLookupError.unavailable }
+        var attachments: [[String: Any]] = []
+        for item in own {
+            guard let type = item["type"] as? String else { throw FxEmbedLookupError.unavailable }
+            if type == "photo" {
+                attachments.append(["type": "photo", "media_url_https": item["url"] as? String ?? ""])
+            } else if ["video", "gif", "animated_gif"].contains(type) {
+                let formats = item["formats"] as? [[String: Any]] ?? []
+                guard formats.count <= DownloadPolicy.maximumCandidates else { throw FxEmbedLookupError.unavailable }
+                var variants: [[String: Any]] = formats.compactMap { format in
+                    guard let source = format["url"] as? String, let container = format["container"] as? String,
+                          ["mp4", "m3u8"].contains(container) else { return nil }
+                    return ["url": source, "content_type": container == "mp4" ? "video/mp4" : "application/vnd.apple.mpegurl",
+                            "bitrate": format["bitrate"] as? NSNumber ?? 0]
+                }
+                if let direct = item["url"] as? String, trustedVideoURL(direct) != nil,
+                   !variants.contains(where: { $0["url"] as? String == direct }), variants.count < DownloadPolicy.maximumCandidates {
+                    variants.append(["url": direct, "content_type": "video/mp4"])
+                }
+                attachments.append(["type": type == "video" ? "video" : "animated_gif",
+                    "media_url_https": item["thumbnail_url"] as? String ?? "",
+                    "video_info": ["variants": variants]])
+            } else { throw FxEmbedLookupError.unavailable }
+        }
+        let translated = try JSONSerialization.data(withJSONObject: ["id_str": requested, "mediaDetails": attachments])
+        return try candidates(in: translated, for: url).map { candidate in
+            var result = candidate
+            result.title += " · FxEmbed lookup"
+            return result
+        }
+    }
+
+    private static func inspectXEmbed(_ url: URL) async throws -> [MediaCandidate] {
         guard let id = postID(for: url) else { throw DownloaderError.invalidURL }
         try Task.checkCancellation()
         if let cached = await XPostResponseCache.shared.value(for: id) {
@@ -268,9 +347,14 @@ private final class XPostJSONLoader: NSObject, URLSessionDataDelegate, @unchecke
     private var cancelled = false
     private var data = Data()
     private var receivedResponse = false
+    private var expectedHost = "cdn.syndication.twimg.com"
 
     static func fetch(_ url: URL) async throws -> Data {
+        guard url.scheme == "https", url.user == nil, url.password == nil,
+              url.port == nil, let host = url.host?.lowercased(),
+              ["cdn.syndication.twimg.com", "api.fxtwitter.com"].contains(host) else { throw XPostDiscoveryError.unavailable }
         let loader = XPostJSONLoader()
+        loader.expectedHost = host
         return try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { loader.start(url, continuation: $0) }
         }, onCancel: { loader.cancel() })
@@ -292,7 +376,7 @@ private final class XPostJSONLoader: NSObject, URLSessionDataDelegate, @unchecke
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
         self.session = session
         var request = URLRequest(url: url)
-        request.setValue("DylanDownloader/0.1.1", forHTTPHeaderField: "User-Agent")
+        request.setValue("KimikoDownloader/public-media-lookup", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         session.dataTask(with: request).resume()
         lock.unlock()
@@ -319,7 +403,7 @@ private final class XPostJSONLoader: NSObject, URLSessionDataDelegate, @unchecke
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         guard let response = response as? HTTPURLResponse,
               response.url?.scheme?.lowercased() == "https",
-              response.url?.host?.lowercased() == "cdn.syndication.twimg.com" else {
+              response.url?.host?.lowercased() == expectedHost else {
             completionHandler(.cancel); finish(.failure(XPostDiscoveryError.unavailable)); return
         }
         if response.statusCode == 429 {
@@ -352,5 +436,12 @@ private final class XPostJSONLoader: NSObject, URLSessionDataDelegate, @unchecke
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
         finish(.failure(XPostDiscoveryError.unavailable))
+    }
+}
+
+enum FxEmbedLookupError: LocalizedError {
+    case unavailable
+    var errorDescription: String? {
+        "X and the FxEmbed fallback did not expose supported public media for this post. A signed-in Safari page may still work. No account login was sent to FxEmbed."
     }
 }

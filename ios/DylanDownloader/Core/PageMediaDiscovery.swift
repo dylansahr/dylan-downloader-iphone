@@ -202,7 +202,7 @@ enum PageMediaDiscovery {
             candidates = InstagramPostDiscovery.candidates(in: nodes, for: pageURL)
         } else {
             candidates = parseGenericRows(rows, pageURL: pageURL,
-                                          reelOnly: mode == .instagramReel || MediaDiscovery.isSnapchatVideoURL(pageURL))
+                                          reelOnly: mode == .instagramReel || MediaDiscovery.isSnapchatVideoURL(pageURL) || MediaDiscovery.isFacebookVideoURL(pageURL))
         }
         var explanation = explanation(for: candidates, mode: mode, pageURL: pageURL,
                                       matchedXPost: matchedXPost, xVideoState: xVideoState)
