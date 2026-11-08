@@ -125,7 +125,7 @@ def release_fixture_evidence(directory):
         "share-batch-retry": {"savedItems": 2, "firstRequests": 1, "secondRequests": 2, "alreadySavedNotRepeated": True},
         "share-batch-cancel": {"savedItems": 1, "activeTransferStopped": True, "temporaryFilesRemoved": True, "completedOnce": True},
         "share-save-another": {"itemsSaved": 2, "sameController": True, "alreadySavedDisabled": True, "reshareRequired": False},
-        "share-gif-photos-roundtrip": {"freshInvocations": 3, "framesPerGIF": 24, "photoAssetCreated": True, "gifResourceVerified": True, "originalMP4Preserved": True, "staysOpenUntilPhotosSuccess": True, "ordinaryVideoConversionVerified": True, "sharedLocalVideoConverted": True},
+        "share-gif-photos-roundtrip": {"freshInvocations": 3, "framesPerGIF": 24, "photoAssetCreated": True, "gifResourceVerified": True, "originalMP4Preserved": True, "staysOpenUntilPhotosSuccess": True, "ordinaryVideoConversionVerified": True, "sharedLocalVideoConverted": True, "animationFormatChoicesClear": True},
         "chrome-link-auth-browser": {"linkOnlyInput": True, "originalURLRequested": True, "ownedPageReturnedToSaveScreen": True, "extraPublicLookups": 0, "hostLoginImported": False, "actualChromeHostTested": False},
         "share-selection-stable-layout": {"reselectionCount": 5, "previewLoads": 1, "saveButtonFrameUnchanged": True, "animationRemainsSelected": True},
         "x-gif-conversion": {"frames": 24, "width": 160, "height": 90, "loopCount": 0,

@@ -315,7 +315,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         while state.savingID != nil, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertFalse(completed)
         XCTAssertEqual(originals, 1)
-        XCTAssertTrue(state.errorMessage?.contains("Original video saved to Photos. GIF not saved.") == true)
+        XCTAssertTrue(state.errorMessage?.contains("Original file saved to Photos. GIF not saved.") == true)
         state.save(id: id, url: movie, asGIF: true, withOriginalVideo: true,
             onOriginalSaved: { originals += 1 }, onSaved: { completed = true })
         while state.savingID != nil, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
@@ -368,6 +368,11 @@ final class PhotoLibrarySaveTests: XCTestCase {
             let deadline = Date().addingTimeInterval(20)
             while (gif.isHidden || !gif.isEnabled), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertFalse(gif.isHidden); XCTAssertTrue(gif.isEnabled)
+            XCTAssertEqual(gif.configuration?.title, animation ? "Save as GIF" : "Convert video to GIF · no audio")
+            if animation {
+                XCTAssertEqual(try shareButton("SafariDownloadPrimary", in: controller.view).configuration?.title, "Save original animation (MP4)")
+                XCTAssertEqual(try shareButton("SafariSaveVideoAndGIF", in: controller.view).configuration?.title, "Save MP4 + GIF")
+            }
             gif.sendActions(for: .touchUpInside)
             let done = try shareButton("SafariDownloadClose", in: controller.view)
             while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
@@ -385,7 +390,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         }
         report("share-gif-photos-roundtrip", ["freshInvocations": 3, "framesPerGIF": 24,
             "photoAssetCreated": true, "gifResourceVerified": true, "originalMP4Preserved": true,
-            "staysOpenUntilPhotosSuccess": true, "ordinaryVideoConversionVerified": true, "sharedLocalVideoConverted": true])
+            "staysOpenUntilPhotosSuccess": true, "ordinaryVideoConversionVerified": true, "sharedLocalVideoConverted": true, "animationFormatChoicesClear": true])
     }
 
     @MainActor

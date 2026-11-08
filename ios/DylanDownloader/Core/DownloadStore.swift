@@ -312,7 +312,7 @@ final class DownloadStore: ObservableObject {
                 if let self, let index = self.index(item.id) {
                     self.items[index].autoSaveToPhotos = false
                     let message = self.items[index].originalVideoSavedToPhotos == true
-                        ? "Original video saved to Photos. GIF not saved. " + error.localizedDescription + " Retry GIF conversion from Downloads."
+                        ? "Original file saved to Photos. GIF not saved. " + error.localizedDescription + " Retry GIF conversion from Downloads."
                         : error.localizedDescription
                     self.items[index].error = message
                     self.notice = message

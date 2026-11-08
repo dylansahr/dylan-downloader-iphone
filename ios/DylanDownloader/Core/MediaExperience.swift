@@ -7,6 +7,20 @@ extension MediaCandidate {
             url.pathExtension.lowercased() == "gif" || DownloadPolicy.mime(mimeType) == "image/gif"
     }
     var canConvertToGIF: Bool { kind == .video || HLSDownloadPolicy.canDownload(self) }
+    var isVideoAnimation: Bool { isAnimation && canConvertToGIF }
+    var animationFileFormat: String { HLSDownloadPolicy.canDownload(self) ? "MP4" : formatLabel }
+    var originalSaveTitle: String {
+        isVideoAnimation ? "Save original animation (\(animationFileFormat))" : "Save to Photos"
+    }
+    var gifSaveTitle: String { isVideoAnimation ? "Save as GIF" : "Convert video to GIF · no audio" }
+    var combinedGIFSaveTitle: String { isVideoAnimation ? "Save \(animationFileFormat) + GIF" : "Save video + GIF" }
+    var animationFormatExplanation: String {
+        "Animation source: \(animationFileFormat). Save the unchanged original or choose Save as GIF (changes colors and timing)."
+    }
+    var choiceSubtitle: String {
+        let qualityText = quality?.displayLabel ?? "Original quality"
+        return isVideoAnimation ? "\(animationFileFormat) animation · \(qualityText)" : qualityText
+    }
     /// A cover is an optional second asset, never evidence that a video exists.
     var coverCandidate: MediaCandidate? {
         guard canConvertToGIF, let previewURL,

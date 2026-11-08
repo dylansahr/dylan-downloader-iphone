@@ -291,25 +291,25 @@ private struct AddLinkView: View {
             if candidates.contains(where: { $0.canConvertToGIF }) {
                 DDInfoNote(
                     icon: "play.rectangle",
-                    title: "Video original or converted GIF",
+                    title: selectedCandidates.first?.isVideoAnimation == true ? "Animation original or GIF" : "Video original or converted GIF",
                     message: "Save the original for unchanged quality. GIF conversion keeps the source dimensions and frames within supported size and timing limits, changes colors and timing, and removes audio. Long conversions need free storage; keep this screen open."
                 )
             }
             Button {
                 queueCandidates(selectedCandidates)
             } label: {
-                Label(selectedCandidates.isEmpty ? "Choose a file above" : (selectedCandidates.count == 1 ? "Save to Photos" : "Save \(selectedCandidates.count) to Photos"), systemImage: "arrow.down.to.line")
+                Label(selectedCandidates.isEmpty ? "Choose a file above" : (selectedCandidates.count == 1 ? selectedCandidates[0].originalSaveTitle : "Save \(selectedCandidates.count) to Photos"), systemImage: "arrow.down.to.line")
             }
             .buttonStyle(DDPrimaryButtonStyle())
             .disabled(selectedCandidates.isEmpty)
             if candidates.contains(where: { $0.isCover == true }) {
-                Text("Select the video, its cover image, or both, then save your selection to Photos.")
+                Text("Select the media, its cover image, or both, then save your selection to Photos.")
                     .font(.caption).foregroundStyle(DDTheme.muted)
             }
             if selectedCandidates.count == 1, selectedCandidates.first?.canConvertToGIF == true {
-                Button("Save video + GIF") { queueCandidates(selectedCandidates, asGIF: true, withOriginalVideo: true) }
+                Button(selectedCandidates[0].combinedGIFSaveTitle) { queueCandidates(selectedCandidates, asGIF: true, withOriginalVideo: true) }
                     .buttonStyle(DDSecondaryButtonStyle())
-                Button("Save as animated GIF") { queueCandidates(selectedCandidates, asGIF: true) }
+                Button(selectedCandidates[0].isVideoAnimation ? "Save as GIF" : "Save as animated GIF") { queueCandidates(selectedCandidates, asGIF: true) }
                     .buttonStyle(DDSecondaryButtonStyle())
                 Text("GIF conversion reduces color depth and rounds frame timing.").font(.caption).foregroundStyle(DDTheme.muted)
             }

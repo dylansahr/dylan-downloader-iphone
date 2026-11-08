@@ -43,7 +43,7 @@ final class DownloadPhotoSaveState: ObservableObject {
             } catch {
                 guard let self else { return }
                 self.errorMessage = (originalAlreadySaved || self.originalSavedIDs.contains(id)
-                    ? "Original video saved to Photos. GIF not saved. " : "") + error.localizedDescription + " Your original is still held privately for another Photos attempt."
+                    ? "Original file saved to Photos. GIF not saved. " : "") + error.localizedDescription + " Your original is still held privately for another Photos attempt."
                 self.savingID = nil
                 self.task = nil
             }
@@ -323,7 +323,7 @@ private struct DownloadItemCard: View {
                                 HStack(spacing: 8) {
                                     if isSavingToPhotos { ProgressView().tint(DDTheme.background) }
                                     else { Image(systemName: savedToPhotos ? "checkmark.circle.fill" : "photo.on.rectangle") }
-                                    Text(isSavingToPhotos ? "Saving to Photos…" : (savedToPhotos ? "Saved to Photos" : item.originalVideoSavedToPhotos == true ? "Original video saved" : "Save to Photos"))
+                                    Text(isSavingToPhotos ? "Saving to Photos…" : (savedToPhotos ? "Saved to Photos" : item.originalVideoSavedToPhotos == true ? "Original file saved" : item.candidate.originalSaveTitle))
                                 }
                                 .frame(maxWidth: .infinity)
                             }
@@ -333,13 +333,13 @@ private struct DownloadItemCard: View {
                         }
                         if canConvertGIF {
                             Button(action: saveBoth) {
-                                Label("Save video + GIF", systemImage: "square.stack")
+                                Label(item.candidate.combinedGIFSaveTitle, systemImage: "square.stack")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(DDSecondaryButtonStyle())
                             .disabled(photoSaveBusy || savedToPhotos)
                             Button(action: saveAsGIF) {
-                                Label("Save as animated GIF", systemImage: "photo.on.rectangle.angled")
+                                Label(item.candidate.isVideoAnimation ? "Save as GIF" : "Save as animated GIF", systemImage: "photo.on.rectangle.angled")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(DDSecondaryButtonStyle())
@@ -399,7 +399,7 @@ private struct DownloadItemCard: View {
             }
             if !isActive {
                 if item.status == .completed, hasFile, canSaveToPhotos {
-                    Button(savedToPhotos ? "Saved to Photos" : "Save to Photos", systemImage: "photo.on.rectangle", action: saveToPhotos)
+                    Button(savedToPhotos ? "Saved to Photos" : item.candidate.originalSaveTitle, systemImage: "photo.on.rectangle", action: saveToPhotos)
                         .disabled(photoSaveBusy || savedToPhotos)
                     if canConvertGIF {
                         Button("Save as animated GIF", systemImage: "photo.on.rectangle.angled", action: saveAsGIF)
