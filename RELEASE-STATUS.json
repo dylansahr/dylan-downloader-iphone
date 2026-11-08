@@ -1,26 +1,30 @@
 {
-  "version": "0.1.30",
-  "build": "31",
-  "githubRunID": 42462019535,
-  "githubCommit": "ce15a0e2c0af17e9e57cd5b73f6b7b4eb981fa68",
-  "ipaSHA256": "45879611fa6d807bf134495a114dd00cd59a91d6705c5cb23ca230160b83e166",
+  "version": "0.1.31",
+  "build": "32",
+  "status": "apple-verified-unsigned-ipa",
+  "githubRunID": 42531344392,
+  "githubCommit": "df3ed0e536369daf82dd9eb3e2e08813976ed6df",
+  "githubBranch": "build/kimiko-0.1.31-selection",
+  "ipaSHA256": "1f4646a777004b69fe7025e0205f54c463849eee32f82bd332b8db5acc53fdd9",
+  "verificationSHA256": "19f5086e7bab084baa10e9695d8c1cb13993a19b70ba6dea520ef7551f24e655",
   "nativeTests": {
-    "expected": 110,
-    "executed": 110,
+    "expected": 113,
+    "executed": 113,
     "skipped": 0,
     "failures": 0,
     "unexpectedFailures": 0
   },
   "portableTests": {
-    "expected": 151,
-    "executed": 151,
+    "expected": 161,
+    "executed": 161,
     "skipped": 0,
     "failures": 0,
     "unexpectedFailures": 0
   },
-  "buildInputTreeSHA256": "5271ab6c46648cc4ae3e6b064b3dab8ff3d4767e3fcf2b35a061b1a4db9c3e70",
-  "status": "apple-verified-unsigned-ipa",
-  "physicalSafariShareMenuVisibilityTested": false,
-  "combinedVideoAndGIFPhotoKitRoundtripVerified": true,
-  "longGIFFrameAndTimingFixtureVerified": true
+  "buildInputTreeSHA256": "a31df68df61fa654eb9eba206739791119427a70d2205d26d5829df6c7e5022c",
+  "independentVideoCoverSelectionsVerified": true,
+  "coverRetryWithoutDuplicateVideoVerified": true,
+  "publicXFallbackPhotoKitFixtureVerified": true,
+  "physicalHostAppInvocationTested": false,
+  "suppliedFacebookLiveVideoDownloadVerified": false
 }

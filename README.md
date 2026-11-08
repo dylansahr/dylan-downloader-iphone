@@ -1,13 +1,15 @@
-# Kimiko’s Downloader 0.1.30 (31)
+# Kimiko’s Downloader 0.1.31 (32)
 
-Save video + GIF saves the original video, then creates and imports a GIF in the same session. The action appears in Share, link results and Downloads. If GIF conversion or import fails after the video is saved, the app reports that partial result and can retry the GIF without saving another copy of the video. Original source bytes are preserved.
+Video and cover images are separate selections in Share and Add link. Choose either one or both, then save the selection to Photos. Covers are offered when a supported video exposes a poster; repeated covers are deduplicated and cannot crowd out original media. A failed cover save can be retried without importing the already-saved video again.
 
-GIF conversion no longer has the former 30-second, 1,500-frame or 256 MB output caps. It streams frames with lookahead, checks free storage, and removes failed partial output. Dimensions and source picture frames are retained within the existing per-frame limits (4 megapixels, 4,096 pixels per side). GIF still has 256-color palettes, hundredth-second timing and no audio. Unsupported timing is rejected instead of dropping frames or silently stretching every fast frame. Playback apps may impose their own timing; keep the original video for exact quality and frame timing. Long conversions need storage and a foreground screen; iOS execution limits still apply.
+When X’s public embed lookup returns no supported media, Kimiko checks FxEmbed with only the public post ID. It sends no passwords, cookies or account tokens. Results must identify the exact requested public post and use trusted X media hosts. Quoted posts, protected-post responses and proxy download addresses are rejected. The UI discloses the provider. This does not remove a site's sign-in or age requirements or import the X app's or Chrome's login.
 
-Safari page input now returns the documented finalization item on Close and Done. The idempotent JavaScript finalizer releases polling work without reloading the document or clearing captured media. A native WebKit fixture closes once and saves the same video twice in one unchanged document. This is a candidate fix for the reported disappearing Share entry; physical iPhone Share-menu visibility still needs confirmation.
+Facebook Reel/share-video pages no longer report cover metadata as a video download. Exposed media files and exact-video JSON sources can supply a video; covers remain optional photos attached to available videos. The supplied live Reel returned cover metadata without a public video address, so its live video retrieval remains unverified. A signed-in Safari page may expose a usable source; some players still do not.
 
-The Apple build passed 110 native runtime and 151 core tests with zero failures or skips, plus separate Photos permission preparation. Tests include real PhotoKit video/GIF readback, partial-save recovery without duplicate video imports, a 64.04-second/1,601-frame movie, 60 fps cumulative GIF timing, source-byte preservation, storage policy and cancellation cleanup. The working Home Screen separator, explicit Paste action, batch original saves and X-session behavior are retained.
+The Apple gate passed 113 native simulator tests and 161 portable core tests, with zero failures or skips, plus separate Photos permission preparation. Native fixtures verify the public X fallback through Share and real PhotoKit readback, Facebook cover rejection, video-only/cover-only/combined selections, source-byte preservation and cover retry without duplicate video imports. No physical X, Chrome, Facebook or Safari host invocation was tested.
 
-Verified source commit: `ce15a0e2c0af17e9e57cd5b73f6b7b4eb981fa68`.
+The existing original video + GIF action, long-video GIF conversion, Safari finalization handshake, batch originals, explicit Paste action and working localized Home Screen separator are retained. Original file downloads remain unchanged; GIF conversion changes color depth and timing and removes audio.
 
-Build: https://github.com/Fureason/dylan-downloader-iphone/actions/runs/42462019535
+Verified source commit: `df3ed0e536369daf82dd9eb3e2e08813976ed6df`.
+
+Build: https://github.com/Fureason/dylan-downloader-iphone/actions/runs/42531344392
