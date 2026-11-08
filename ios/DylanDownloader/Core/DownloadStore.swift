@@ -101,7 +101,7 @@ final class DownloadStore: ObservableObject {
     func fixtureClose() { session.invalidateAndCancel() }
     #endif
 
-    func enqueue(_ candidate: MediaCandidate, cookies: [HTTPCookie] = [], asGIF: Bool = false) {
+    func enqueue(_ candidate: MediaCandidate, cookies: [HTTPCookie] = [], asGIF: Bool = false, withOriginalVideo: Bool = false) {
         guard disk != nil else { notice = DownloaderError.storageUnavailable.localizedDescription; return }
         let url: URL
         do { url = try MediaDiscovery.validatedURL(candidate.url.absoluteString) }
@@ -125,6 +125,7 @@ final class DownloadStore: ObservableObject {
         var item = DownloadItem(candidate: normalized, requiresBrowserSession: !selectedCookies.isEmpty)
         item.autoSaveToPhotos = true
         item.convertToGIF = asGIF && candidate.canConvertToGIF
+        item.saveOriginalWithGIF = item.convertToGIF == true && withOriginalVideo
         items.insert(item, at: 0)
         // Persist the job identity before creating its OS-managed transfer.
         guard persist() else {
@@ -202,6 +203,12 @@ final class DownloadStore: ObservableObject {
     /// Invoke only after PhotoKit confirms a successful import. Persist the
     /// Photos record BEFORE removing the private temporary original; on a
     /// queue-write failure, keep the original so it can be retried safely.
+    func recordedOriginalVideoSave(_ id: UUID) {
+        guard let index = index(id) else { return }
+        items[index].originalVideoSavedToPhotos = true
+        _ = persist()
+    }
+
     func completedPhotosSave(_ id: UUID) {
         guard let index = index(id), items[index].status == .completed,
               let disk, items[index].savedToPhotos != true else { return }
@@ -290,18 +297,25 @@ final class DownloadStore: ObservableObject {
         photoTask = Task { @MainActor [weak self] in
             do {
                 let metadata = await VideoMetadata.displayLabel(for: file)
+                if item.convertToGIF == true, item.saveOriginalWithGIF == true, item.originalVideoSavedToPhotos != true {
+                    _ = try await PhotoLibrarySaver.save(file)
+                    self?.recordedOriginalVideoSave(item.id)
+                }
                 let gif = item.convertToGIF == true ? try await XGIFConverter.convert(file) : nil
                 defer { if let gif { try? FileManager.default.removeItem(at: gif.fileURL) } }
                 _ = try await PhotoLibrarySaver.save(gif?.fileURL ?? file)
                 guard let self else { return }
-                if let index = self.index(item.id) { self.items[index].measuredMetadata = item.convertToGIF == true ? "Animated GIF (converted)" : metadata }
+                if let index = self.index(item.id) { self.items[index].measuredMetadata = item.convertToGIF == true ? (self.items[index].originalVideoSavedToPhotos == true ? "Original video + animated GIF" : "Animated GIF (converted)") : metadata }
                 self.completedPhotosSave(item.id)
                 if let index = self.index(item.id) { self.items[index].autoSaveToPhotos = false }
             } catch {
                 if let self, let index = self.index(item.id) {
                     self.items[index].autoSaveToPhotos = false
-                    self.items[index].error = error.localizedDescription
-                    self.notice = error.localizedDescription
+                    let message = self.items[index].originalVideoSavedToPhotos == true
+                        ? "Original video saved to Photos. GIF not saved. " + error.localizedDescription + " Retry GIF conversion from Downloads."
+                        : error.localizedDescription
+                    self.items[index].error = message
+                    self.notice = message
                 }
             }
             guard let self else { return }

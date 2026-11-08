@@ -49,6 +49,8 @@ struct DownloadItem: Identifiable, Codable, Sendable {
     var savedToPhotos: Bool? = nil
     var autoSaveToPhotos: Bool? = nil
     var convertToGIF: Bool? = nil
+    var saveOriginalWithGIF: Bool? = nil
+    var originalVideoSavedToPhotos: Bool? = nil
     var measuredMetadata: String? = nil
 
     init(id: UUID = UUID(), candidate: MediaCandidate, status: DownloadStatus = .queued,

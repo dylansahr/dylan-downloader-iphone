@@ -96,6 +96,109 @@ final class PhotoLibrarySaveTests: XCTestCase {
     }
 
     @MainActor
+    func testCombinedVideoAndGIFSaveAndGIFRetryKeepOriginalWithoutDuplicates() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let movie = try await fixture.download()
+        let original = try Data(contentsOf: movie)
+        for failFirstGIF in [false, true] {
+            let remote = URL(string: "https://media.example.test/both-\(UUID().uuidString).mp4")!
+            HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
+            let page = URL(string: "https://example.test/both")!
+            let item = NSExtensionItem()
+            item.attachments = [NSItemProvider(item: page as NSURL, typeIdentifier: UTType.url.identifier)]
+            let controller = ActionViewController()
+            let ending = ShareRequestEndingContext()
+            controller.fixtureEndingContext = ending
+            controller.fixtureSharedItems = [item]
+            controller.fixturePreviewLoader = { _ in nil }
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [HLSFixtureURLProtocol.self]
+            controller.fixtureSessionConfiguration = config
+            controller.fixtureSharedLinkLookup = { url in
+                PageMediaResult(pageURL: url, candidates: [MediaCandidate(url: remote, title: "Controlled movie", kind: .video,
+                    sourcePageURL: url)], mode: .generic, explanation: "Controlled movie", capped: false)
+            }
+            var blockedOutput: URL?
+            if failFirstGIF {
+                controller.fixtureSaveOriginal = { url in
+                    XCTAssertEqual(try Data(contentsOf: url), original)
+                    let identifier = try await PhotoLibrarySaver.save(url)
+                    let blocker = url.deletingPathExtension().appendingPathExtension("gif")
+                    try Data("fixture collision".utf8).write(to: blocker)
+                    blockedOutput = blocker
+                    return identifier
+                }
+            }
+            controller.loadViewIfNeeded()
+            let both = try shareButton("SafariSaveVideoAndGIF", in: controller.view)
+            let deadline = Date().addingTimeInterval(30)
+            while (both.isHidden || !both.isEnabled), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertFalse(both.isHidden); XCTAssertTrue(both.isEnabled)
+            both.sendActions(for: .touchUpInside)
+            let done = try shareButton("SafariDownloadClose", in: controller.view)
+            if failFirstGIF {
+                let retry = try shareButton("SafariSaveAsGIF", in: controller.view)
+                while (controller.fixtureSavedPhotoIdentifiers.count < 1 || retry.isHidden || !retry.isEnabled), Date() < deadline {
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+                XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, 1)
+                XCTAssertFalse(retry.isHidden); XCTAssertTrue(retry.isEnabled)
+                XCTAssertFalse(try shareButton("SafariDownloadPrimary", in: controller.view).isEnabled)
+                XCTAssertEqual(ending.completions, 0)
+                try FileManager.default.removeItem(at: XCTUnwrap(blockedOutput))
+                retry.sendActions(for: .touchUpInside)
+            }
+            while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertEqual(done.configuration?.title, "Done")
+            XCTAssertEqual(ending.completions, 0)
+            let identifiers = controller.fixtureSavedPhotoIdentifiers
+            XCTAssertEqual(identifiers.count, 2)
+            let (_, _, video) = try await readOriginal(XCTUnwrap(identifiers.first), type: .video, directory: fixture.directory)
+            XCTAssertEqual(video, original)
+            let (_, _, gif) = try await readOriginal(XCTUnwrap(identifiers.last), type: .photo, directory: fixture.directory)
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(gif as CFData, nil))
+            XCTAssertEqual(CGImageSourceGetCount(source), 24)
+            done.sendActions(for: .touchUpInside)
+            XCTAssertEqual(ending.completions, 1)
+        }
+        report("share-video-and-gif", ["invocations": 2, "photoAssetsPerInvocation": 2,
+            "originalVideoBytesPreserved": true, "gifFrames": 24,
+            "partialFailureKeepsSavedVideo": true, "retryDoesNotDuplicateVideo": true,
+            "staysOpenUntilBothPhotosSaves": true])
+    }
+
+    @MainActor
+    func testDownloadsCombinedSaveRetriesOnlyGIFAfterOriginalSuccess() async throws {
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let movie = try await fixture.download()
+        let original = try Data(contentsOf: movie)
+        let probe = CombinedSaveProbe()
+        let state = DownloadPhotoSaveState(saveOperation: { url in try await probe.save(url) })
+        let id = UUID()
+        var originals = 0, completed = false
+        state.save(id: id, url: movie, asGIF: true, withOriginalVideo: true,
+            onOriginalSaved: { originals += 1 }, onSaved: { completed = true })
+        let deadline = Date().addingTimeInterval(20)
+        while state.savingID != nil, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertFalse(completed)
+        XCTAssertEqual(originals, 1)
+        XCTAssertTrue(state.errorMessage?.contains("Original video saved to Photos. GIF not saved.") == true)
+        state.save(id: id, url: movie, asGIF: true, withOriginalVideo: true,
+            onOriginalSaved: { originals += 1 }, onSaved: { completed = true })
+        while state.savingID != nil, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        let calls = await probe.extensions
+        XCTAssertEqual(calls, ["mp4", "gif", "gif"])
+        XCTAssertTrue(completed)
+        XCTAssertEqual(originals, 1)
+        XCTAssertEqual(try Data(contentsOf: movie), original)
+        report("app-video-and-gif-retry", ["saveCalls": ["mp4", "gif", "gif"],
+            "originalSavedOnce": true, "GIFRetriedInSameSession": true, "sourceBytesPreserved": true])
+    }
+
+    @MainActor
     func testShareGIFButtonConvertsAnimationsOrdinaryVideosAndSharedMoviesIntoPhotos() async throws {
         try await requireFixtureLibraryAccess()
         let fixture = try HLSNativeFixture()
@@ -335,3 +438,12 @@ final class PhotoLibrarySaveTests: XCTestCase {
     private static let gif = "R0lGODlhEAAQAIEAAP8AUAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQICgAAACwAAAAAEAAQAAAIHQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFgQEBACH5BAgUAAAALAAAAAAQABAAgQCq/wAAAAAAAAAAAAgdAAEIHEiwoMGDCBMqXMiwocOHECNKnEixosWBAQEAIfkECB4AAAAsAAAAABAAEACB/9IAAAAAAAAAAAAACB0AAQgcSLCgwYMIEypcyLChw4cQI0qcSLGixYEBAQA7"
 }
 
+
+private actor CombinedSaveProbe {
+    private(set) var extensions: [String] = []
+    func save(_ url: URL) throws -> String {
+        extensions.append(url.pathExtension)
+        if extensions == ["mp4", "gif"] { throw NSError(domain: "CombinedSaveFixture", code: 1) }
+        return "fixture-\(extensions.count)"
+    }
+}

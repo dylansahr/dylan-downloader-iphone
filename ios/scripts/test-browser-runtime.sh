@@ -317,8 +317,7 @@ expected = {
     'hls-vod-passthrough', 'hls-offset-bframes-passthrough', 'hls-variable-frame-timing', 'hls-parallel-cancel', 'app-unified-hls-photos',
     'share-action-configuration', 'shared-mixed-representations',
     'shared-page-with-previews', 'shared-previews-rejected', 'shared-chrome-file-fallback',
-    'safari-repeat-finalization', 'x-gif-long-video', 'x-gif-resource-policy',
-    'safari-repeat-finalization', 'x-gif-long-video', 'x-gif-resource-policy',
+    'share-video-and-gif', 'app-video-and-gif-retry', 'safari-repeat-finalization', 'x-gif-long-video', 'x-gif-resource-policy',
     'x-gif-conversion', 'x-gif-cancellation', 'x-gif-bounded-memory', 'x-gif-mid-conversion-cancel',
     'system-safari-app-route', 'instagram-full-frame-safari', 'photos-webp-full-frame',
     'share-batch-originals', 'share-batch-retry', 'share-batch-cancel', 'share-save-another', 'share-gif-photos-roundtrip', 'chrome-link-auth-browser', 'share-selection-stable-layout',
@@ -343,7 +342,7 @@ driver_status = status if status else (1 if missing else 0)
 test_summary = None
 summary_error = None
 try:
-    test_summary = source_manifest.xctest_summary(text, 108 if scheme == 'BrowserRuntimeDiagnostics' else 104, 'native runtime')
+    test_summary = source_manifest.xctest_summary(text, 110 if scheme == 'BrowserRuntimeDiagnostics' else 106, 'native runtime')
 except ValueError as error:
     summary_error = str(error)
     driver_status = driver_status or 1

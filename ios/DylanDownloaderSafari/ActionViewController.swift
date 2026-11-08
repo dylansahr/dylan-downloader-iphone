@@ -28,6 +28,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var receivedLink = false
     private var saveToPhotosWhenReady = false
     private var saveAsGIFWhenReady = false
+    private var saveVideoAndGIFWhenReady = false
+    private var originalVideoSavedForGIF = false
     private var hasSavedToPhotos = false
     private var photoSave: Task<Void, Never>?
     private var receivedLocalFileDirectory: URL?
@@ -81,6 +83,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var previewTask: Task<Void, Never>?
     private var previewURL: URL?
     private let gifButton = UIButton(type: .system)
+    private let bothButton = UIButton(type: .system)
     private let batchButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
 
@@ -132,7 +135,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         stack.spacing = 18
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
-        let actions = UIStackView(arrangedSubviews: [primary, batchButton, gifButton, detailsButton, diagnosticsButton, closeButton])
+        let actions = UIStackView(arrangedSubviews: [primary, batchButton, bothButton, gifButton, detailsButton, diagnosticsButton, closeButton])
         actions.axis = .vertical
         actions.spacing = 4
         actions.translatesAutoresizingMaskIntoConstraints = false
@@ -205,6 +208,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         gifButton.configuration = gifConfiguration
         gifButton.addTarget(self, action: #selector(gifTapped), for: .touchUpInside)
         gifButton.accessibilityIdentifier = "SafariSaveAsGIF"
+        bothButton.configuration = gifConfiguration
+        bothButton.configuration?.title = "Save video + GIF"
+        bothButton.configuration?.image = UIImage(systemName: "square.stack")
+        bothButton.addTarget(self, action: #selector(bothTapped), for: .touchUpInside)
+        bothButton.accessibilityIdentifier = "SafariSaveVideoAndGIF"
         batchButton.configuration = gifConfiguration
         batchButton.configuration?.titleLineBreakMode = .byWordWrapping
         batchButton.configuration?.image = UIImage(systemName: "square.and.arrow.down.on.square")
@@ -266,6 +274,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         result = nil
         selectedIndex = nil
         hasSavedToPhotos = false
+        originalVideoSavedForGIF = false
         savedCandidateIndices = []
         batchIndices = []
         batchActive = false
@@ -527,6 +536,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             detailsButton.isEnabled = false
             diagnosticsButton.isEnabled = false
             gifButton.isEnabled = false
+            bothButton.isEnabled = false
             closeButton.isEnabled = false
             isModalInPresentation = false
             return
@@ -553,20 +563,22 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         primary.configuration?.baseForegroundColor = background
         primary.isHidden = working || stage == .browsing || (stage == .savedPhotos && remaining.isEmpty)
         let photoEligible = selectedCandidate.map { prefersPhotos($0) } ?? false
-        primary.isEnabled = stage == .empty || stage == .ready || (stage == .savedPhotos && !remaining.isEmpty) ||
+        primary.isEnabled = stage == .empty || (stage == .ready && !originalVideoSavedForGIF) || (stage == .savedPhotos && !remaining.isEmpty) ||
             ((stage == .choices || stage == .failed) && selectedIndex != nil && photoEligible)
         let xGIF = selectedCandidate.map { $0.canConvertToGIF } ?? false
         let readyGIF = stage == .ready && file.map { ["mp4", "mov", "m4v"].contains($0.url.pathExtension.lowercased()) } == true && xGIF
         gifButton.isHidden = !((stage == .choices || stage == .failed) && xGIF || readyGIF)
         gifButton.isEnabled = !working && (stage == .choices || stage == .failed || readyGIF)
-        gifButton.configuration?.title = "Convert video to GIF · no audio"
+        gifButton.configuration?.title = originalVideoSavedForGIF ? "Retry GIF · video already saved" : "Convert video to GIF · no audio"
+        bothButton.isHidden = gifButton.isHidden || originalVideoSavedForGIF
+        bothButton.isEnabled = gifButton.isEnabled
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
             stage == .empty ? (sharedPostURL == nil ? "Check shared link again" : "Open X in Kimiko") : stage == .failed ? "Try download again" :
             stage == .ready ? "Save original to Photos" : "Save to Photos"
         primary.configuration?.image = UIImage(systemName: stage == .empty && sharedPostURL != nil ? "person.crop.circle" : stage == .empty || stage == .failed ? "arrow.clockwise" : "arrow.down.to.line")
         primary.configuration?.imagePadding = 10
         closeButton.configuration?.title = stage == .convertingGIF ? "Cancel GIF conversion" : stage == .downloading ? "Cancel download" :
-            (stage == .ready ? "Discard and close" : stage == .savedPhotos ? "Done" : "Close")
+            (stage == .ready && !originalVideoSavedForGIF ? "Discard and close" : stage == .savedPhotos ? "Done" : "Close")
         closeButton.isEnabled = stage != .savingPhotos
         isModalInPresentation = working
         for (index, button) in choiceButtons.enumerated() {
@@ -597,7 +609,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             } else { readSharedPage() }
             return
         }
-        if stage == .ready { saveToPhotos(); return }
+        if stage == .ready { if !originalVideoSavedForGIF { saveToPhotos() }; return }
         if stage == .choices || stage == .failed {
             startSelectedDownload(saveToPhotos: true, asGIF: false)
         }
@@ -609,6 +621,14 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         if stage == .ready { saveAsGIFToPhotos() }
         else if stage == .choices || stage == .failed {
             startSelectedDownload(saveToPhotos: true, asGIF: true)
+        }
+    }
+
+    @objc private func bothTapped() {
+        guard !hasFinished, selectedCandidate.map({ $0.canConvertToGIF }) == true else { return }
+        if stage == .ready { saveAsGIFToPhotos(saveOriginalToo: true) }
+        else if stage == .choices || stage == .failed {
+            startSelectedDownload(saveToPhotos: true, asGIF: true, withOriginalVideo: true)
         }
     }
 
@@ -679,7 +699,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         startSelectedDownload(saveToPhotos: true)
     }
 
-    private func startSelectedDownload(saveToPhotos: Bool, asGIF: Bool = false) {
+    private func startSelectedDownload(saveToPhotos: Bool, asGIF: Bool = false, withOriginalVideo: Bool = false) {
         guard stage == .choices || stage == .failed, let page = result, let index = selectedIndex,
               page.candidates.indices.contains(index), !savedCandidateIndices.contains(index),
               canDownload(page.candidates[index]) else { return }
@@ -688,10 +708,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         transfer = nil
         file = nil
         hasSavedToPhotos = false
+        originalVideoSavedForGIF = false
         let operationID = UUID()
         transferID = operationID
         saveToPhotosWhenReady = saveToPhotos
         saveAsGIFWhenReady = asGIF
+        saveVideoAndGIFWhenReady = asGIF && withOriginalVideo
         lastReceivedBytes = 0
         progressView.progress = 0
         progressLabel.text = "Starting…"
@@ -751,7 +773,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             if fixtureDisableAutomaticPhotoSave { shouldSave = false }
             #endif
             if shouldSave {
-                if saveAsGIFWhenReady { saveAsGIFToPhotos() }
+                if saveAsGIFWhenReady { saveAsGIFToPhotos(saveOriginalToo: saveVideoAndGIFWhenReady) }
                 else { saveToPhotos() }
             }
         case .failure(let error):
@@ -808,7 +830,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         }
     }
 
-    private func saveAsGIFToPhotos() {
+    private func saveAsGIFToPhotos(saveOriginalToo: Bool = false) {
         guard stage == .ready, photoSave == nil, !hasSavedToPhotos,
               let original = file?.url, ["mp4", "mov", "m4v"].contains(original.pathExtension.lowercased()),
               selectedCandidate.map({ $0.canConvertToGIF }) == true else { return }
@@ -817,6 +839,24 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         show(.convertingGIF, message: "Creating a GIF one frame at a time, then saving to Photos. Keep this screen open.")
         photoSave = Task { @MainActor [weak self] in
             do {
+                if saveOriginalToo, self?.originalVideoSavedForGIF != true {
+                    self?.show(.savingPhotos, message: "Saving the original video before creating its GIF…")
+                    let identifier: String
+                    #if DYLAN_SHARE_RUNTIME_TESTS
+                    if let save = self?.fixtureSaveOriginal { identifier = try await save(original) }
+                    else { identifier = try await PhotoLibrarySaver.save(original) }
+                    #else
+                    identifier = try await PhotoLibrarySaver.save(original)
+                    #endif
+                    guard let self, !self.hasFinished else { return }
+                    self.originalVideoSavedForGIF = true
+                    if let index = self.selectedIndex { self.savedCandidateIndices.insert(index) }
+                    #if DYLAN_SHARE_RUNTIME_TESTS
+                    self.fixtureSavedPhotoIdentifiers.append(identifier)
+                    #endif
+                    self.show(.convertingGIF, message: "Original video saved. Creating its GIF… Keep this screen open.")
+                }
+                try Task.checkCancellation()
                 let result = try await XGIFConverter.convert(original, into: original.deletingLastPathComponent()) { [weak self] done, total in
                     Task { @MainActor [weak self] in
                         guard let self, !self.hasFinished, self.stage == .convertingGIF else { return }
@@ -830,18 +870,22 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 let savedIdentifier = try await PhotoLibrarySaver.save(result.fileURL)
                 #if DYLAN_SHARE_RUNTIME_TESTS
                 self.fixtureSavedPhotoIdentifier = savedIdentifier
+                self.fixtureSavedPhotoIdentifiers.append(savedIdentifier)
                 #endif
                 guard !self.hasFinished else { return }
                 self.hasSavedToPhotos = true
                 if let index = self.selectedIndex { self.savedCandidateIndices.insert(index) }
                 self.photoSave = nil
                 self.releaseTemporaryMedia()
-                self.show(.savedPhotos, message: "Saved as a looping GIF to Photos: \(result.width) × \(result.height), \(result.frames) frames. Color depth and timing follow GIF limits.")
+                self.show(.savedPhotos, message: (self.originalVideoSavedForGIF ? "Saved the original video and a looping GIF to Photos: " : "Saved as a looping GIF to Photos: ") + " \(result.width) × \(result.height), \(result.frames) frames. Color depth and timing follow GIF limits.")
             } catch {
                 guard let self, !self.hasFinished else { return }
                 self.photoSave = nil
-                self.lastSaveError = error is CancellationError ? "GIF conversion cancelled. The original MP4 is ready to save or retry." : error.localizedDescription
-                self.show(.ready, message: self.lastSaveError! + " You can still save the original MP4 to Photos.")
+                let detail = error is CancellationError ? "GIF conversion cancelled." : error.localizedDescription
+                self.lastSaveError = self.originalVideoSavedForGIF
+                    ? "Original video saved to Photos. GIF not saved. " + detail + " Retry the GIF here without saving the video again."
+                    : detail + " You can still save the original video to Photos."
+                self.show(.ready, message: self.lastSaveError!)
             }
         }
     }
@@ -856,7 +900,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     @objc private func closeTapped() {
         if stage == .convertingGIF { photoSave?.cancel(); return }
-        if stage == .ready {
+        if stage == .ready && !originalVideoSavedForGIF {
             let alert = UIAlertController(title: "Discard this file?", message: "It has not been saved to Photos yet.", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "Keep file", style: .cancel))
             alert.addAction(UIAlertAction(title: "Discard", style: .destructive) { [weak self] _ in self?.finishExtension() })

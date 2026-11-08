@@ -10,6 +10,7 @@ final class DownloadPhotoSaveState: ObservableObject {
     @Published private(set) var savingID: UUID?
     @Published private(set) var savedIDs: Set<UUID> = []
     @Published var errorMessage: String?
+    private var originalSavedIDs: Set<UUID> = []
     private let saveOperation: SaveOperation
     private var task: Task<Void, Never>?
 
@@ -17,7 +18,8 @@ final class DownloadPhotoSaveState: ObservableObject {
         self.saveOperation = saveOperation
     }
 
-    func save(id: UUID, url: URL, asGIF: Bool = false,
+    func save(id: UUID, url: URL, asGIF: Bool = false, withOriginalVideo: Bool = false,
+              originalAlreadySaved: Bool = false, onOriginalSaved: @escaping @MainActor () -> Void = {},
               onSaved: @escaping @MainActor () -> Void = {}) {
         guard savingID == nil, !savedIDs.contains(id) else { return }
         savingID = id
@@ -25,6 +27,11 @@ final class DownloadPhotoSaveState: ObservableObject {
         let operation = saveOperation
         task = Task { @MainActor [weak self] in
             do {
+                if asGIF, withOriginalVideo, !originalAlreadySaved, self?.originalSavedIDs.contains(id) != true {
+                    _ = try await operation(url)
+                    self?.originalSavedIDs.insert(id)
+                    onOriginalSaved()
+                }
                 let converted = asGIF ? try await XGIFConverter.convert(url) : nil
                 defer { if let converted { try? FileManager.default.removeItem(at: converted.fileURL) } }
                 _ = try await operation(converted?.fileURL ?? url)
@@ -35,7 +42,8 @@ final class DownloadPhotoSaveState: ObservableObject {
                 self.task = nil
             } catch {
                 guard let self else { return }
-                self.errorMessage = error.localizedDescription + " Your original is still held privately for another Photos attempt."
+                self.errorMessage = (originalAlreadySaved || self.originalSavedIDs.contains(id)
+                    ? "Original video saved to Photos. GIF not saved. " : "") + error.localizedDescription + " Your original is still held privately for another Photos attempt."
                 self.savingID = nil
                 self.task = nil
             }
@@ -111,6 +119,7 @@ struct DownloadListView: View {
                                 photoSaveBusy: photoSave.savingID != nil || downloads.savingPhotoID != nil,
                                 saveToPhotos: { saveToPhotos(item) },
                                 saveAsGIF: { saveToPhotos(item, asGIF: true) },
+                                saveBoth: { saveToPhotos(item, asGIF: true, withOriginalVideo: true) },
                                 cancel: { downloads.cancel(item.id) },
                                 retry: { downloads.retry(item.id) },
                                 remove: { downloads.removeRecord(item.id) },
@@ -179,7 +188,7 @@ struct DownloadListView: View {
         }
     }
 
-    private func saveToPhotos(_ item: DownloadItem, asGIF: Bool = false) {
+    private func saveToPhotos(_ item: DownloadItem, asGIF: Bool = false, withOriginalVideo: Bool = false) {
         guard item.status == .completed, let url = downloads.fileURL(for: item),
               FileManager.default.fileExists(atPath: url.path) else {
             downloads.notice = item.savedToPhotos == true ? "Already in Photos." : "The temporary original is no longer available. Download it again."
@@ -189,7 +198,9 @@ struct DownloadListView: View {
             downloads.notice = "Photos does not support this file type. No file was exported."
             return
         }
-        photoSave.save(id: item.id, url: url, asGIF: asGIF) {
+        photoSave.save(id: item.id, url: url, asGIF: asGIF, withOriginalVideo: withOriginalVideo,
+            originalAlreadySaved: item.originalVideoSavedToPhotos == true,
+            onOriginalSaved: { downloads.recordedOriginalVideoSave(item.id) }) {
             downloads.completedPhotosSave(item.id)
         }
     }
@@ -205,6 +216,7 @@ private struct DownloadItemCard: View {
     let photoSaveBusy: Bool
     let saveToPhotos: () -> Void
     let saveAsGIF: () -> Void
+    let saveBoth: () -> Void
     let cancel: () -> Void
     let retry: () -> Void
     let remove: () -> Void
@@ -311,15 +323,21 @@ private struct DownloadItemCard: View {
                                 HStack(spacing: 8) {
                                     if isSavingToPhotos { ProgressView().tint(DDTheme.background) }
                                     else { Image(systemName: savedToPhotos ? "checkmark.circle.fill" : "photo.on.rectangle") }
-                                    Text(isSavingToPhotos ? "Saving to Photos…" : (savedToPhotos ? "Saved to Photos" : "Save to Photos"))
+                                    Text(isSavingToPhotos ? "Saving to Photos…" : (savedToPhotos ? "Saved to Photos" : item.originalVideoSavedToPhotos == true ? "Original video saved" : "Save to Photos"))
                                 }
                                 .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(DDPrimaryButtonStyle())
-                            .disabled(photoSaveBusy || savedToPhotos)
+                            .disabled(photoSaveBusy || savedToPhotos || item.originalVideoSavedToPhotos == true)
                             .accessibilityHint("Adds the downloaded video, animated GIF or photo to Photos without converting it.")
                         }
                         if canConvertGIF {
+                            Button(action: saveBoth) {
+                                Label("Save video + GIF", systemImage: "square.stack")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(DDSecondaryButtonStyle())
+                            .disabled(photoSaveBusy || savedToPhotos)
                             Button(action: saveAsGIF) {
                                 Label("Save as animated GIF", systemImage: "photo.on.rectangle.angled")
                                     .frame(maxWidth: .infinity)

@@ -99,8 +99,7 @@ enum XGIFConverter {
                 return nil
             }
             var current = try nextPicture()
-            guard let firstSample = current else { throw ConversionError.decodeFailed }
-            let first = CMSampleBufferGetPresentationTimeStamp(firstSample).seconds
+            guard let first = current.map({ CMSampleBufferGetPresentationTimeStamp($0).seconds }) else { throw ConversionError.decodeFailed }
             while let sample = current {
                 current = try autoreleasepool {
                     try Task.checkCancellation()

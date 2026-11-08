@@ -89,18 +89,15 @@ def release_fixture_evidence(directory):
                                         "frameTimestampsPreserved": True, "rawFragmentContinuityRetained": True},
         "shared-chrome-file-fallback": {"directMovieCopied": True,
                                         "brokenMoviePreviewFallsBackToURL": True, "browserCookiesImported": False},
+        "share-video-and-gif": {"invocations": 2, "photoAssetsPerInvocation": 2,
+            "originalVideoBytesPreserved": True, "gifFrames": 24, "partialFailureKeepsSavedVideo": True,
+            "retryDoesNotDuplicateVideo": True, "staysOpenUntilBothPhotosSaves": True},
+        "app-video-and-gif-retry": {"saveCalls": ["mp4", "gif", "gif"], "originalSavedOnce": True,
+            "GIFRetriedInSameSession": True, "sourceBytesPreserved": True},
         "safari-repeat-finalization": {"invocations": 3, "sameDocumentWithoutReload": True,
             "closeAndSaveCompletedOnce": True, "sameOriginalSavedTwice": True,
             "finalizePayloadMinimal": True, "documentUnchanged": True, "physicalShareSheetVisibilityTested": False},
-        "x-gif-long-video": {"longFrames": 1601, "longFPS": 25, "longDuration": 64.04,
-            "fastFrames": 120, "fastFPS": 60, "sourceDimensionsKept": True, "allSourceFramesKept": True,
-            "cumulativeTimingWithinCentisecond": True, "originalBytesPreserved": True, "playbackAppTimingGuaranteed": False},
-        "x-gif-resource-policy": {"lowStorageRejectedBeforeCreation": True,
-            "invalidTimingRejectedWithoutClamping": True, "fixedOutputByteCapRemoved": True},
-        "safari-repeat-finalization": {"invocations": 3, "sameDocumentWithoutReload": True,
-            "closeAndSaveCompletedOnce": True, "sameOriginalSavedTwice": True,
-            "finalizePayloadMinimal": True, "documentUnchanged": True, "physicalShareSheetVisibilityTested": False},
-        "x-gif-long-video": {"longFrames": 1601, "longFPS": 25, "longDuration": 64.04,
+        "x-gif-long-video": {"longFrames": 1601, "longFPS": 25,
             "fastFrames": 120, "fastFPS": 60, "sourceDimensionsKept": True, "allSourceFramesKept": True,
             "cumulativeTimingWithinCentisecond": True, "originalBytesPreserved": True, "playbackAppTimingGuaranteed": False},
         "x-gif-resource-policy": {"lowStorageRejectedBeforeCreation": True,
@@ -215,6 +212,9 @@ def release_fixture_evidence(directory):
     reports = {label: fixture_report(directory, label) for label in expected}
     for label, fields in expected.items():
         require_fields(reports[label], fields, label)
+    duration = reports["x-gif-long-video"].get("longDuration")
+    if not finite_number(duration) or not math.isclose(duration, 64.04, rel_tol=0, abs_tol=1e-9):
+        raise ValueError("Invalid long GIF fixture duration.")
     representations = reports["shared-mixed-representations"].get("representations")
     if type(representations) is not int or representations < 2:
         raise ValueError("The mixed-representation Share fixture did not exercise preview types.")
@@ -272,7 +272,7 @@ def local_evidence(run_directory, root):
     driver = json.loads((runtime / "driver-summary.json").read_text())
     native_log_path = runtime / "xcodebuild-browser-runtime.log"
     native_text = native_log_path.read_text(errors="replace")
-    native_summary = source_manifest.xctest_summary(native_text, 108, "native runtime")
+    native_summary = source_manifest.xctest_summary(native_text, 110, "native runtime")
     require_fields(driver, {
         "runID": manifest["runID"], "sourceTreeSHA256": manifest["sourceTreeSHA256"],
         "logSHA256": file_digest(native_log_path), "testSummary": native_summary,

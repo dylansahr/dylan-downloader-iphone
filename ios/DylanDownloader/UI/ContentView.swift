@@ -303,6 +303,8 @@ private struct AddLinkView: View {
             .buttonStyle(DDPrimaryButtonStyle())
             .disabled(selectedCandidates.isEmpty)
             if selectedCandidates.count == 1, selectedCandidates.first?.canConvertToGIF == true {
+                Button("Save video + GIF") { queueCandidates(selectedCandidates, asGIF: true, withOriginalVideo: true) }
+                    .buttonStyle(DDSecondaryButtonStyle())
                 Button("Save as animated GIF") { queueCandidates(selectedCandidates, asGIF: true) }
                     .buttonStyle(DDSecondaryButtonStyle())
                 Text("GIF conversion reduces color depth and rounds frame timing.").font(.caption).foregroundStyle(DDTheme.muted)
@@ -405,11 +407,11 @@ private struct AddLinkView: View {
         didInspect = false
     }
 
-    private func queueCandidates(_ chosen: [MediaCandidate], asGIF: Bool = false) {
+    private func queueCandidates(_ chosen: [MediaCandidate], asGIF: Bool = false, withOriginalVideo: Bool = false) {
         guard !chosen.isEmpty else { return }
         cancelInspection()
         let previousIDs = Set(downloads.items.map(\.id))
-        for candidate in chosen { downloads.enqueue(candidate, asGIF: asGIF) }
+        for candidate in chosen { downloads.enqueue(candidate, asGIF: asGIF, withOriginalVideo: withOriginalVideo) }
         // Keep the link and choices if the queue refused every file. Its
         // existing notice explains a duplicate, storage error or queue limit.
         guard downloads.items.contains(where: {
