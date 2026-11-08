@@ -75,6 +75,9 @@ def release_fixture_evidence(directory):
         "x-fxembed-share-photos": {"fallbackUsed": True, "exactPostPreserved": True, "originalBytesPreserved": True, "photosAssetVerified": True, "noHostLoginImported": True, "physicalXShareInvocationTested": False},
         "facebook-reel-cover-policy": {"coverRejected": True, "exposedVideoRetained": True, "sourceQueryPreserved": True, "optionalCoverPreserved": True, "physicalFacebookDownloadTested": False},
         "share-video-and-cover": {"bothAssetsVerified": True, "originalBytesPreserved": True, "coverBytesPreserved": True, "coverRetryDoesNotDuplicateVideo": True, "singleInvocation": True},
+        "x-fxembed-share-photos": {"fallbackUsed": True, "exactPostPreserved": True, "originalBytesPreserved": True, "photosAssetVerified": True, "noHostLoginImported": True, "physicalXShareInvocationTested": False},
+        "facebook-reel-cover-policy": {"coverRejected": True, "exposedVideoRetained": True, "sourceQueryPreserved": True, "optionalCoverPreserved": True, "physicalFacebookDownloadTested": False},
+        "share-video-and-cover": {"bothAssetsVerified": True, "originalBytesPreserved": True, "coverBytesPreserved": True, "coverRetryDoesNotDuplicateVideo": True, "singleInvocation": True, "videoOnlyVerified": True, "coverOnlyVerified": True, "independentSelections": True},
         "share-action-configuration": {
             "embeddedActionPresent": True, "dictionaryVersion": 2,
             "extensionPoint": "com.apple.share-services", "iconSource": "containing-app",

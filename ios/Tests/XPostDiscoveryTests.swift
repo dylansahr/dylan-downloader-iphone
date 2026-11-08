@@ -521,6 +521,12 @@ final class PublicFallbackAndFacebookTests: XCTestCase {
         XCTAssertEqual(found.first?.kind, .video)
         XCTAssertEqual(found.first?.coverCandidate?.url.absoluteString, cover)
         XCTAssertEqual(found.first?.coverCandidate?.kind, .image)
+        let assets = MediaCandidate.selectableAssets(in: found)
+        XCTAssertEqual(assets.count, 2)
+        XCTAssertEqual(assets.map(\.kind), [.video, .image])
+        XCTAssertEqual(assets.last?.isCover, true)
+        XCTAssertEqual(MediaCandidate.selectableAssets(in: assets).count, 2)
+        XCTAssertEqual(MediaCandidate.selectableAssets(in: Array(repeating: found[0], count: DownloadPolicy.maximumCandidates)).count, DownloadPolicy.maximumCandidates)
         for source in ["http://example.test/cover.jpg", "https://example.test/movie.mp4", "https://user:secret@example.test/cover.jpg"] {
             let candidate = MediaCandidate(url: URL(string: mp4)!, title: "Video", kind: .video, previewURL: URL(string: source))
             XCTAssertNil(candidate.coverCandidate)

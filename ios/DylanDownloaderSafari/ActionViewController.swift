@@ -13,6 +13,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private enum Stage: Equatable { case loading, browsing, choices, downloading, ready, convertingGIF, savingPhotos, savedPhotos, empty, failed }
     private var stage: Stage = .loading
     private var result: PageMediaResult?
+    private var selectedAssetIndices: Set<Int> = []
+    private var hasCoverChoices: Bool { result?.candidates.contains(where: { $0.isCover == true }) == true }
     private var selectedIndex: Int?
     private var savedCandidateIndices: Set<Int> = []
     private var batchIndices: [Int] = []
@@ -84,7 +86,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var previewURL: URL?
     private let gifButton = UIButton(type: .system)
     private let bothButton = UIButton(type: .system)
-    private let coverButton = UIButton(type: .system)
     private let batchButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
 
@@ -136,7 +137,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         stack.spacing = 18
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
-        let actions = UIStackView(arrangedSubviews: [primary, batchButton, coverButton, bothButton, gifButton, detailsButton, diagnosticsButton, closeButton])
+        let actions = UIStackView(arrangedSubviews: [primary, batchButton, bothButton, gifButton, detailsButton, diagnosticsButton, closeButton])
         actions.axis = .vertical
         actions.spacing = 4
         actions.translatesAutoresizingMaskIntoConstraints = false
@@ -209,11 +210,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         gifButton.configuration = gifConfiguration
         gifButton.addTarget(self, action: #selector(gifTapped), for: .touchUpInside)
         gifButton.accessibilityIdentifier = "SafariSaveAsGIF"
-        coverButton.configuration = gifConfiguration
-        coverButton.configuration?.title = "Save video + cover"
-        coverButton.configuration?.image = UIImage(systemName: "photo.on.rectangle")
-        coverButton.accessibilityIdentifier = "SafariSaveVideoAndCover"
-        coverButton.addTarget(self, action: #selector(coverTapped), for: .touchUpInside)
         bothButton.configuration = gifConfiguration
         bothButton.configuration?.title = "Save video + GIF"
         bothButton.configuration?.image = UIImage(systemName: "square.stack")
@@ -279,6 +275,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         receivedLocalFileDirectory = nil
         result = nil
         selectedIndex = nil
+        selectedAssetIndices = []
         hasSavedToPhotos = false
         originalVideoSavedForGIF = false
         savedCandidateIndices = []
@@ -435,17 +432,20 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     private func receive(_ original: PageMediaResult) {
         let page = PageMediaResult(pageURL: original.pageURL,
-                                   candidates: MediaQuality.orderedCandidates(original.candidates),
+                                   candidates: MediaCandidate.selectableAssets(in: MediaQuality.orderedCandidates(original.candidates)),
                                    mode: original.mode, explanation: original.explanation, capped: original.capped,
                                    xVideoState: original.xVideoState, xVideoCount: original.xVideoCount, xDiscovery: original.xDiscovery)
         previewTask?.cancel()
         result = page
         selectedIndex = nil
+        selectedAssetIndices = []
         sourceLabel.text = "From " + (page.pageURL.host ?? "your browser")
         makeChoices(page.candidates)
         let downloadable = page.candidates.indices.filter { canDownload(page.candidates[$0]) }
-        if page.candidates.count == 1, downloadable.count == 1 {
-            selectedIndex = downloadable.first
+        if original.candidates.count == 1, let first = original.candidates.first,
+           let index = page.candidates.firstIndex(where: { $0.id == first.id }), downloadable.contains(index) {
+            selectedIndex = index
+            selectedAssetIndices = [index]
         }
         let hasHLS = page.candidates.contains(where: HLSDownloadPolicy.canDownload)
         let explanation = hasHLS
@@ -467,7 +467,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             configuration.baseBackgroundColor = panel
             configuration.baseForegroundColor = .white
             configuration.cornerStyle = .medium
-            configuration.title = candidate.isAnimation ? "GIF animation" : candidate.kind == .image ? "Photo \(index + 1)" : "Video \(index + 1)"
+            configuration.title = candidate.isCover == true ? "Cover image" : candidate.isAnimation ? "GIF animation" : candidate.kind == .image ? "Photo \(index + 1)" : "Video \(index + 1)"
             configuration.subtitle = showDetails ? detail(for: candidate, index: index) : (candidate.quality?.displayLabel ?? "Original quality")
             configuration.titleLineBreakMode = .byWordWrapping
             configuration.subtitleLineBreakMode = .byWordWrapping
@@ -503,7 +503,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         guard stage == .choices || stage == .failed, let page = result,
               page.candidates.indices.contains(sender.tag), !savedCandidateIndices.contains(sender.tag),
               canDownload(page.candidates[sender.tag]) else { return }
-        guard selectedIndex != sender.tag else { return }
+        if hasCoverChoices {
+            if !selectedAssetIndices.insert(sender.tag).inserted { selectedAssetIndices.remove(sender.tag) }
+        } else {
+            guard selectedIndex != sender.tag else { return }
+            selectedAssetIndices = [sender.tag]
+        }
         selectedIndex = sender.tag
         if stage == .failed { show(.choices, message: "Choose the source you want, then try the download again.") }
         else { updateControls() }
@@ -516,7 +521,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         detailsLabel.text = message
         switch stage {
         case .loading: messageLabel.text = "Finding your video…"
-        case .choices: messageLabel.text = "Ready to save. Choose a video if there is more than one."
+        case .choices: messageLabel.text = hasCoverChoices ? "Select the video, cover image, or both, then save to Photos." : "Ready to save. Choose a video if there is more than one."
         case .downloading: messageLabel.text = "Downloading… Keep this screen open."
         case .ready: messageLabel.text = lastSaveError ?? "Ready for Photos."
         case .convertingGIF: messageLabel.text = "Creating GIF… Keep this screen open."
@@ -543,7 +548,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             diagnosticsButton.isEnabled = false
             gifButton.isEnabled = false
             bothButton.isEnabled = false
-            coverButton.isEnabled = false
             closeButton.isEnabled = false
             isModalInPresentation = false
             return
@@ -571,19 +575,17 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         primary.isHidden = working || stage == .browsing || (stage == .savedPhotos && remaining.isEmpty)
         let photoEligible = selectedCandidate.map { prefersPhotos($0) } ?? false
         primary.isEnabled = stage == .empty || (stage == .ready && !originalVideoSavedForGIF) || (stage == .savedPhotos && !remaining.isEmpty) ||
-            ((stage == .choices || stage == .failed) && selectedIndex != nil && photoEligible)
-        let xGIF = selectedCandidate.map { $0.canConvertToGIF } ?? false
+            ((stage == .choices || stage == .failed) && selectedIndex != nil && photoEligible && (!hasCoverChoices || !selectedAssetIndices.subtracting(savedCandidateIndices).isEmpty))
+        let xGIF = (selectedCandidate.map { $0.canConvertToGIF } ?? false) && (!hasCoverChoices || selectedAssetIndices == Set(selectedIndex.map { [$0] } ?? []))
         let readyGIF = stage == .ready && file.map { ["mp4", "mov", "m4v"].contains($0.url.pathExtension.lowercased()) } == true && xGIF
         gifButton.isHidden = !((stage == .choices || stage == .failed) && xGIF || readyGIF)
         gifButton.isEnabled = !working && (stage == .choices || stage == .failed || readyGIF)
         gifButton.configuration?.title = originalVideoSavedForGIF ? "Retry GIF · video already saved" : "Convert video to GIF · no audio"
-        coverButton.isHidden = !((stage == .choices || stage == .failed) && selectedCandidate?.coverCandidate != nil)
-        coverButton.isEnabled = !working && selectedCandidate.map(canDownload) == true
         bothButton.isHidden = gifButton.isHidden || originalVideoSavedForGIF
         bothButton.isEnabled = gifButton.isEnabled
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
             stage == .empty ? (sharedPostURL == nil ? "Check shared link again" : "Open X in Kimiko") : stage == .failed ? "Try download again" :
-            stage == .ready ? "Save original to Photos" : "Save to Photos"
+            stage == .ready ? "Save original to Photos" : hasCoverChoices && selectedAssetIndices.count > 1 ? "Save selected to Photos" : "Save to Photos"
         primary.configuration?.image = UIImage(systemName: stage == .empty && sharedPostURL != nil ? "person.crop.circle" : stage == .empty || stage == .failed ? "arrow.clockwise" : "arrow.down.to.line")
         primary.configuration?.imagePadding = 10
         closeButton.configuration?.title = stage == .convertingGIF ? "Cancel GIF conversion" : stage == .downloading ? "Cancel download" :
@@ -597,8 +599,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 button.configuration?.subtitle = showDetails ? detail(for: candidate, index: index) : (candidate.quality?.displayLabel ?? "Original quality")
             }
             if savedCandidateIndices.contains(index) { button.configuration?.subtitle = "Saved to Photos" }
-            button.configuration?.image = UIImage(systemName: unsupported ? "play.slash" : (selectedIndex == index ? "checkmark.circle.fill" : "circle"))
-            if selectedIndex == index { button.accessibilityTraits.insert(.selected) }
+            let selected = hasCoverChoices ? selectedAssetIndices.contains(index) : selectedIndex == index
+            button.configuration?.image = UIImage(systemName: unsupported ? "play.slash" : (selected ? "checkmark.circle.fill" : "circle"))
+            button.accessibilityValue = selected ? "Selected" : "Not selected"
+            if selected { button.accessibilityTraits.insert(.selected) }
             else { button.accessibilityTraits.remove(.selected) }
         }
     }
@@ -607,6 +611,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         guard !hasFinished else { return }
         if stage == .savedPhotos {
             selectedIndex = remainingOriginalIndices.count == 1 ? remainingOriginalIndices.first : nil
+            selectedAssetIndices = Set(selectedIndex.map { [$0] } ?? [])
             show(.choices, message: "Choose another item, or save all remaining originals. Already saved items are marked.")
             loadPreview()
             return
@@ -620,6 +625,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         }
         if stage == .ready { if !originalVideoSavedForGIF { saveToPhotos() }; return }
         if stage == .choices || stage == .failed {
+            if hasCoverChoices {
+                batchIndices = selectedAssetIndices.sorted().filter { remainingOriginalIndices.contains($0) }
+                guard let first = batchIndices.first else { return }
+                selectedIndex = first
+                batchActive = batchIndices.count > 1
+            }
             startSelectedDownload(saveToPhotos: true, asGIF: false)
         }
     }
@@ -631,23 +642,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         else if stage == .choices || stage == .failed {
             startSelectedDownload(saveToPhotos: true, asGIF: true)
         }
-    }
-
-    @objc private func coverTapped() {
-        guard !hasFinished, stage == .choices || stage == .failed,
-              let page = result, let index = selectedIndex, !savedCandidateIndices.contains(index),
-              let candidate = selectedCandidate, canDownload(candidate), let cover = candidate.coverCandidate else { return }
-        var assets = page.candidates
-        let coverIndex: Int
-        if let existing = assets.firstIndex(where: { $0.id == cover.id }) { coverIndex = existing }
-        else { coverIndex = assets.count; assets.append(cover) }
-        result = PageMediaResult(pageURL: page.pageURL, candidates: assets, mode: page.mode,
-            explanation: page.explanation, capped: page.capped, xVideoState: page.xVideoState,
-            xVideoCount: page.xVideoCount, xDiscovery: page.xDiscovery)
-        makeChoices(assets)
-        batchIndices = [index] + (savedCandidateIndices.contains(coverIndex) ? [] : [coverIndex])
-        batchActive = true
-        startSelectedDownload(saveToPhotos: true)
     }
 
     @objc private func bothTapped() {

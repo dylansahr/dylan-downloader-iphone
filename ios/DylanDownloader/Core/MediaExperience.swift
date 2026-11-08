@@ -14,7 +14,18 @@ extension MediaCandidate {
               safe.port == nil || safe.port == 443,
               ![.video, .audio, .stream].contains(MediaDiscovery.kind(for: safe)) else { return nil }
         return MediaCandidate(url: safe, title: title + " · cover image", kind: .image,
-                              sourcePageURL: sourcePageURL)
+                              sourcePageURL: sourcePageURL, isCover: true)
+    }
+    /// Original assets keep their order and priority. Optional covers are
+    /// separate photos; repeated posters are offered once and never crowd out originals.
+    static func selectableAssets(in candidates: [MediaCandidate]) -> [MediaCandidate] {
+        var assets = candidates
+        var seen = Set(candidates.map(\.id))
+        for candidate in candidates {
+            guard assets.count < DownloadPolicy.maximumCandidates else { break }
+            if let cover = candidate.coverCandidate, seen.insert(cover.id).inserted { assets.append(cover) }
+        }
+        return assets
     }
     static func checkedPreview(_ raw: String?) -> URL? {
         guard let raw, let url = try? MediaDiscovery.validatedURL(raw), url.scheme == "https" else { return nil }

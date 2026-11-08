@@ -250,6 +250,9 @@ final class SharePostRecoveryTests: XCTestCase {
         let choice = try button("SafariMediaChoice0", in: controller.view)
         for _ in 0..<5 {
             choice.sendActions(for: .touchUpInside)
+            XCTAssertFalse(primary.isEnabled)
+            choice.sendActions(for: .touchUpInside)
+            XCTAssertTrue(primary.isEnabled)
             controller.view.layoutIfNeeded()
             XCTAssertEqual(primary.convert(primary.bounds, to: controller.view), frame)
         }

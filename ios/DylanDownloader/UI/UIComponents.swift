@@ -138,6 +138,7 @@ extension MediaCandidate {
     }
 
     var ddTypeLabel: String {
+        if isCover == true { return "Cover image · separate photo" }
         if isAnimation && (kind == .video || kind == .stream) { return "Animation · video original" }
         if url.pathExtension.lowercased() == "gif" || mimeType?.lowercased() == "image/gif" { return "GIF image" }
         let format = formatLabel

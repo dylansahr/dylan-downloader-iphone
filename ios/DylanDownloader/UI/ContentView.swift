@@ -302,15 +302,9 @@ private struct AddLinkView: View {
             }
             .buttonStyle(DDPrimaryButtonStyle())
             .disabled(selectedCandidates.isEmpty)
-            if !selectedCandidates.isEmpty, selectedCandidates.allSatisfy({ $0.coverCandidate != nil }) {
-                Button("Save video + cover") {
-                    var seen: Set<String> = []
-                    let assets = selectedCandidates.flatMap { [$0] + ($0.coverCandidate.map { [$0] } ?? []) }
-                        .filter { seen.insert($0.id).inserted }
-                    queueCandidates(assets)
-                }
-                .buttonStyle(DDSecondaryButtonStyle())
-                Text("Saves the site's offered cover image as a separate photo.").font(.caption).foregroundStyle(DDTheme.muted)
+            if candidates.contains(where: { $0.isCover == true }) {
+                Text("Select the video, its cover image, or both, then save your selection to Photos.")
+                    .font(.caption).foregroundStyle(DDTheme.muted)
             }
             if selectedCandidates.count == 1, selectedCandidates.first?.canConvertToGIF == true {
                 Button("Save video + GIF") { queueCandidates(selectedCandidates, asGIF: true, withOriginalVideo: true) }
@@ -386,12 +380,13 @@ private struct AddLinkView: View {
                 let found = try await MediaDiscovery.inspect(url)
                 guard !Task.isCancelled, inspectionGeneration == generation,
                       inspectedURL == url, link == submittedLink else { return }
-                candidates = MediaQuality.orderedCandidates(found)
+                candidates = MediaCandidate.selectableAssets(in: MediaQuality.orderedCandidates(found))
                 // Reel/Snapchat pages can include other videos. Keep these
                 // choices unselected because filtering does not prove ownership.
                 if !requiresVideoChoice, let first = found.first(where: { $0.isDownloadable }) { selectedIDs = [first.id] }
                 didInspect = true
-                if let single = MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: url) {
+                if !candidates.contains(where: { $0.isCover == true }),
+                   let single = MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: url) {
                     queueCandidates([single])
                 }
             } catch {

@@ -64,18 +64,18 @@ final class PhotoLibrarySaveTests: XCTestCase {
     }
 
     @MainActor
-    func testVideoAndCoverSavesBothAndRetriesCoverWithoutDuplicateVideo() async throws {
+    func testIndependentVideoCoverAndCombinedSelectionsSaveOnlyChosenOriginals() async throws {
         try await requireFixtureLibraryAccess()
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }
         let movie = try await fixture.download()
         let original = try Data(contentsOf: movie)
         let picture = try XCTUnwrap(Data(base64Encoded: Self.gif))
-        for failCover in [false, true] {
+        for mode in ["video", "cover", "both", "retry-cover"] {
             let remote = URL(string: "https://media.example.test/cover-\(UUID().uuidString).mp4")!
             let cover = URL(string: "https://media.example.test/cover-\(UUID().uuidString).gif?sig=fixture%2Bvalue")!
             HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
-            HLSFixtureURLProtocol.register(.data(picture, status: failCover ? 500 : 200, headers: ["Content-Type": "image/gif"]), for: cover)
+            HLSFixtureURLProtocol.register(.data(picture, status: mode == "retry-cover" ? 500 : 200, headers: ["Content-Type": "image/gif"]), for: cover)
             let page = URL(string: "https://www.facebook.com/reel/123/")!
             let item = NSExtensionItem()
             item.attachments = [NSItemProvider(item: page as NSURL, typeIdentifier: UTType.url.identifier)]
@@ -92,33 +92,51 @@ final class PhotoLibrarySaveTests: XCTestCase {
                     sourcePageURL: url, previewURL: cover)], mode: .generic, explanation: "Fixture", capped: false)
             }
             controller.loadViewIfNeeded()
-            let both = try shareButton("SafariSaveVideoAndCover", in: controller.view)
+            let primary = try shareButton("SafariDownloadPrimary", in: controller.view)
             let done = try shareButton("SafariDownloadClose", in: controller.view)
             let deadline = Date().addingTimeInterval(30)
-            while both.isHidden || !both.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
-            XCTAssertFalse(both.isHidden); XCTAssertTrue(both.isEnabled)
-            both.sendActions(for: .touchUpInside)
-            if failCover {
-                let choice = try shareButton("SafariMediaChoice1", in: controller.view)
-                while controller.fixtureSavedPhotoIdentifiers.count != 1 || !choice.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            while !primary.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertTrue(primary.isEnabled)
+            let videoChoice = try shareButton("SafariMediaChoice0", in: controller.view)
+            let coverChoice = try shareButton("SafariMediaChoice1", in: controller.view)
+            XCTAssertTrue(videoChoice.accessibilityTraits.contains(.selected))
+            XCTAssertFalse(coverChoice.accessibilityTraits.contains(.selected))
+            if mode == "cover" {
+                videoChoice.sendActions(for: .touchUpInside)
+                XCTAssertFalse(primary.isEnabled)
+            }
+            if mode != "video" { coverChoice.sendActions(for: .touchUpInside) }
+            XCTAssertEqual(videoChoice.accessibilityTraits.contains(.selected), mode != "cover")
+            XCTAssertEqual(coverChoice.accessibilityTraits.contains(.selected), mode != "video")
+            primary.sendActions(for: .touchUpInside)
+            if mode == "retry-cover" {
+                while controller.fixtureSavedPhotoIdentifiers.count != 1 || !primary.isEnabled || coverChoice.isHidden, Date() < deadline {
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
                 XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, 1)
+                XCTAssertFalse(videoChoice.isEnabled)
                 HLSFixtureURLProtocol.register(.data(picture, status: 200, headers: ["Content-Type": "image/gif"]), for: cover)
-                choice.sendActions(for: .touchUpInside)
-                try shareButton("SafariDownloadPrimary", in: controller.view).sendActions(for: .touchUpInside)
+                primary.sendActions(for: .touchUpInside)
             }
             while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertEqual(done.configuration?.title, "Done")
             let ids = controller.fixtureSavedPhotoIdentifiers
-            XCTAssertEqual(ids.count, 2)
-            let (_, _, video) = try await readOriginal(XCTUnwrap(ids.first), type: .video, directory: fixture.directory)
-            let (_, _, image) = try await readOriginal(XCTUnwrap(ids.last), type: .photo, directory: fixture.directory)
-            XCTAssertEqual(video, original); XCTAssertEqual(image, picture)
+            XCTAssertEqual(ids.count, mode == "video" || mode == "cover" ? 1 : 2)
+            if mode != "cover" {
+                let (_, _, video) = try await readOriginal(XCTUnwrap(ids.first), type: .video, directory: fixture.directory)
+                XCTAssertEqual(video, original)
+            }
+            if mode != "video" {
+                let (_, _, image) = try await readOriginal(XCTUnwrap(ids.last), type: .photo, directory: fixture.directory)
+                XCTAssertEqual(image, picture)
+            }
             XCTAssertEqual(ending.completions, 0)
             done.sendActions(for: .touchUpInside)
             XCTAssertEqual(ending.completions, 1)
         }
         report("share-video-and-cover", ["bothAssetsVerified": true, "originalBytesPreserved": true,
-            "coverBytesPreserved": true, "coverRetryDoesNotDuplicateVideo": true, "singleInvocation": true])
+            "coverBytesPreserved": true, "coverRetryDoesNotDuplicateVideo": true, "singleInvocation": true,
+            "videoOnlyVerified": true, "coverOnlyVerified": true, "independentSelections": true])
     }
 
     func testAnimatedGIFOriginalBytesFilenameAndFramesSurvivePhotosImport() async throws {

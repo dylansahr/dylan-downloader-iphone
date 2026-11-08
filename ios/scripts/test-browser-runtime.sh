@@ -310,6 +310,7 @@ for match in re.finditer(r'BROWSER_RUNTIME_REPORT ([A-Za-z0-9_-]+) (?=\{)', text
                     'mode': report.get('mode'), 'fixtureOnly': report.get('fixtureOnly') is True})
 expected = {
     'x-fxembed-share-photos', 'facebook-reel-cover-policy', 'share-video-and-cover',
+    'x-fxembed-share-photos', 'facebook-reel-cover-policy', 'share-video-and-cover',
     'production-layout', 'deterministic-cancel-preserves-document',
     'safari-exact-post-parity', 'safari-gif-source', 'safari-reject-unowned',
     'safari-stream-only', 'safari-reel-cover-filter',
