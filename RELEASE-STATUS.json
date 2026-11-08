@@ -1,30 +1,41 @@
 {
-  "version": "0.1.31",
-  "build": "32",
+  "version": "0.1.32",
+  "build": "33",
   "status": "apple-verified-unsigned-ipa",
-  "githubRunID": 42531344392,
-  "githubCommit": "df3ed0e536369daf82dd9eb3e2e08813976ed6df",
-  "githubBranch": "build/kimiko-0.1.31-selection",
-  "ipaSHA256": "1f4646a777004b69fe7025e0205f54c463849eee32f82bd332b8db5acc53fdd9",
-  "verificationSHA256": "19f5086e7bab084baa10e9695d8c1cb13993a19b70ba6dea520ef7551f24e655",
+  "githubRunID": 42534605078,
+  "githubCommit": "84ba1d8a921b79bc1eed50c3a9b47f21a62c07a9",
+  "githubBranch": "build/kimiko-0.1.32-facebook",
+  "ipaSHA256": "8e8a49bc06687e8454b91d7b65809529cc3394ae6f65169fb189e5f5c715bb10",
+  "verificationSHA256": "c6b047678ace27f9cccbca84a87f71289a2c2a1220f52ccda1d7b1dd26e1c5fd",
   "nativeTests": {
-    "expected": 113,
-    "executed": 113,
+    "expected": 114,
+    "executed": 114,
     "skipped": 0,
     "failures": 0,
     "unexpectedFailures": 0
   },
   "portableTests": {
-    "expected": 161,
-    "executed": 161,
+    "expected": 165,
+    "executed": 165,
     "skipped": 0,
     "failures": 0,
     "unexpectedFailures": 0
   },
-  "buildInputTreeSHA256": "a31df68df61fa654eb9eba206739791119427a70d2205d26d5829df6c7e5022c",
-  "independentVideoCoverSelectionsVerified": true,
-  "coverRetryWithoutDuplicateVideoVerified": true,
-  "publicXFallbackPhotoKitFixtureVerified": true,
-  "physicalHostAppInvocationTested": false,
-  "suppliedFacebookLiveVideoDownloadVerified": false
+  "buildInputTreeSHA256": "2db21a16e5cd10afa0de862a1c69ab6ef718d21451ecec6e4b54e09d7d7754e4",
+  "explicitAnimationFormatChoicesVerified": true,
+  "facebookPublicEmbedPhotoKitFixtureVerified": true,
+  "publicFacebookProbe": {
+    "completeMP4": true,
+    "width": 720,
+    "height": 1280,
+    "videoCodec": "h264",
+    "audioCodec": "aac",
+    "frameRate": "25/1",
+    "durationSeconds": 6.96458,
+    "bytes": 318239,
+    "sha256": "366284bb1d443417b335d49a5afb3e39840c23e81e6d1f686b4a6fe548825461",
+    "authenticated": false,
+    "physicalAppDownloadTested": false
+  },
+  "physicalHostAppInvocationTested": false
 }

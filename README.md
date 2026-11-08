@@ -1,15 +1,13 @@
-# Kimiko’s Downloader 0.1.31 (32)
+# Kimiko’s Downloader 0.1.32 (33)
 
-Video and cover images are separate selections in Share and Add link. Choose either one or both, then save the selection to Photos. Covers are offered when a supported video exposes a poster; repeated covers are deduplicated and cannot crowd out original media. A failed cover save can be retried without importing the already-saved video again.
+GIF-style animations delivered as MP4 now show their actual source format. Save original animation (MP4) preserves the supplied file, Save as GIF creates an animated image, and Save MP4 + GIF saves both formats. Actual GIF sources remain images. Video and cover selections remain independent.
 
-When X’s public embed lookup returns no supported media, Kimiko checks FxEmbed with only the public post ID. It sends no passwords, cookies or account tokens. Results must identify the exact requested public post and use trusted X media hosts. Quoted posts, protected-post responses and proxy download addresses are rejected. The UI discloses the provider. This does not remove a site's sign-in or age requirements or import the X app's or Chrome's login.
+If a Facebook Reel page omits the video source, the app checks Facebook’s public embedded player for the exact Reel. It parses bounded JSON data without executing page scripts, requires matching video IDs and approved media hosts, and prefers a complete HD MP4 with SD as a fallback. The earlier reported Reel exposed a complete 720×1280 H.264/AAC file through this route. Private, restricted or non-embeddable Reels can still fail. No login or cookies are imported, and covers are never saved as the requested video.
 
-Facebook Reel/share-video pages no longer report cover metadata as a video download. Exposed media files and exact-video JSON sources can supply a video; covers remain optional photos attached to available videos. The supplied live Reel returned cover metadata without a public video address, so its live video retrieval remains unverified. A signed-in Safari page may expose a usable source; some players still do not.
+The Apple build passed 114 native simulator tests and 165 core tests, with zero failures or skips, plus separate Photos permission preparation. Tests verify the GIF format choices, animated GIF resource readback, exact-Reel and signed-source validation, MP4 and audio preservation through Photos, and independent cover selection. The live public MP4 was verified separately; physical iPhone host-app invocation was not tested.
 
-The Apple gate passed 113 native simulator tests and 161 portable core tests, with zero failures or skips, plus separate Photos permission preparation. Native fixtures verify the public X fallback through Share and real PhotoKit readback, Facebook cover rejection, video-only/cover-only/combined selections, source-byte preservation and cover retry without duplicate video imports. No physical X, Chrome, Facebook or Safari host invocation was tested.
+The X public-post fallback, Safari finalization, batch saves, long GIF conversion, explicit Paste and localized Home Screen spacing are retained.
 
-The existing original video + GIF action, long-video GIF conversion, Safari finalization handshake, batch originals, explicit Paste action and working localized Home Screen separator are retained. Original file downloads remain unchanged; GIF conversion changes color depth and timing and removes audio.
+Verified source: `84ba1d8a921b79bc1eed50c3a9b47f21a62c07a9`.
 
-Verified source commit: `df3ed0e536369daf82dd9eb3e2e08813976ed6df`.
-
-Build: https://github.com/Fureason/dylan-downloader-iphone/actions/runs/42531344392
+Build: https://github.com/Fureason/dylan-downloader-iphone/actions/runs/42534605078
