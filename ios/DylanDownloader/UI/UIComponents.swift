@@ -220,7 +220,7 @@ struct CandidateSelectionList: View {
     private var supported: [MediaCandidate] { candidates.filter { $0.isDownloadable } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Available sources").font(.headline)
                 Spacer()
@@ -233,9 +233,6 @@ struct CandidateSelectionList: View {
                     .frame(minHeight: 44)
                 }
             }
-            Text("Best reported quality is listed first. Choose a video when the page contains more than one.")
-                .font(.footnote)
-                .foregroundStyle(DDTheme.muted)
             ForEach(MediaQuality.orderedCandidates(candidates)) { candidate in
                 MediaCandidateRow(candidate: candidate, isSelected: selectedIDs.contains(candidate.id)) {
                     if selectedIDs.contains(candidate.id) { selectedIDs.remove(candidate.id) }

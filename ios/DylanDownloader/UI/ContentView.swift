@@ -114,8 +114,7 @@ private struct AddLinkView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                heading
+            VStack(alignment: .leading, spacing: 16) {
                 linkForm
                 if let errorMessage {
                     DDNotice(message: "Couldn’t find a downloadable source.")
@@ -145,10 +144,7 @@ private struct AddLinkView: View {
                     DDPanel {
                         HStack(spacing: 14) {
                             ProgressView().tint(DDTheme.mint)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("Finding your download…").font(.subheadline.weight(.semibold))
-                                Text("Checking the link you supplied.").font(.footnote).foregroundStyle(DDTheme.muted)
-                            }
+                            Text("Checking link…").font(.subheadline.weight(.semibold))
                             Spacer()
                             Button("Cancel") { cancelInspection() }
                                 .font(.footnote.weight(.semibold))
@@ -165,11 +161,7 @@ private struct AddLinkView: View {
                     browserButton
                 }
 
-                Text("Original quality is saved to Photos. Videos also offer an optional GIF conversion. If X’s public lookup fails, Kimiko sends the public post ID to FxEmbed for another lookup; no account login is shared.")
-                    .font(.footnote)
-                    .foregroundStyle(DDTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 3)
+
             }
             .padding(20)
             .padding(.bottom, 22)
@@ -199,26 +191,6 @@ private struct AddLinkView: View {
             resetResults()
         }
         .onDisappear { cancelInspection() }
-    }
-
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 7) {
-                Circle().fill(DDTheme.mint).frame(width: 6, height: 6)
-                Text("ON YOUR IPHONE")
-                    .font(.caption2.weight(.bold))
-                    .tracking(2)
-                    .foregroundStyle(DDTheme.mint)
-            }
-            Text("Save to Photos.")
-                .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                .minimumScaleFactor(0.75)
-            Text("Paste a link or share a video to Kimiko’s Downloader. Choose the media and save its original quality to Photos.")
-                .font(.subheadline)
-                .foregroundStyle(DDTheme.muted)
-                .lineSpacing(4)
-        }
-        .padding(.top, 8)
     }
 
     private var linkForm: some View {
@@ -263,37 +235,18 @@ private struct AddLinkView: View {
                     .buttonStyle(DDPrimaryButtonStyle())
                     .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isInspecting)
                 }
-                Text("If there’s a choice, pick a file. In X, YouTube, Chrome or Safari, you can also open Share and choose the Kimiko icon.")
-                    .font(.caption)
-                    .foregroundStyle(DDTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+
             }
         }
     }
 
     private var results: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if let inspectedURL {
-                Label("From \(inspectedURL.host ?? "your link")", systemImage: "link")
+            CandidateSelectionList(candidates: candidates, selectedIDs: $selectedIDs)
+            if requiresVideoChoice && selectedCandidates.isEmpty {
+                Text("Choose the clip you want. The page may list more than one.")
                     .font(.caption)
                     .foregroundStyle(DDTheme.muted)
-            }
-            CandidateSelectionList(candidates: candidates, selectedIDs: $selectedIDs)
-            if isReelResult {
-                DDInfoNote(
-                    icon: "play.rectangle",
-                    title: candidates.contains(where: { $0.kind == .video }) ? "Choose your Reel video" : "Unsupported playback stream",
-                    message: candidates.contains(where: { $0.kind == .video })
-                        ? "Video sources on this page may include other videos. Check your choice before downloading."
-                        : "The page exposed only a playback stream. This version cannot save it as a Reel video."
-                )
-            }
-            if candidates.contains(where: { $0.canConvertToGIF }) {
-                DDInfoNote(
-                    icon: "play.rectangle",
-                    title: selectedCandidates.first?.isVideoAnimation == true ? "Animation original or GIF" : "Video original or converted GIF",
-                    message: "Save the original for unchanged quality. GIF conversion keeps the source dimensions and frames within supported size and timing limits, changes colors and timing, and removes audio. Long conversions need free storage; keep this screen open."
-                )
             }
             Button {
                 queueCandidates(selectedCandidates)
@@ -302,24 +255,16 @@ private struct AddLinkView: View {
             }
             .buttonStyle(DDPrimaryButtonStyle())
             .disabled(selectedCandidates.isEmpty)
-            if candidates.contains(where: { $0.isCover == true }) {
-                Text("Select the media, its cover image, or both, then save your selection to Photos.")
-                    .font(.caption).foregroundStyle(DDTheme.muted)
-            }
-            if selectedCandidates.count == 1, selectedCandidates.first?.canConvertToGIF == true {
-                Button(selectedCandidates[0].combinedGIFSaveTitle) { queueCandidates(selectedCandidates, asGIF: true, withOriginalVideo: true) }
-                    .buttonStyle(DDSecondaryButtonStyle())
-                Button(selectedCandidates[0].isVideoAnimation ? "Save as GIF" : "Save as animated GIF") { queueCandidates(selectedCandidates, asGIF: true) }
-                    .buttonStyle(DDSecondaryButtonStyle())
-                Text("GIF conversion reduces color depth and rounds frame timing.").font(.caption).foregroundStyle(DDTheme.muted)
-            }
-            Button {
-                openBrowser(inspectedURL)
+            Menu {
+                if selectedCandidates.count == 1, let candidate = selectedCandidates.first, candidate.canConvertToGIF {
+                    Button("Save as GIF") { queueCandidates([candidate], asGIF: true) }
+                    Button(candidate.combinedGIFSaveTitle) { queueCandidates([candidate], asGIF: true, withOriginalVideo: true) }
+                }
+                Button("Open in Safari", systemImage: "safari") { openBrowser(inspectedURL) }
             } label: {
-                Label(isReelResult ? "Open Reel in Safari" : "Open this page in Safari", systemImage: "globe")
-                    .frame(maxWidth: .infinity)
+                Label("More options", systemImage: "ellipsis.circle")
             }
-            .buttonStyle(DDSecondaryButtonStyle())
+
         }
     }
 

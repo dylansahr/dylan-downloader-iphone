@@ -14,9 +14,6 @@ extension MediaCandidate {
     }
     var gifSaveTitle: String { isVideoAnimation ? "Save as GIF" : "Convert video to GIF · no audio" }
     var combinedGIFSaveTitle: String { isVideoAnimation ? "Save \(animationFileFormat) + GIF" : "Save video + GIF" }
-    var animationFormatExplanation: String {
-        "Animation source: \(animationFileFormat). Save the unchanged original or choose Save as GIF (changes colors and timing)."
-    }
     var choiceSubtitle: String {
         let qualityText = quality?.displayLabel ?? "Original quality"
         return isVideoAnimation ? "\(animationFileFormat) animation · \(qualityText)" : qualityText

@@ -68,6 +68,12 @@ struct SafariDownloadHelp: View {
                     Text("Share videos and posts directly from X, YouTube or your browser.")
                         .font(.title3.weight(.semibold))
 
+                    DisclosureGroup("Formats and public lookups") {
+                        Text("Original files keep their quality. GIF conversion changes colors and timing and removes audio.")
+                        Text("When X’s public lookup fails, Kimiko sends the public post ID to FxEmbed for another lookup. No account login is shared.")
+                    }
+                    .font(.footnote)
+
                     DDPanel {
                         DDInfoNote(
                             icon: installation == .included ? "checkmark.circle" : "exclamationmark.circle",

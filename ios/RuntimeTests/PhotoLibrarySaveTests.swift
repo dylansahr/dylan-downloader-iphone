@@ -319,6 +319,10 @@ final class PhotoLibrarySaveTests: XCTestCase {
             let deadline = Date().addingTimeInterval(30)
             while (both.isHidden || !both.isEnabled), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertFalse(both.isHidden); XCTAssertTrue(both.isEnabled)
+            let options = try shareButton("SafariMoreOptions", in: controller.view)
+            XCTAssertTrue(both.superview?.isHidden == true)
+            options.sendActions(for: .touchUpInside)
+            XCTAssertFalse(both.superview?.isHidden == true)
             both.sendActions(for: .touchUpInside)
             let done = try shareButton("SafariDownloadClose", in: controller.view)
             if failFirstGIF {

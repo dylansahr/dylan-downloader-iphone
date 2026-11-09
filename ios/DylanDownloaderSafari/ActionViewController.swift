@@ -88,6 +88,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let bothButton = UIButton(type: .system)
     private let batchButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
+    private let optionsButton = UIButton(type: .system)
+    private let extraActions = UIStackView()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -137,7 +139,15 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         stack.spacing = 18
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
-        let actions = UIStackView(arrangedSubviews: [primary, batchButton, bothButton, gifButton, detailsButton, diagnosticsButton, closeButton])
+        extraActions.axis = .vertical
+        extraActions.spacing = 4
+        for button in [batchButton, bothButton, detailsButton, diagnosticsButton] {
+            extraActions.addArrangedSubview(button)
+        }
+        extraActions.isHidden = true
+        let bottomRow = UIStackView(arrangedSubviews: [optionsButton, closeButton])
+        bottomRow.distribution = .fillEqually
+        let actions = UIStackView(arrangedSubviews: [primary, gifButton, extraActions, bottomRow])
         actions.axis = .vertical
         actions.spacing = 4
         actions.translatesAutoresizingMaskIntoConstraints = false
@@ -226,13 +236,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         closeButton.configuration = closeConfiguration
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         closeButton.accessibilityIdentifier = "SafariDownloadClose"
-        let footer = UILabel()
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        footer.text = "Original quality · Photos only · Kimiko’s Downloader " + version
-        footer.font = .preferredFont(forTextStyle: .footnote)
-        footer.textColor = muted
-        footer.numberOfLines = 0
-        footer.adjustsFontForContentSizeCategory = true
+        optionsButton.configuration = closeConfiguration
+        optionsButton.configuration?.title = "More options"
+        optionsButton.accessibilityIdentifier = "SafariMoreOptions"
+        optionsButton.addTarget(self, action: #selector(toggleOptions), for: .touchUpInside)
         detailsLabel.font = .preferredFont(forTextStyle: .footnote)
         detailsLabel.textColor = muted
         detailsLabel.numberOfLines = 0
@@ -247,7 +254,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         previewImage.clipsToBounds = true
         previewImage.isHidden = true
         previewImage.heightAnchor.constraint(equalToConstant: 160).isActive = true
-        let arrangedViews: [UIView] = [previewImage, titleLabel, sourceLabel, inputLabel, messageLabel, spinner, choices, recoveryLabel, progressView, progressLabel, detailsLabel, footer]
+        let arrangedViews: [UIView] = [previewImage, titleLabel, sourceLabel, inputLabel, messageLabel, spinner, choices, recoveryLabel, progressView, progressLabel, detailsLabel]
         for item in arrangedViews {
             stack.addArrangedSubview(item)
         }
@@ -264,6 +271,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         previewImage.image = nil
         previewImage.isHidden = true
         lastSaveError = nil
+        extraActions.isHidden = true
+        optionsButton.configuration?.title = "More options"
+        showDetails = false
         lookup?.cancel()
         let operationID = UUID()
         lookupID = operationID
@@ -524,7 +534,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         detailsLabel.text = message
         switch stage {
         case .loading: messageLabel.text = "Finding your video…"
-        case .choices: messageLabel.text = hasCoverChoices ? "Select the media, cover image, or both, then save to Photos." : "Ready to save. Choose the media you want."
+        case .choices: break
         case .downloading: messageLabel.text = "Downloading… Keep this screen open."
         case .ready: messageLabel.text = lastSaveError ?? "Ready for Photos."
         case .convertingGIF: messageLabel.text = "Creating GIF… Keep this screen open."
@@ -552,6 +562,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             gifButton.isEnabled = false
             bothButton.isEnabled = false
             closeButton.isEnabled = false
+            optionsButton.isEnabled = false
             isModalInPresentation = false
             return
         }
@@ -567,9 +578,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         choices.isHidden = !(stage == .choices || stage == .empty || stage == .failed)
         recoveryLabel.isHidden = (!receivedLink && sharedPostURL == nil) || (stage != .empty && stage != .failed)
         if sharedPostURL != nil {
-            recoveryLabel.text = "Open this post in Kimiko, sign in on X if needed, then play the video and tap Find media. This view keeps its own sign-in; Chrome and the X app keep theirs separately."
+            recoveryLabel.text = "Open the post in Kimiko. Sign in if needed, play the video, then tap Find media."
         } else {
-            recoveryLabel.text = "Apps share a link without their signed-in session. For X posts, Kimiko also checks FxEmbed using the public post ID when X’s lookup fails. No account login is shared. Safari remains available if neither lookup finds media."
+            recoveryLabel.text = "Open the page in Safari, play the media, then share the page again."
         }
         progressView.isHidden = stage != .downloading
         progressLabel.isHidden = stage != .convertingGIF && (!showDetails || !(stage == .downloading || stage == .ready || stage == .savingPhotos || stage == .savedPhotos))
@@ -587,9 +598,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         bothButton.configuration?.title = selectedCandidate?.combinedGIFSaveTitle ?? "Save video + GIF"
         if stage == .choices, let candidate = selectedCandidate, candidate.isVideoAnimation,
            !hasCoverChoices || selectedAssetIndices == Set(selectedIndex.map { [$0] } ?? []) {
-            messageLabel.text = candidate.animationFormatExplanation
+            messageLabel.text = "Source format: \(candidate.animationFileFormat)."
         } else if stage == .choices {
-            messageLabel.text = hasCoverChoices ? "Select the media, cover image, or both, then save to Photos." : "Ready to save. Choose the media you want."
+            messageLabel.text = "Choose what to save."
         }
         bothButton.isHidden = gifButton.isHidden || originalVideoSavedForGIF
         bothButton.isEnabled = gifButton.isEnabled
@@ -636,7 +647,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         if stage == .ready { if !originalVideoSavedForGIF { saveToPhotos() }; return }
         if stage == .choices || stage == .failed {
             if hasCoverChoices {
-                batchIndices = selectedAssetIndices.sorted().filter { remainingOriginalIndices.contains($0) }
+                let remaining = Set(remainingOriginalIndices)
+                batchIndices = selectedAssetIndices.intersection(remaining).sorted()
                 guard let first = batchIndices.first else { return }
                 selectedIndex = first
                 batchActive = batchIndices.count > 1
@@ -660,6 +672,13 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         else if stage == .choices || stage == .failed {
             startSelectedDownload(saveToPhotos: true, asGIF: true, withOriginalVideo: true)
         }
+    }
+
+    @objc private func toggleOptions() {
+        extraActions.isHidden.toggle()
+        optionsButton.configuration?.title = extraActions.isHidden ? "More options" : "Fewer options"
+        if extraActions.isHidden { showDetails = false }
+        updateControls()
     }
 
     @objc private func toggleDetails() { showDetails.toggle(); updateControls() }

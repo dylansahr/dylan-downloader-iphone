@@ -107,12 +107,22 @@ enum XPostDiscovery {
         return endpoint
     }
 
+    private static let fxEmbedCache = XPostResponseCache()
+
     private static func inspectFxEmbed(_ url: URL) async throws -> [MediaCandidate] {
         let endpoint = try fxEmbedURL(for: url)
+        guard let id = postID(for: url) else { throw FxEmbedLookupError.unavailable }
         do {
+            try Task.checkCancellation()
+            if let cached = await fxEmbedCache.value(for: id) {
+                try Task.checkCancellation()
+                return try fxEmbedCandidates(in: cached, for: url)
+            }
             let data = try await XPostJSONLoader.fetch(endpoint)
             try Task.checkCancellation()
-            return try fxEmbedCandidates(in: data, for: url)
+            let candidates = try fxEmbedCandidates(in: data, for: url)
+            await fxEmbedCache.insert(data, for: id)
+            return candidates
         } catch is CancellationError { throw CancellationError() }
         catch { throw FxEmbedLookupError.unavailable }
     }
