@@ -15,7 +15,6 @@ concurrency:
 
 jobs:
   native-ios:
-    if: github.event.repository.private == true
     runs-on: macos-15
     timeout-minutes: 45
     steps:
