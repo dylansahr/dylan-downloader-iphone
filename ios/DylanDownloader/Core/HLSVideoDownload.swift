@@ -207,19 +207,22 @@ enum HLSVideoDownload {
                         let worker = lane == 0 ? client : secondClient
                         let path = paths[lane]
                         group.addTask {
-                            do {
-                                let result = try await worker.fetch(resource, to: path,
-                                    maximumBytes: min(maximumFragmentBytes, remaining)) { bytes in meter.update(lane: lane, bytes: bytes) }
-                                return (lane, result.byteCount)
-                            } catch {
-                                self.client.cancel()
-                                self.secondClient.cancel()
-                                throw error
-                            }
+                            let result = try await worker.fetch(resource, to: path,
+                                maximumBytes: min(maximumFragmentBytes, remaining)) { bytes in meter.update(lane: lane, bytes: bytes) }
+                            return (lane, result.byteCount)
                         }
                     }
                     var sizes = Array(repeating: Int64(0), count: count)
-                    for try await (lane, size) in group { sizes[lane] = size }
+                    do {
+                        for try await (lane, size) in group { sizes[lane] = size }
+                    } catch {
+                        // Capture the failed request before cancelling its peer,
+                        // so the peer's cancellation cannot hide the real error.
+                        group.cancelAll()
+                        client.cancel()
+                        secondClient.cancel()
+                        throw error
+                    }
                     return sizes
                 }
                 for lane in 0..<count {
