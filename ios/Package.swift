@@ -7,8 +7,8 @@ let package = Package(
     products: [.library(name: "DylanDownloaderCore", targets: ["DylanDownloaderCore"])],
     targets: [
         .target(name: "DylanDownloaderCore", path: "DylanDownloader/Core",
-                exclude: ["GIFFrameWriter.swift", "DownloadStore.swift", "SharedBrowserInput.swift", "HLSVideoDownload.swift", "PhotoLibrarySaver.swift", "XGIFConverter.swift", "VideoMetadata.swift"], sources: ["InstagramPostDiscovery.swift", "MediaExperience.swift", "Models.swift", "MediaDiscovery.swift", "XPostDiscovery.swift", "YouTubeDiscovery.swift", "DownloadStorage.swift", "PageMediaDiscovery.swift", "SharedLinkDiscovery.swift", "HLSPlaylist.swift", "SafariPageRecovery.swift", "MediaQuality.swift"]),
-        .testTarget(name: "CoreTests", dependencies: ["DylanDownloaderCore"], path: "Tests", sources: ["InstagramPostDiscoveryTests.swift", "ExperienceTests.swift", "CoreTests.swift", "XPostDiscoveryTests.swift", "YouTubeDiscoveryTests.swift", "PageMediaDiscoveryTests.swift", "SharedLinkDiscoveryTests.swift", "HLSPlaylistTests.swift", "SafariPageRecoveryTests.swift", "MediaQualityTests.swift"])
+                exclude: ["GIFFrameWriter.swift", "DownloadStore.swift", "SharedBrowserInput.swift", "HLSVideoDownload.swift", "PhotoLibrarySaver.swift", "XGIFConverter.swift", "VideoMetadata.swift"], sources: ["InstagramPostDiscovery.swift", "MediaExperience.swift", "Models.swift", "MediaDiscovery.swift", "XPostDiscovery.swift", "YouTubeDiscovery.swift", "DownloadStorage.swift", "PageMediaDiscovery.swift", "SharedLinkDiscovery.swift", "HLSPlaylist.swift", "SafariPageRecovery.swift", "MediaQuality.swift", "MediaFileSize.swift"]),
+        .testTarget(name: "CoreTests", dependencies: ["DylanDownloaderCore"], path: "Tests", sources: ["InstagramPostDiscoveryTests.swift", "ExperienceTests.swift", "CoreTests.swift", "XPostDiscoveryTests.swift", "YouTubeDiscoveryTests.swift", "PageMediaDiscoveryTests.swift", "SharedLinkDiscoveryTests.swift", "HLSPlaylistTests.swift", "SafariPageRecoveryTests.swift", "MediaQualityTests.swift", "MediaFileSizeTests.swift"])
     ],
     swiftLanguageVersions: [.v5]
 )

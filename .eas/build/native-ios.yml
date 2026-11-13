@@ -9,12 +9,12 @@ build:
         name: Upload the verified unsigned IPA
         inputs:
           type: application-archive
-          path: eas-artifacts/KimikosDownloader-0.1.33-unsigned.ipa
+          path: eas-artifacts/KimikosDownloader-0.1.34-unsigned.ipa
     - eas/upload_artifact:
         name: Upload verification records, logs and icon renders
         inputs:
           type: build-artifact
-          path: eas-artifacts/KimikosDownloader-0.1.33-verification.zip
+          path: eas-artifacts/KimikosDownloader-0.1.34-verification.zip
     - run:
         name: Preserve diagnostics if the native gate fails
         if: ${{ failure() }}

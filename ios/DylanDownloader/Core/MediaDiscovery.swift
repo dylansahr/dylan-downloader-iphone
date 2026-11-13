@@ -355,7 +355,8 @@ enum MediaDiscovery {
             let candidate = MediaCandidate(url: finalURL,
                                            title: DownloadPolicy.cleanTitle(fetched.response.suggestedFilename ?? title(for: finalURL)),
                                            kind: resolvedKind, sourcePageURL: reelPageURL, mimeType: fetched.response.mimeType,
-                                           quality: resolvedKind == .video || finalURL.pathExtension.lowercased() == "gif" ? MediaQuality.from(url: finalURL) : nil)
+                                           quality: resolvedKind == .video || finalURL.pathExtension.lowercased() == "gif" ? MediaQuality.from(url: finalURL) : nil,
+                                           byteCount: MediaFileSize.bytes(from: fetched.response))
             if let reelPageURL {
                 let found = reelCandidates(in: [candidate], pageURL: reelPageURL)
                 guard !found.isEmpty else {

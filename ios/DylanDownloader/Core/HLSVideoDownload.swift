@@ -262,11 +262,13 @@ enum HLSVideoDownload {
         let report: @Sendable (Int64, Int64) -> Void
         private let lock = NSLock()
         private var lanes: [Int: Int64] = [:]
+        private var progressGate = DownloadProgressGate()
         init(base: Int64, report: @escaping @Sendable (Int64, Int64) -> Void) { self.base = base; self.report = report }
         func update(lane: Int, bytes: Int64) {
             lock.lock(); defer { lock.unlock() }
             lanes[lane] = max(lanes[lane] ?? 0, bytes)
-            report(base + lanes.values.reduce(0, +), -1)
+            let received = base + lanes.values.reduce(0, +)
+            if progressGate.shouldReport(received: received, expected: -1) { report(received, -1) }
         }
     }
 

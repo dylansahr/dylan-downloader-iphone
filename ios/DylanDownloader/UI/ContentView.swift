@@ -330,10 +330,6 @@ private struct AddLinkView: View {
                 // choices unselected because filtering does not prove ownership.
                 if !requiresVideoChoice, let first = found.first(where: { $0.isDownloadable }) { selectedIDs = [first.id] }
                 didInspect = true
-                if !candidates.contains(where: { $0.isCover == true }),
-                   let single = MediaDiscovery.automaticDownloadCandidate(in: found, requestedURL: url) {
-                    queueCandidates([single])
-                }
             } catch {
                 guard !Task.isCancelled, inspectionGeneration == generation,
                       inspectedURL == url, link == submittedLink else { return }

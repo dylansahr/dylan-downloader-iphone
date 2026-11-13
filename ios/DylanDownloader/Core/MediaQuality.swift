@@ -11,6 +11,15 @@ struct MediaQuality: Hashable, Codable, Sendable {
     var bitrate: Int64?
     var origin: Origin
 
+    var compactLabel: String {
+        var parts: [String] = []
+        if let width, let height { parts.append("\(width) × \(height)") }
+        else if let height { parts.append("\(height)p") }
+        if let frameRate { parts.append(Self.number(frameRate) + " fps") }
+        if origin == .urlHint, !parts.isEmpty { parts.append("URL hint") }
+        return parts.isEmpty ? "Original quality" : parts.joined(separator: " · ")
+    }
+
     var displayLabel: String {
         var parts: [String] = []
         if let width, let height { parts.append("\(width) × \(height)") }

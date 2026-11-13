@@ -37,6 +37,7 @@ final class ExperienceTests: XCTestCase {
         let candidate = try JSONDecoder().decode(MediaCandidate.self, from: old)
         XCTAssertNil(candidate.animated)
         XCTAssertNil(candidate.previewURL)
+        XCTAssertNil(candidate.byteCount)
         XCTAssertTrue(candidate.isDownloadable)
     }
     func testDiagnosticsRemoveSignedURLsAndDoNotIncludeCredentials() {

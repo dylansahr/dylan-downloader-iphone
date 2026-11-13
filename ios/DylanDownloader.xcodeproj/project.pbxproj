@@ -38,6 +38,10 @@
 			isa = PBXBuildFile;
 			fileRef = DC216B3042073C4984E2DABE /* MediaExperience.swift */;
 		};
+		5109370332B60FDD02E9A257 /* MediaFileSize.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 3068785495E009FDAD0110EF /* MediaFileSize.swift */;
+		};
 		8C7A2B88D282A15B0AED0502 /* MediaQuality.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = D78E088CBDC7501831DB61A9 /* MediaQuality.swift */;
@@ -189,6 +193,10 @@
 		0448CF5A040B6F3B2034903A /* MediaQuality.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = D78E088CBDC7501831DB61A9 /* MediaQuality.swift */;
+		};
+		CE3EB5C5CB0B4AA76710068D /* MediaFileSize.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 3068785495E009FDAD0110EF /* MediaFileSize.swift */;
 		};
 		E79B3CC122E3E018682E1392 /* PhotoLibrarySaver.swift */ = {
 			isa = PBXBuildFile;
@@ -460,6 +468,13 @@
 			lastKnownFileType = "sourcecode.swift";
 			name = "MediaExperience.swift";
 			path = "DylanDownloader/Core/MediaExperience.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		3068785495E009FDAD0110EF /* MediaFileSize.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "MediaFileSize.swift";
+			path = "DylanDownloader/Core/MediaFileSize.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		D78E088CBDC7501831DB61A9 /* MediaQuality.swift */ = {
@@ -871,6 +886,7 @@
 				E6794A1B416C31FD64091CD7 /* InstagramPostDiscovery.swift */,
 				3EC80E05CF4921DF892B770B /* MediaDiscovery.swift */,
 				DC216B3042073C4984E2DABE /* MediaExperience.swift */,
+				3068785495E009FDAD0110EF /* MediaFileSize.swift */,
 				D78E088CBDC7501831DB61A9 /* MediaQuality.swift */,
 				02B106EC21F1D9C0A659E500 /* Models.swift */,
 				6AB91433A9ACAECE62B251A3 /* PageMediaDiscovery.swift */,
@@ -1210,6 +1226,7 @@
 				1633D30F37D22509BCCDFB47 /* InstagramPostDiscovery.swift */,
 				41FB3783E4689B26C68A68A7 /* MediaDiscovery.swift */,
 				002129CC053D8AC5DA46437D /* MediaExperience.swift */,
+				5109370332B60FDD02E9A257 /* MediaFileSize.swift */,
 				8C7A2B88D282A15B0AED0502 /* MediaQuality.swift */,
 				B8088BD3AA9475A7CD753779 /* Models.swift */,
 				2B6128DB37CE0E5918F5A75B /* PageMediaDiscovery.swift */,
@@ -1249,6 +1266,7 @@
 				FB751BFA5B5583ACF71CE1A6 /* SharedBrowserInput.swift */,
 				D5C26C6A91B07930F7000391 /* SafariPageRecovery.swift */,
 				0448CF5A040B6F3B2034903A /* MediaQuality.swift */,
+				CE3EB5C5CB0B4AA76710068D /* MediaFileSize.swift */,
 				E79B3CC122E3E018682E1392 /* PhotoLibrarySaver.swift */,
 				121963B3548B37AE2685670A /* XGIFConverter.swift */,
 				AC240BE4F3C595988FFCF706 /* VideoMetadata.swift */,
@@ -1354,7 +1372,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "34";
+				CURRENT_PROJECT_VERSION = "35";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloader/Info.plist";
@@ -1362,7 +1380,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "0.1.33";
+				MARKETING_VERSION = "0.1.34";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -1379,8 +1397,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "34";
-				MARKETING_VERSION = "0.1.33";
+				CURRENT_PROJECT_VERSION = "35";
+				MARKETING_VERSION = "0.1.34";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloaderSafari/Info.plist";
@@ -1406,8 +1424,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "34";
-				MARKETING_VERSION = "0.1.33";
+				CURRENT_PROJECT_VERSION = "35";
+				MARKETING_VERSION = "0.1.34";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "KimikoCapture/Info.plist";
@@ -1505,7 +1523,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "34";
+				CURRENT_PROJECT_VERSION = "35";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloader/Info.plist";
@@ -1513,7 +1531,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "0.1.33";
+				MARKETING_VERSION = "0.1.34";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -1530,8 +1548,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "34";
-				MARKETING_VERSION = "0.1.33";
+				CURRENT_PROJECT_VERSION = "35";
+				MARKETING_VERSION = "0.1.34";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloaderSafari/Info.plist";
@@ -1557,8 +1575,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "34";
-				MARKETING_VERSION = "0.1.33";
+				CURRENT_PROJECT_VERSION = "35";
+				MARKETING_VERSION = "0.1.34";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "KimikoCapture/Info.plist";

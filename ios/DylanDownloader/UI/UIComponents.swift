@@ -151,6 +151,14 @@ struct MediaCandidateRow: View {
     let candidate: MediaCandidate
     let isSelected: Bool
     let toggle: () -> Void
+    @State private var checkedByteCount: Int64?
+    @State private var checkedSize = false
+
+    private var sizeLabel: String {
+        if let bytes = candidate.byteCount ?? checkedByteCount { return MediaFileSize.label(bytes) }
+        if candidate.kind == .stream || checkedSize { return "Size unavailable" }
+        return isSelected ? "Checking size…" : "Select to check size"
+    }
 
     var body: some View {
         Button(action: toggle) {
@@ -166,17 +174,13 @@ struct MediaCandidateRow: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(!candidate.isDownloadable ? DDTheme.warning : DDTheme.mint)
                     if let quality = candidate.quality {
-                        Text(quality.displayLabel)
+                        Text(quality.compactLabel)
                             .font(.caption.weight(.medium))
                             .foregroundStyle(DDTheme.text)
                             .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
-                    } else if candidate.kind == .video || candidate.kind == .stream {
-                        Text("Resolution checked after download")
-                            .font(.caption)
-                            .foregroundStyle(DDTheme.muted)
                     }
-                    Text(candidate.url.host ?? candidate.url.scheme ?? "Source")
+                    Text(sizeLabel)
                         .font(.caption)
                         .foregroundStyle(DDTheme.muted)
                         .lineLimit(1)
@@ -200,9 +204,16 @@ struct MediaCandidateRow: View {
         }
         .buttonStyle(.plain)
         .disabled(!candidate.isDownloadable)
-        .accessibilityLabel("\(candidate.ddTitle), \(candidate.ddTypeLabel), \(candidate.quality?.displayLabel ?? ""), \(candidate.url.host ?? "source")")
+        .accessibilityLabel("\(candidate.ddTitle), \(candidate.ddTypeLabel), \(candidate.quality?.displayLabel ?? ""), \(sizeLabel)")
         .accessibilityValue(!candidate.isDownloadable ? "Unsupported playback stream" : (isSelected ? "Selected" : "Not selected"))
         .accessibilityHint(!candidate.isDownloadable ? "This stream format is unsupported." : "Double tap to change selection.")
+        .task(id: isSelected) {
+            guard isSelected, !checkedSize else { return }
+            let bytes = await MediaFileSizeCache.shared.bytes(for: candidate)
+            guard !Task.isCancelled else { return }
+            checkedByteCount = bytes
+            checkedSize = true
+        }
         .contextMenu {
             Button {
                 UIPasteboard.general.url = candidate.url

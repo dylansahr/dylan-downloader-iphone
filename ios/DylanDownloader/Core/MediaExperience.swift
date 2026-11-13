@@ -15,7 +15,7 @@ extension MediaCandidate {
     var gifSaveTitle: String { isVideoAnimation ? "Save as GIF" : "Convert video to GIF · no audio" }
     var combinedGIFSaveTitle: String { isVideoAnimation ? "Save \(animationFileFormat) + GIF" : "Save video + GIF" }
     var choiceSubtitle: String {
-        let qualityText = quality?.displayLabel ?? "Original quality"
+        let qualityText = quality?.compactLabel ?? "Original quality"
         return isVideoAnimation ? "\(animationFileFormat) animation · \(qualityText)" : qualityText
     }
     /// A cover is an optional second asset, never evidence that a video exists.

@@ -29,7 +29,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
     private var pendingError: Error?
     private var redirects = 0
     private var checkedResponse = false
-    private var lastProgressTime = Date.distantPast
+    private var progressGate = DownloadProgressGate()
 
     init(candidate: MediaCandidate,
          configuration: URLSessionConfiguration? = nil, temporaryDirectory: URL? = nil,
@@ -84,7 +84,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 45
-        configuration.timeoutIntervalForResource = 180
+        configuration.timeoutIntervalForResource = 1_800
         configuration.httpMaximumConnectionsPerHost = 1
         let queue = OperationQueue()
         queue.name = "DylanSafariDownload"
@@ -172,7 +172,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
 
     private func reportProgress(received: Int64, expected: Int64) {
         lock.lock()
-        let active = !finished
+        let active = !finished && progressGate.shouldReport(received: received, expected: expected)
         lock.unlock()
         if active { progressHandler(received, expected) }
     }
@@ -240,11 +240,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
                 return
             }
         }
-        let now = Date()
-        if now.timeIntervalSince(lastProgressTime) >= 0.15 || totalBytesWritten == totalBytesExpectedToWrite {
-            lastProgressTime = now
-            reportProgress(received: totalBytesWritten, expected: totalBytesExpectedToWrite)
-        }
+        reportProgress(received: totalBytesWritten, expected: totalBytesExpectedToWrite)
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,

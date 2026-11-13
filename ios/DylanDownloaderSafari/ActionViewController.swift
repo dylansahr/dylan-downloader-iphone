@@ -59,6 +59,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     var fixtureSaveOriginal: ((URL) async throws -> String)?
     var fixtureDisableAutomaticPhotoSave = false
     var fixturePreviewLoader: ((URL) async -> UIImage?)?
+    var fixtureSizeLookup: ((MediaCandidate) async -> Int64?)?
     #endif
 
     private let background = UIColor(red: 0.03, green: 0.10, blue: 0.14, alpha: 1)
@@ -84,6 +85,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let previewImage = UIImageView()
     private var previewTask: Task<Void, Never>?
     private var previewURL: URL?
+    private var sizeTask: Task<Void, Never>?
+    private var sizes: [String: Int64] = [:]
+    private var checkedSizes: Set<String> = []
     private let gifButton = UIButton(type: .system)
     private let bothButton = UIButton(type: .system)
     private let batchButton = UIButton(type: .system)
@@ -124,6 +128,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     deinit {
         lookup?.cancel()
         previewTask?.cancel()
+        sizeTask?.cancel()
         photoSave?.cancel()
         transfer?.cleanup()
     }
@@ -141,13 +146,13 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         scroll.addSubview(stack)
         extraActions.axis = .vertical
         extraActions.spacing = 4
-        for button in [batchButton, bothButton, detailsButton, diagnosticsButton] {
+        for button in [gifButton, bothButton, batchButton, detailsButton, diagnosticsButton] {
             extraActions.addArrangedSubview(button)
         }
         extraActions.isHidden = true
         let bottomRow = UIStackView(arrangedSubviews: [optionsButton, closeButton])
         bottomRow.distribution = .fillEqually
-        let actions = UIStackView(arrangedSubviews: [primary, gifButton, extraActions, bottomRow])
+        let actions = UIStackView(arrangedSubviews: [primary, extraActions, bottomRow])
         actions.axis = .vertical
         actions.spacing = 4
         actions.translatesAutoresizingMaskIntoConstraints = false
@@ -441,6 +446,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private func receive(_ original: PageMediaResult) {
+        sizeTask?.cancel()
+        sizes = [:]
+        checkedSizes = []
         let page = PageMediaResult(pageURL: original.pageURL,
                                    candidates: MediaCandidate.selectableAssets(in: MediaQuality.orderedCandidates(original.candidates)),
                                    mode: original.mode, explanation: original.explanation, capped: original.capped,
@@ -463,6 +471,36 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             : page.explanation
         show(downloadable.isEmpty ? .empty : .choices, message: explanation)
         loadPreview()
+        checkSelectedSizes()
+    }
+
+    private func sizeLabel(for candidate: MediaCandidate) -> String {
+        if let bytes = candidate.byteCount ?? sizes[candidate.id] { return MediaFileSize.label(bytes) }
+        if candidate.kind == .stream || checkedSizes.contains(candidate.id) { return "Size unavailable" }
+        let selected = selectedAssetIndices.contains { result?.candidates[$0].id == candidate.id }
+        return selected ? "Checking size…" : "Select to check size"
+    }
+
+    private func checkSelectedSizes() {
+        sizeTask?.cancel()
+        guard let page = result, stage == .choices || stage == .failed else { return }
+        let candidates = selectedAssetIndices.sorted().map { page.candidates[$0] }
+        sizeTask = Task { @MainActor [weak self] in
+            for candidate in candidates {
+                guard !Task.isCancelled, let self, !self.hasFinished else { return }
+                guard !self.checkedSizes.contains(candidate.id) else { continue }
+                let bytes: Int64?
+                #if DYLAN_SHARE_RUNTIME_TESTS
+                bytes = await self.fixtureSizeLookup?(candidate)
+                #else
+                bytes = await MediaFileSizeCache.shared.bytes(for: candidate)
+                #endif
+                guard !Task.isCancelled, self.result?.pageURL == page.pageURL else { return }
+                self.sizes[candidate.id] = bytes
+                self.checkedSizes.insert(candidate.id)
+                self.updateControls()
+            }
+        }
     }
 
     private func canDownload(_ candidate: MediaCandidate) -> Bool {
@@ -478,7 +516,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             configuration.baseForegroundColor = .white
             configuration.cornerStyle = .medium
             configuration.title = candidate.isCover == true ? "Cover image" : candidate.isAnimation ? "GIF animation" : candidate.kind == .image ? "Photo \(index + 1)" : "Video \(index + 1)"
-            configuration.subtitle = showDetails ? detail(for: candidate, index: index) : candidate.choiceSubtitle
+            configuration.subtitle = (showDetails ? detail(for: candidate, index: index) : candidate.choiceSubtitle) + " · " + sizeLabel(for: candidate)
             configuration.titleLineBreakMode = .byWordWrapping
             configuration.subtitleLineBreakMode = .byWordWrapping
             configuration.imagePadding = 12
@@ -526,6 +564,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         if stage == .failed { show(.choices, message: "Choose the source you want, then try the download again.") }
         else { updateControls() }
         loadPreview()
+        checkSelectedSizes()
     }
 
     private func show(_ stage: Stage, message: String) {
@@ -583,7 +622,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             recoveryLabel.text = "Open the page in Safari, play the media, then share the page again."
         }
         progressView.isHidden = stage != .downloading
-        progressLabel.isHidden = stage != .convertingGIF && (!showDetails || !(stage == .downloading || stage == .ready || stage == .savingPhotos || stage == .savedPhotos))
+        progressLabel.isHidden = !(stage == .downloading || stage == .convertingGIF) && (!showDetails || !(stage == .ready || stage == .savingPhotos || stage == .savedPhotos))
         primary.configuration?.baseBackgroundColor = mint
         primary.configuration?.baseForegroundColor = background
         primary.isHidden = working || stage == .browsing || (stage == .savedPhotos && remaining.isEmpty)
@@ -617,7 +656,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             button.isEnabled = !working && !savedCandidateIndices.contains(index) && (result.map { canDownload($0.candidates[index]) } ?? false)
             let unsupported = result.map { !canDownload($0.candidates[index]) } ?? true
             if let candidate = result?.candidates[index] {
-                button.configuration?.subtitle = showDetails ? detail(for: candidate, index: index) : candidate.choiceSubtitle
+                button.configuration?.subtitle = (showDetails ? detail(for: candidate, index: index) : candidate.choiceSubtitle) + " · " + sizeLabel(for: candidate)
             }
             if savedCandidateIndices.contains(index) { button.configuration?.subtitle = "Saved to Photos" }
             let selected = hasCoverChoices ? selectedAssetIndices.contains(index) : selectedIndex == index
@@ -635,6 +674,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             selectedAssetIndices = Set(selectedIndex.map { [$0] } ?? [])
             show(.choices, message: "Choose another item, or save all remaining originals. Already saved items are marked.")
             loadPreview()
+            checkSelectedSizes()
             return
         }
         if stage == .empty {
@@ -752,6 +792,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         guard stage == .choices || stage == .failed, let page = result, let index = selectedIndex,
               page.candidates.indices.contains(index), !savedCandidateIndices.contains(index),
               canDownload(page.candidates[index]) else { return }
+        sizeTask?.cancel()
         transferID = nil
         transfer?.cleanup()
         transfer = nil
@@ -960,6 +1001,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private func finishExtension() {
+        sizeTask?.cancel()
         guard !hasFinished else { return }
         hasFinished = true
         previewTask?.cancel()

@@ -12,6 +12,36 @@ final class SharePostRecoveryTests: XCTestCase {
     private let recoveryTitle = "Open X in Kimiko"
 
     @MainActor
+    func testFileSizeAppearsForTheSelectedSourceBeforeDownloading() async throws {
+        let fixture = SharePostRecoveryBrowserFixture()
+        let controller = makeController(browserFixture: fixture)
+        let otherURL = URL(string: "https://video.twimg.com/other.mp4")!
+        controller.fixtureSharedLinkLookup = { url in
+            PageMediaResult(pageURL: url, candidates: [
+                MediaCandidate(url: self.mediaURL, title: "First", kind: .video),
+                MediaCandidate(url: otherURL, title: "Second", kind: .video)
+            ], mode: .xPost, explanation: "Choose a video", capped: false)
+        }
+        var probes: [URL] = []
+        controller.fixtureSizeLookup = { candidate in
+            probes.append(candidate.url)
+            return candidate.url == self.mediaURL ? 1_000_000_000 : nil
+        }
+        controller.loadViewIfNeeded()
+        try await waitUntil { (try? self.button("SafariMediaChoice1", in: controller.view)) != nil }
+        XCTAssertTrue(probes.isEmpty)
+        let first = try button("SafariMediaChoice0", in: controller.view)
+        first.sendActions(for: .touchUpInside)
+        try await waitUntil { first.configuration?.subtitle?.contains("1 GB") == true }
+        let second = try button("SafariMediaChoice1", in: controller.view)
+        second.sendActions(for: .touchUpInside)
+        try await waitUntil { second.configuration?.subtitle?.contains("Size unavailable") == true }
+        XCTAssertEqual(probes, [mediaURL, otherURL])
+        XCTAssertTrue(try button("SafariDownloadPrimary", in: controller.view).isEnabled)
+        XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, 0)
+    }
+
+    @MainActor
     func testNativeXLinkPublicFailureWaitsForAnExplicitOwnedBrowserRequest() async throws {
         let fixture = SharePostRecoveryBrowserFixture()
         let controller = makeController(browserFixture: fixture)

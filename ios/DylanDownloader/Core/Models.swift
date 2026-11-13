@@ -18,6 +18,7 @@ struct MediaCandidate: Identifiable, Hashable, Codable, Sendable {
     var animated: Bool? = nil
     var previewURL: URL? = nil
     var isCover: Bool? = nil
+    var byteCount: Int64? = nil
 
     var formatLabel: String {
         let mimeLabels = ["video/mp4": "MP4", "video/quicktime": "MOV", "video/webm": "WEBM",
