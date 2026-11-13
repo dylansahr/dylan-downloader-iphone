@@ -49,6 +49,9 @@ final class GIFFrameWriter {
         guard !finished, image.width == width, image.height == height else {
             throw XGIFConverter.ConversionError.encodeFailed
         }
+        guard (1...65_535).contains(delayCentiseconds) else {
+            throw XGIFConverter.ConversionError.unsupportedTiming
+        }
         try autoreleasepool {
             let data = NSMutableData()
             guard let destination = CGImageDestinationCreateWithData(data as CFMutableData, UTType.gif.identifier as CFString, 1, nil) else {
@@ -58,9 +61,6 @@ final class GIFFrameWriter {
             guard CGImageDestinationFinalize(destination) else { throw XGIFConverter.ConversionError.encodeFailed }
             let encoded = data as Data
             let frame = try Self.frameBlock(encoded, width: width, height: height)
-            guard (1...65_535).contains(delayCentiseconds) else {
-                throw XGIFConverter.ConversionError.unsupportedTiming
-            }
             let delay = delayCentiseconds
             // Keep a frame's transparency flag/index; use disposal 1 because
             // every video picture covers the entire logical screen.
@@ -102,72 +102,75 @@ final class GIFFrameWriter {
         -> (block: Data, transparencyFlag: UInt8, transparentIndex: UInt8) {
         // Parse only the single-frame GIF produced by Apple's encoder. Reject
         // unknown/truncated blocks rather than emitting a partially valid GIF.
-        let input = [UInt8](data)
-        func invalid() -> XGIFConverter.ConversionError { .encodeFailed }
-        guard input.count >= 14,
-              ["GIF87a", "GIF89a"].contains(String(bytes: input[0..<6], encoding: .ascii) ?? ""),
-              (Int(input[6]) | (Int(input[7]) << 8)) == width,
-              (Int(input[8]) | (Int(input[9]) << 8)) == height else { throw invalid() }
-        var position = 13
-        var globalPalette: [UInt8] = []
-        if input[10] & 0x80 != 0 {
-            let count = 3 * (1 << (Int(input[10] & 7) + 1))
-            guard position + count <= input.count else { throw invalid() }
-            globalPalette = Array(input[position..<position + count]); position += count
+        // Borrow ImageIO's encoded bytes. Copying the entire frame into a
+        // second byte array adds avoidable allocation and memory traffic.
+        return try data.withUnsafeBytes { (input: UnsafeRawBufferPointer) in
+            func invalid() -> XGIFConverter.ConversionError { .encodeFailed }
+            guard input.count >= 14,
+                  ["GIF87a", "GIF89a"].contains(String(bytes: input[0..<6], encoding: .ascii) ?? ""),
+                  (Int(input[6]) | (Int(input[7]) << 8)) == width,
+                  (Int(input[8]) | (Int(input[9]) << 8)) == height else { throw invalid() }
+            var position = 13
+            var globalPalette: Range<Int>? = nil
+            if input[10] & 0x80 != 0 {
+                let count = 3 * (1 << (Int(input[10] & 7) + 1))
+                guard position + count <= input.count else { throw invalid() }
+                globalPalette = position..<position + count; position += count
+            }
+            var transparencyFlag: UInt8 = 0, transparentIndex: UInt8 = 0
+            while position < input.count {
+                if input[position] == 0x21 {
+                    guard position + 2 < input.count else { throw invalid() }
+                    if input[position + 1] == 0xf9 {
+                        guard position + 8 <= input.count, input[position + 2] == 4,
+                              input[position + 7] == 0 else { throw invalid() }
+                        transparencyFlag = input[position + 3] & 1
+                        transparentIndex = input[position + 6]
+                    }
+                    position += 2
+                    while true {
+                        guard position < input.count else { throw invalid() }
+                        let count = Int(input[position]); position += 1
+                        guard position + count <= input.count else { throw invalid() }
+                        position += count
+                        if count == 0 { break }
+                    }
+                } else if input[position] == 0x2c {
+                    guard position + 10 < input.count,
+                          input[position + 1] == 0, input[position + 2] == 0,
+                          input[position + 3] == 0, input[position + 4] == 0,
+                          (Int(input[position + 5]) | (Int(input[position + 6]) << 8)) == width,
+                          (Int(input[position + 7]) | (Int(input[position + 8]) << 8)) == height else { throw invalid() }
+                    var descriptor = Array(input[position..<position + 10])
+                    position += 10
+                    let palette: Range<Int>
+                    if descriptor[9] & 0x80 != 0 {
+                        let count = 3 * (1 << (Int(descriptor[9] & 7) + 1))
+                        guard position + count < input.count else { throw invalid() }
+                        palette = position..<position + count; position += count
+                    } else {
+                        guard let globalPalette else { throw invalid() }
+                        palette = globalPalette
+                        descriptor[9] = (descriptor[9] & 0x40) | 0x80 | (input[10] & 7)
+                    }
+                    let imageStart = position
+                    guard input[position] >= 2, input[position] <= 8 else { throw invalid() }
+                    position += 1
+                    while true {
+                        guard position < input.count else { throw invalid() }
+                        let count = Int(input[position]); position += 1
+                        guard position + count <= input.count else { throw invalid() }
+                        position += count
+                        if count == 0 { break }
+                    }
+                    guard position + 1 == input.count, input[position] == 0x3b else { throw invalid() }
+                    var block = Data(descriptor)
+                    block.append(contentsOf: input[palette])
+                    block.append(contentsOf: input[imageStart..<position])
+                    return (block, transparencyFlag, transparentIndex)
+                } else { throw invalid() }
+            }
+            throw invalid()
         }
-        var transparencyFlag: UInt8 = 0, transparentIndex: UInt8 = 0
-        while position < input.count {
-            if input[position] == 0x21 {
-                guard position + 2 < input.count else { throw invalid() }
-                if input[position + 1] == 0xf9 {
-                    guard position + 8 <= input.count, input[position + 2] == 4,
-                          input[position + 7] == 0 else { throw invalid() }
-                    transparencyFlag = input[position + 3] & 1
-                    transparentIndex = input[position + 6]
-                }
-                position += 2
-                while true {
-                    guard position < input.count else { throw invalid() }
-                    let count = Int(input[position]); position += 1
-                    guard position + count <= input.count else { throw invalid() }
-                    position += count
-                    if count == 0 { break }
-                }
-            } else if input[position] == 0x2c {
-                guard position + 10 < input.count,
-                      input[position + 1] == 0, input[position + 2] == 0,
-                      input[position + 3] == 0, input[position + 4] == 0,
-                      (Int(input[position + 5]) | (Int(input[position + 6]) << 8)) == width,
-                      (Int(input[position + 7]) | (Int(input[position + 8]) << 8)) == height else { throw invalid() }
-                var descriptor = Array(input[position..<position + 10])
-                position += 10
-                let palette: [UInt8]
-                if descriptor[9] & 0x80 != 0 {
-                    let count = 3 * (1 << (Int(descriptor[9] & 7) + 1))
-                    guard position + count < input.count else { throw invalid() }
-                    palette = Array(input[position..<position + count]); position += count
-                } else {
-                    guard !globalPalette.isEmpty else { throw invalid() }
-                    palette = globalPalette
-                    descriptor[9] = (descriptor[9] & 0x40) | 0x80 | (input[10] & 7)
-                }
-                let imageStart = position
-                guard input[position] >= 2, input[position] <= 8 else { throw invalid() }
-                position += 1
-                while true {
-                    guard position < input.count else { throw invalid() }
-                    let count = Int(input[position]); position += 1
-                    guard position + count <= input.count else { throw invalid() }
-                    position += count
-                    if count == 0 { break }
-                }
-                guard position + 1 == input.count, input[position] == 0x3b else { throw invalid() }
-                var block = Data(descriptor)
-                block.append(contentsOf: palette)
-                block.append(contentsOf: input[imageStart..<position])
-                return (block, transparencyFlag, transparentIndex)
-            } else { throw invalid() }
-        }
-        throw invalid()
     }
 }

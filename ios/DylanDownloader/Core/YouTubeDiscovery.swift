@@ -86,6 +86,7 @@ enum YouTubeDiscovery {
             throw YouTubeDiscoveryError.responseTooLarge
         }
         let sourcePage = try MediaDiscovery.validatedURL(pageURL.absoluteString)
+        let videoTitle = DownloadPolicy.cleanTitle(details["title"] as? String ?? "", fallback: "YouTube video · " + requestedID)
         var output: [MediaCandidate] = []
         var seen: Set<String> = []
         var needsPlayerProcessing = false
@@ -102,9 +103,10 @@ enum YouTubeDiscovery {
             guard isDownloadURL(url), url.absoluteString == raw, seen.insert(raw).inserted else { continue }
             var metadata = format
             if metadata["quality"] == nil { metadata["quality"] = format["qualityLabel"] }
-            output.append(MediaCandidate(url: url, title: "YouTube video · " + requestedID + " · Video + audio",
+            output.append(MediaCandidate(url: url, title: videoTitle + " · Video + audio",
                                          kind: .video, sourcePageURL: sourcePage, mimeType: "video/mp4",
-                                         quality: MediaQuality.from(payload: metadata, url: url)))
+                                         quality: MediaQuality.from(payload: metadata, url: url),
+                                         byteCount: completeFileSize(format["contentLength"])))
         }
         guard !output.isEmpty else {
             throw needsPlayerProcessing ? YouTubeDiscoveryError.playerProcessingRequired : .unsupportedPlayback
@@ -114,6 +116,13 @@ enum YouTubeDiscovery {
             : completeFileExplanation
         return PageMediaResult(pageURL: sourcePage, candidates: MediaQuality.orderedCandidates(output),
                                mode: .generic, explanation: explanation, capped: false)
+    }
+
+    private static func completeFileSize(_ value: Any?) -> Int64? {
+        guard let raw = value as? String, !raw.isEmpty,
+              raw.utf8.allSatisfy({ (48...57).contains($0) }),
+              let bytes = Int64(raw), bytes > 0 else { return nil }
+        return bytes
     }
 
     /// Used only to recheck results from the exact-video resolver. A URL found

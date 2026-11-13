@@ -19,25 +19,61 @@ enum MediaFileSize {
               MediaDiscovery.kind(for: url, mimeType: response.mimeType) != .stream else { return nil }
         return count
     }
+
+    static func refererOrigin(for candidate: MediaCandidate) -> String? {
+        guard let page = candidate.sourcePageURL, page.scheme == "https", page.user == nil, page.password == nil,
+              var parts = URLComponents(url: page, resolvingAgainstBaseURL: false) else { return nil }
+        parts.path = "/"
+        parts.query = nil
+        parts.fragment = nil
+        return parts.url?.absoluteString
+    }
 }
 
-/// Cache completed header checks briefly. Signed URLs remain distinct, and no
-/// account data or response bodies are fetched or persisted.
+/// Share one bounded HEAD request between views. Briefly cache unavailable
+/// sizes too, so repeated selections do not keep retrying the same server.
+/// Signed URLs and requesting origins stay distinct; nothing is persisted.
 actor MediaFileSizeCache {
     static let shared = MediaFileSizeCache()
-    private var entries: [URL: (Date, Int64)] = [:]
+    private struct Key: Hashable { let url: String; let referer: String? }
+    private struct Entry { let expires: TimeInterval; let bytes: Int64? }
+    private struct Pending { let id: UUID; let task: Task<Int64?, Never> }
+    private var entries: [Key: Entry] = [:]
+    private var pending: [Key: Pending] = [:]
+    private let now: @Sendable () -> TimeInterval
+    private let lookup: @Sendable (MediaCandidate) async -> Int64?
+
+    init(now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         lookup: @escaping @Sendable (MediaCandidate) async -> Int64? = { await MediaFileSizeProbe.lookup($0) }) {
+        self.now = now
+        self.lookup = lookup
+    }
 
     func bytes(for candidate: MediaCandidate) async -> Int64? {
+        guard !Task.isCancelled, candidate.kind != .stream,
+              MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream else { return nil }
         if let size = candidate.byteCount, size > 0 { return size }
-        let now = Date()
-        entries = entries.filter { now.timeIntervalSince($0.value.0) < 60 }
-        if let cached = entries[candidate.url] { return cached.1 }
-        let size = await MediaFileSizeProbe.lookup(candidate)
-        if let size, !Task.isCancelled {
-            if entries.count >= DownloadPolicy.maximumCandidates { entries.removeAll() }
-            entries[candidate.url] = (Date(), size)
+        let key = Key(url: candidate.url.absoluteString, referer: MediaFileSize.refererOrigin(for: candidate))
+        entries = entries.filter { $0.value.expires > now() }
+        if let cached = entries[key] { return cached.bytes }
+        let request: Pending
+        if let existing = pending[key] { request = existing }
+        else {
+            guard pending.count < DownloadPolicy.maximumCandidates else { return nil }
+            let lookup = self.lookup
+            // A deselected row must not cancel a check another row is using.
+            // The probe itself has an eight-second resource timeout.
+            request = Pending(id: UUID(), task: Task { await lookup(candidate) })
+            pending[key] = request
         }
-        return size
+        let result = await request.task.value
+        let size = result.flatMap { $0 > 0 ? $0 : nil }
+        if pending[key]?.id == request.id {
+            pending.removeValue(forKey: key)
+            if entries.count >= DownloadPolicy.maximumCandidates { entries.removeAll() }
+            entries[key] = Entry(expires: now() + (size == nil ? 5 : 60), bytes: size)
+        }
+        return Task.isCancelled ? nil : size
     }
 }
 
@@ -81,13 +117,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         request.httpMethod = "HEAD"
         request.httpShouldHandleCookies = false
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        if let page = candidate.sourcePageURL, page.scheme == "https", page.user == nil, page.password == nil,
-           var parts = URLComponents(url: page, resolvingAgainstBaseURL: false) {
-            parts.path = "/"
-            parts.query = nil
-            parts.fragment = nil
-            request.setValue(parts.url?.absoluteString, forHTTPHeaderField: "Referer")
-        }
+        request.setValue(MediaFileSize.refererOrigin(for: candidate), forHTTPHeaderField: "Referer")
         let task = session.dataTask(with: request)
         lock.unlock()
         task.resume()

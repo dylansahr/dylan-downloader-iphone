@@ -955,7 +955,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     self.show(.convertingGIF, message: "Original file saved. Creating its GIF… Keep this screen open.")
                 }
                 try Task.checkCancellation()
-                let result = try await XGIFConverter.convert(original, into: original.deletingLastPathComponent()) { [weak self] done, total in
+                let result = try await XGIFConverter.convert(original, into: original.deletingLastPathComponent(), throttleProgress: true) { [weak self] done, total in
                     Task { @MainActor [weak self] in
                         guard let self, !self.hasFinished, self.stage == .convertingGIF else { return }
                         self.progressLabel.text = "Frame \(done) of \(total)"

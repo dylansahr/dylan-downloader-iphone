@@ -45,7 +45,7 @@ final class XGIFConverterTests: XCTestCase {
         for (frames, fps) in [(1601, 25), (120, 60)] {
             let movie = try await makeMovie(in: directory, frames: frames, fps: fps)
             let original = try Data(contentsOf: movie)
-            let converted = try await XGIFConverter.convert(movie)
+            let converted = try await XGIFConverter.convert(movie, throttleProgress: true)
             let source = try XCTUnwrap(CGImageSourceCreateWithURL(converted.fileURL as CFURL,
                 [kCGImageSourceShouldCache: false] as CFDictionary))
             XCTAssertEqual(converted.frames, frames)

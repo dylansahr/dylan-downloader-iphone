@@ -88,11 +88,122 @@ final class MediaFileSizeTests: XCTestCase {
         XCTAssertTrue(gate.shouldReport(received: 1000, expected: 1000, now: 0.19))
     }
 
+    func testConcurrentSizeChecksShareOneProbeEvenWhenAWaiterIsCancelled() async {
+        let started = expectation(description: "Shared probe started")
+        let probe = HeldSizeLookup(started: started)
+        let cache = MediaFileSizeCache(lookup: { _ in await probe.lookup() })
+        let candidate = MediaCandidate(url: url, title: "Video", kind: .video)
+        let first = Task { await cache.bytes(for: candidate) }
+        await fulfillment(of: [started], timeout: 2)
+        let second = Task { await cache.bytes(for: candidate) }
+        first.cancel()
+        await probe.finish(4_000_000)
+        let cancelled = await first.value
+        let remaining = await second.value
+        let cached = await cache.bytes(for: candidate)
+        let calls = await probe.calls
+        XCTAssertNil(cancelled)
+        XCTAssertEqual(remaining, 4_000_000)
+        XCTAssertEqual(cached, 4_000_000)
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testPositiveAndUnavailableSizesExpireWithoutRepeatedRequests() async {
+        let clock = SizeCacheClock()
+        let probe = CountingSizeLookup(value: 1_000)
+        let cache = MediaFileSizeCache(now: { clock.now }, lookup: { _ in await probe.lookup() })
+        let candidate = MediaCandidate(url: url, title: "Video", kind: .video)
+        let first = await cache.bytes(for: candidate)
+        clock.advance(to: 59)
+        await probe.setValue(2_000)
+        let cached = await cache.bytes(for: candidate)
+        clock.advance(to: 60)
+        let refreshed = await cache.bytes(for: candidate)
+        let successfulCalls = await probe.calls
+        XCTAssertEqual([first, cached, refreshed], [1_000, 1_000, 2_000])
+        XCTAssertEqual(successfulCalls, 2)
+
+        let unavailable = CountingSizeLookup(value: nil)
+        let unknownCache = MediaFileSizeCache(now: { clock.now }, lookup: { _ in await unavailable.lookup() })
+        let missing = await unknownCache.bytes(for: candidate)
+        await unavailable.setValue(3_000)
+        clock.advance(to: 64)
+        let stillCached = await unknownCache.bytes(for: candidate)
+        clock.advance(to: 65)
+        let recovered = await unknownCache.bytes(for: candidate)
+        let unavailableCalls = await unavailable.calls
+        XCTAssertNil(missing)
+        XCTAssertNil(stillCached)
+        XCTAssertEqual(recovered, 3_000)
+        XCTAssertEqual(unavailableCalls, 2)
+    }
+
+    func testSizeCacheSeparatesSignedURLsAndRequestingOrigins() async {
+        let probe = CountingSizeLookup(value: 1_000)
+        let cache = MediaFileSizeCache(lookup: { _ in await probe.lookup() })
+        for (link, page) in [
+            (url, "https://x.com/first/status/123?private=one"),
+            (url, "https://x.com/second/status/456?private=two"),
+            (url, "https://example.test/post"),
+            (URL(string: url.absoluteString + "&signature=other")!, "https://x.com/post")
+        ] {
+            let value = await cache.bytes(for: MediaCandidate(url: link, title: "Video", kind: .video,
+                sourcePageURL: URL(string: page)))
+            XCTAssertEqual(value, 1_000)
+        }
+        let calls = await probe.calls
+        XCTAssertEqual(calls, 3, "Page paths share their origin; signatures and different origins stay separate.")
+    }
+
+    func testMetadataSizesAvoidRequestsAndPlaylistsNeverUseManifestSize() async {
+        let probe = CountingSizeLookup(value: 2_000)
+        let cache = MediaFileSizeCache(lookup: { _ in await probe.lookup() })
+        let known = MediaCandidate(url: url, title: "Video", kind: .video, byteCount: 1_000)
+        let playlist = MediaCandidate(url: URL(string: "https://video.twimg.com/master.m3u8")!,
+            title: "Stream", kind: .stream, byteCount: 200)
+        let size = await cache.bytes(for: known)
+        let streamSize = await cache.bytes(for: playlist)
+        let calls = await probe.calls
+        XCTAssertEqual(size, 1_000)
+        XCTAssertNil(streamSize)
+        XCTAssertEqual(calls, 0)
+    }
+
     private func configuration() -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MediaSizeFixtureProtocol.self]
         return config
     }
+}
+
+private actor HeldSizeLookup {
+    let started: XCTestExpectation
+    private(set) var calls = 0
+    private var continuation: CheckedContinuation<Int64?, Never>?
+    init(started: XCTestExpectation) { self.started = started }
+    func lookup() async -> Int64? {
+        calls += 1
+        return await withCheckedContinuation {
+            continuation = $0
+            started.fulfill()
+        }
+    }
+    func finish(_ value: Int64?) { continuation?.resume(returning: value); continuation = nil }
+}
+
+private actor CountingSizeLookup {
+    private var value: Int64?
+    private(set) var calls = 0
+    init(value: Int64?) { self.value = value }
+    func lookup() -> Int64? { calls += 1; return value }
+    func setValue(_ value: Int64?) { self.value = value }
+}
+
+private final class SizeCacheClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: TimeInterval = 0
+    var now: TimeInterval { lock.lock(); defer { lock.unlock() }; return value }
+    func advance(to value: TimeInterval) { lock.lock(); self.value = value; lock.unlock() }
 }
 
 private final class MediaSizeFixtureProtocol: URLProtocol, @unchecked Sendable {

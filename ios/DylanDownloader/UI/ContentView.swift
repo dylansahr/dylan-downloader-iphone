@@ -248,26 +248,36 @@ private struct AddLinkView: View {
                     .font(.caption)
                     .foregroundStyle(DDTheme.muted)
             }
-            Button {
-                queueCandidates(selectedCandidates)
-            } label: {
-                Label(selectedCandidates.isEmpty ? "Choose a file above" : (selectedCandidates.count == 1 ? (selectedCandidates[0].canConvertToGIF ? "Video" : selectedCandidates[0].originalSaveTitle) : "Save \(selectedCandidates.count) to Photos"), systemImage: "arrow.down.to.line")
-            }
-            .buttonStyle(DDPrimaryButtonStyle())
-            .disabled(selectedCandidates.isEmpty)
             if selectedCandidates.count == 1, let candidate = selectedCandidates.first, candidate.canConvertToGIF {
-                Button("GIF") { queueCandidates([candidate], asGIF: true) }
-                    .buttonStyle(DDSecondaryButtonStyle())
-            }
-            Menu {
-                if selectedCandidates.count == 1, let candidate = selectedCandidates.first, candidate.canConvertToGIF {
-                    Button("Video + GIF") { queueCandidates([candidate], asGIF: true, withOriginalVideo: true) }
+                HStack(spacing: 10) {
+                    Button("Video") { queueCandidates([candidate]) }
+                        .buttonStyle(DDPrimaryButtonStyle())
+                    Button("GIF") { queueCandidates([candidate], asGIF: true) }
+                        .buttonStyle(DDSecondaryButtonStyle())
+                    moreActions.buttonStyle(DDSecondaryButtonStyle())
                 }
-                Button("Open in Safari", systemImage: "safari") { openBrowser(inspectedURL) }
-            } label: {
-                Label("More", systemImage: "ellipsis.circle")
+            } else {
+                Button {
+                    queueCandidates(selectedCandidates)
+                } label: {
+                    Label(selectedCandidates.isEmpty ? "Choose a file above" : (selectedCandidates.count == 1 ? selectedCandidates[0].originalSaveTitle : "Save \(selectedCandidates.count) to Photos"), systemImage: "arrow.down.to.line")
+                }
+                .buttonStyle(DDPrimaryButtonStyle())
+                .disabled(selectedCandidates.isEmpty)
+                moreActions
             }
 
+        }
+    }
+
+    private var moreActions: some View {
+        Menu {
+            if selectedCandidates.count == 1, let candidate = selectedCandidates.first, candidate.canConvertToGIF {
+                Button("Video + GIF") { queueCandidates([candidate], asGIF: true, withOriginalVideo: true) }
+            }
+            Button("Open in Safari", systemImage: "safari") { openBrowser(inspectedURL) }
+        } label: {
+            Text("More")
         }
     }
 

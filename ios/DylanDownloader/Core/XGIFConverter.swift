@@ -29,7 +29,7 @@ enum XGIFConverter {
         let height: Int
     }
 
-    static func convert(_ mp4: URL, into directory: URL? = nil,
+    static func convert(_ mp4: URL, into directory: URL? = nil, throttleProgress: Bool = false,
                         progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Result {
         try Task.checkCancellation()
         guard mp4.isFileURL, ["mp4", "mov", "m4v"].contains(mp4.pathExtension.lowercased()) else { throw ConversionError.notMovie }
@@ -84,6 +84,8 @@ enum XGIFConverter {
             let writer = try GIFFrameWriter(url: gif, width: width, height: height)
             guard reader.startReading() else { throw ConversionError.decodeFailed }
             var written = 0
+            var progressGate = DownloadProgressGate()
+            _ = progressGate.shouldReport(received: 0, expected: Int64(expectedFrames))
             progress(0, expectedFrames)
             func nextPicture() throws -> CMSampleBuffer? {
                 while let sample = output.copyNextSampleBuffer() {
@@ -121,7 +123,9 @@ enum XGIFConverter {
                     let image = try frameImage(buffer, transform: transform, bounds: bounds)
                     try writer.add(image, delayCentiseconds: Int(ticks))
                     written += 1
-                    progress(written, expectedFrames)
+                    if !throttleProgress || progressGate.shouldReport(received: Int64(written), expected: Int64(expectedFrames)) {
+                        progress(written, expectedFrames)
+                    }
                     return next
                 }
             }

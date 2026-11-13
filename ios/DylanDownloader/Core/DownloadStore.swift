@@ -120,7 +120,8 @@ final class DownloadStore: ObservableObject {
         var normalized = candidate
         normalized = MediaCandidate(url: url, title: DownloadPolicy.cleanTitle(candidate.title, fallback: MediaDiscovery.title(for: url)),
                                     kind: candidate.kind, sourcePageURL: candidate.sourcePageURL, mimeType: candidate.mimeType,
-                                    quality: candidate.quality, animated: candidate.animated, previewURL: candidate.previewURL)
+                                    quality: candidate.quality, animated: candidate.animated, previewURL: candidate.previewURL,
+                                    isCover: candidate.isCover, byteCount: candidate.byteCount)
         let selectedCookies = DownloadPolicy.eligibleCookies(cookies, for: url)
         var item = DownloadItem(candidate: normalized, requiresBrowserSession: !selectedCookies.isEmpty)
         item.autoSaveToPhotos = true

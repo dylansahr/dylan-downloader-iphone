@@ -72,6 +72,22 @@ final class YouTubeDiscoveryTests: XCTestCase {
         XCTAssertFalse(result.candidates.contains { $0.quality?.height == 1080 })
     }
 
+    func testExactVideoTitleAndValidCompleteFileSizeAreRetained() throws {
+        let values: [(String, Int64?)] = [("12345678", 12_345_678), ("0", nil), ("-1", nil),
+                                        ("1.5", nil), ("999999999999999999999999", nil), ("unknown", nil)]
+        for (raw, expected) in values {
+            var entry = format(signed)
+            entry["contentLength"] = raw
+            var response = player(formats: [entry])
+            response["videoDetails"] = ["videoId": id, "title": " My\nYouTube video "]
+            let result = try YouTubeDiscovery.result(in: page(response), for: post)
+            let candidate = try XCTUnwrap(result.candidates.first)
+            XCTAssertEqual(candidate.title, "My YouTube video · Video + audio")
+            XCTAssertEqual(candidate.byteCount, expected)
+            XCTAssertEqual(candidate.url.absoluteString, signed)
+        }
+    }
+
     func testObservedPublicSABRResponseShapeReportsUnsupportedInsteadOfInventingAMediaURL() throws {
         // Shape observed from the public documentation example and first-video
         // samples: exact ID, OK status, adaptive metadata without file URLs,
