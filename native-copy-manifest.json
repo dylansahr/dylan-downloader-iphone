@@ -22,7 +22,7 @@
     "LICENSE": "82e8ea98b1ef0c1a98acb21302952dfd0d18a0c7a1bd21d95c20c01565eed9a4",
     "Package.swift": "1beab660e7d5fdd2b9179c1e0fe70f737aa5ec7637cf963435e1962c8eac1f22",
     "README.md": "68d296e6e008102047d33a67a7df97892fc3a3006c427b77c5a2b0b5e69d2757",
-    "SOURCE-SHA256SUMS.txt": "584f2a023c1a3cd563c802571a3334b54278b131fc8496329973b7c8e61d4848",
+    "SOURCE-SHA256SUMS.txt": "fc1e7a36b7fe19d65c8d563633f2dabc91acead9081cfba8f89a5c611f330196",
     "VERIFICATION.md": "c112fec81b1ddb720512f8326eedd5c66aac8c4448fe96f5f02f46c0d1227742",
     "DylanDownloader/DylanDownloaderApp.swift": "62a16c3b5c5484e04c8ecdecb4c65de652405a98dc530548448cbcb49b645582",
     "DylanDownloader/Info.plist": "f1e0c093c1e7a923c70504a395d9d8e7bb4ebf1d17cd8d58df2c70656813d903",
@@ -117,14 +117,14 @@
     "scripts/generate_icons.py": "5e8e76d5ff0abe7d246448503272247b9f060ba9de5a9d510e6265140ef2ea19",
     "scripts/generate_project.py": "12cb8a3f6db9019f3109b359567dc423cbc5133db5c314212c3d67dfa2d6229e",
     "scripts/inspect_icon_catalog.py": "628f5651a0c8d3bbedc0b74833070c3db08198f6b604cd3cf4b39d65c4d60a3b",
-    "scripts/inspect_ipa.py": "063f846ff48c0e9e35f081f9bbb26d706cf740088476fdd0e9681e7da38a82ae",
+    "scripts/inspect_ipa.py": "911943bd1a3ecc7c89c3cac8b22d67259454bad8ece6e841eba21356545f4a2d",
     "scripts/render_icon_previews.py": "8be5e046c3b215ffc92bf9eedab0c2b745b3f9c5f5aa3bc8a56f7bd3572234d3",
     "scripts/source_manifest.py": "ab50ce721277a47cf660bdbecf204004379f092b58cd039582d26be578cfa02c",
     "scripts/test-browser-runtime.sh": "493d292ab1eb6dde741206b20fae9f84763b0901152788cc379658d5e16ca841",
-    "scripts/validate_project.py": "5b0661580c8bb7ba67c6edd4726349d2b3472a66a720be1bea5581db0664fe42",
+    "scripts/validate_project.py": "a378f438d2f162bee947dffa949f46cc3656c51f4fe0068a09e301c4d9829ec1",
     "scripts/verify.sh": "be2b080d93e2269492ae50ee7b964791dc5ed4654feff7bceba8184497eaa1b8",
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "fce84fbf7744174028c972d99564387b2fccfc04b1ed11c17454f4dcde557a5f"
   },
-  "sourceTreeSHA256": "500b73aa33c0bd7c3080127a7e48a19be2d9ba959e7ceb9f2a996fa3b69221d4"
+  "sourceTreeSHA256": "1137bfa4806987fb2bbb9345af5fe2458a48c7877a9698d2c85d1a7b241fa4b0"
 }

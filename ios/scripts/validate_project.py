@@ -11,6 +11,7 @@ import zlib
 
 sys.dont_write_bytecode = True
 import generate_project
+import inspect_ipa
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -185,6 +186,9 @@ def check_system_browser_routes():
 
 
 def main():
+    if (inspect_ipa.VERSION, inspect_ipa.BUILD) != (generate_project.VERSION, generate_project.BUILD):
+        print("Validation failed: IPA checker and Xcode project version/build must match.", file=sys.stderr)
+        return 1
     check_system_browser_routes()
     try:
         project, sources, target = generate_project.project_contents()
