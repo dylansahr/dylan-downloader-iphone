@@ -22,7 +22,7 @@
     "LICENSE": "82e8ea98b1ef0c1a98acb21302952dfd0d18a0c7a1bd21d95c20c01565eed9a4",
     "Package.swift": "1beab660e7d5fdd2b9179c1e0fe70f737aa5ec7637cf963435e1962c8eac1f22",
     "README.md": "68d296e6e008102047d33a67a7df97892fc3a3006c427b77c5a2b0b5e69d2757",
-    "SOURCE-SHA256SUMS.txt": "4ef12773c6c822822aa7861224a0ebc6b0337d38f9453307228cbc7e77c10799",
+    "SOURCE-SHA256SUMS.txt": "f53fc1ee96e93590cc0b6d786d8fe7e72216a7f2cd578164f15910c0471a8b48",
     "VERIFICATION.md": "c112fec81b1ddb720512f8326eedd5c66aac8c4448fe96f5f02f46c0d1227742",
     "DylanDownloader/DylanDownloaderApp.swift": "62a16c3b5c5484e04c8ecdecb4c65de652405a98dc530548448cbcb49b645582",
     "DylanDownloader/Info.plist": "f1e0c093c1e7a923c70504a395d9d8e7bb4ebf1d17cd8d58df2c70656813d903",
@@ -74,7 +74,7 @@
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/BrowserRuntimeTests.xcscheme": "e4d73000e2a59086a03a8fa5ec4498733aa05228b93ab7d97d6c5eac4b0195fc",
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/DylanDownloader.xcscheme": "f1d071cb79b49ff0ad276824cc99d3fcff3610e56ed608c1b1a587d7ee15ba69",
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/PhotosPermissionUITests.xcscheme": "9a38f16e89262d101ef9d7ef52640abda50e33af276f04ac9db5b35034d8e1c4",
-    "DylanDownloaderSafari/ActionViewController.swift": "52ad526ef43be99cffb4f099192761bbf0013c424d669b3fef443cb9a142554a",
+    "DylanDownloaderSafari/ActionViewController.swift": "cd917d203d790f36f83c162b18a91b28778f482d32751562ee14484344e28fdb",
     "DylanDownloaderSafari/Info.plist": "611eadd566f6c525f611ebb9437909500a24a5887a81936e188a921c3ca17d63",
     "DylanDownloaderSafari/SafariDownloadTransfer.swift": "934a82192991ff1666e59a2fb5a160cce7dea09ecc88e08e53ff0981a0c192ea",
     "DylanDownloaderSafari/SharePostBrowserViewController.swift": "f0ad74f022c29b5750138568ee794b76202b13506f39e75e93b12afa0d131f88",
@@ -126,5 +126,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "fce84fbf7744174028c972d99564387b2fccfc04b1ed11c17454f4dcde557a5f"
   },
-  "sourceTreeSHA256": "92e47713cca015b11a6d1e00799d2025a9d8c5f71c280a18a65fbe4a0fd18573"
+  "sourceTreeSHA256": "74fcaa0747839455f7cfcb9c113c5aa026bea84a67c79e293aa01414a66a9e83"
 }

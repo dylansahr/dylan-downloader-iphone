@@ -630,10 +630,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let photoEligible = selectedCandidate.map { prefersPhotos($0) } ?? false
         primary.isEnabled = stage == .empty || (stage == .ready && !originalVideoSavedForGIF) || (stage == .savedPhotos && !remaining.isEmpty) ||
             ((stage == .choices || stage == .failed) && selectedIndex != nil && photoEligible && (!hasCoverChoices || !selectedAssetIndices.subtracting(savedCandidateIndices).isEmpty))
-        let xGIF = (selectedCandidate.map { $0.canConvertToGIF } ?? false) && (!hasCoverChoices || selectedAssetIndices == Set(selectedIndex.map { [$0] } ?? []))
+        let convertibleVideo = selectedCandidate.map { $0.canConvertToGIF } ?? false
+        let xGIF = convertibleVideo && (!hasCoverChoices || selectedAssetIndices == Set(selectedIndex.map { [$0] } ?? []))
         let readyGIF = stage == .ready && file.map { ["mp4", "mov", "m4v"].contains($0.url.pathExtension.lowercased()) } == true && xGIF
-        gifButton.isHidden = !((stage == .choices || stage == .failed) && xGIF || readyGIF)
-        gifButton.isEnabled = !working && (stage == .choices || stage == .failed || readyGIF)
+        gifButton.isHidden = !((stage == .choices || stage == .failed) && convertibleVideo || readyGIF)
+        gifButton.isEnabled = !working && xGIF && (stage == .choices || stage == .failed || readyGIF)
         gifButton.configuration?.title = "GIF"
         gifButton.accessibilityHint = originalVideoSavedForGIF ? "Retry the GIF without saving the video again." : "Save an animated GIF without audio."
         bothButton.configuration?.title = "Video + GIF"
