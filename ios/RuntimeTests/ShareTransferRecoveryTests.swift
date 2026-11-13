@@ -8,6 +8,46 @@ import UniformTypeIdentifiers
 /// this does not claim that iOS's physical Share-sheet visibility was tested.
 final class ShareTransferRecoveryTests: XCTestCase {
     @MainActor
+    func testAutoCloseWaitsForSaveSuccessAndLeavesFailuresOpenForRetry() async throws {
+        let fixture = try ShareTransferFixture(responses: [.reply(200)])
+        defer { fixture.cleanup() }
+        let controller = fixture.controller()
+        controller.fixtureDisableAutomaticPhotoSave = false
+        let context = ShareRequestEndingContext()
+        controller.fixtureEndingContext = context
+        var fail = true
+        var releaseSave: CheckedContinuation<Void, Never>?
+        defer { releaseSave?.resume() }
+        controller.fixtureSaveOriginal = { url in
+            XCTAssertEqual(try Data(contentsOf: url), ShareTransferFixture.gif)
+            if fail { throw NSError(domain: "Controlled Photos save failure", code: 1) }
+            await withCheckedContinuation { releaseSave = $0 }
+            return "saved-fixture"
+        }
+        controller.loadViewIfNeeded()
+        let choice = try await waitForChoice(controller)
+        choice.sendActions(for: .touchUpInside)
+        let primary = try button("SafariDownloadPrimary", in: controller.view)
+        primary.sendActions(for: .touchUpInside)
+        try await waitUntil { primary.configuration?.title == "Save original to Photos" && primary.isEnabled }
+        XCTAssertEqual(context.completions, 0, "A failed save must leave the menu open.")
+        fail = false
+        primary.sendActions(for: .touchUpInside)
+        try await waitUntil { releaseSave != nil }
+        XCTAssertEqual(context.completions, 0, "A pending save must leave the menu open.")
+        releaseSave?.resume()
+        releaseSave = nil
+        try await waitUntil { context.completions == 1 }
+        XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers, ["saved-fixture"])
+        XCTAssertFalse(primary.isEnabled)
+        try button("SafariDownloadClose", in: controller.view).sendActions(for: .touchUpInside)
+        XCTAssertEqual(context.completions, 1)
+        XCTAssertTrue(fixture.isEmpty)
+        report("share-auto-close-after-save", ["failureKeptOpen": true, "pendingKeptOpen": true,
+            "successClosedOnce": true, "temporaryMediaRemoved": true])
+    }
+
+    @MainActor
     func testFailedTransferReleasesItsSessionAndTheNextTransferPreservesOriginalBytes() async throws {
         let fixture = try ShareTransferFixture(responses: [.reply(503), .reply(200)])
         defer { fixture.cleanup() }
@@ -208,11 +248,13 @@ final class ShareTransferRecoveryTests: XCTestCase {
     }
 
     @MainActor
-    func testAnotherOriginalCanBeSavedWithoutClosingOrRereadingTheShare() async throws {
+    func testSuccessfulSelectionClosesEvenWhenAnotherSourceRemains() async throws {
         let first = try ShareTransferFixture(responses: [.reply(200)])
         let second = try ShareTransferFixture(responses: [.reply(200)])
         defer { first.cleanup(); second.cleanup() }
         let controller = batchController([first, second])
+        let context = ShareRequestEndingContext()
+        controller.fixtureEndingContext = context
         var saves = 0
         controller.fixtureSaveOriginal = { _ in saves += 1; return UUID().uuidString }
         controller.loadViewIfNeeded()
@@ -220,18 +262,17 @@ final class ShareTransferRecoveryTests: XCTestCase {
         firstChoice.sendActions(for: .touchUpInside)
         let primary = try button("SafariDownloadPrimary", in: controller.view)
         primary.sendActions(for: .touchUpInside)
-        try await waitUntil { primary.configuration?.title == "Choose another item from this post" && primary.isEnabled }
-        primary.sendActions(for: .touchUpInside)
-        XCTAssertFalse(firstChoice.isEnabled)
-        XCTAssertTrue(try button("SafariMediaChoice1", in: controller.view).isEnabled)
-        primary.sendActions(for: .touchUpInside)
-        let close = try button("SafariDownloadClose", in: controller.view)
-        try await waitUntil { close.configuration?.title == "Done" }
-        XCTAssertEqual(saves, 2)
+        try await waitUntil { context.completions == 1 }
+        XCTAssertEqual(saves, 1)
         XCTAssertEqual(first.requestCount, 1)
-        XCTAssertEqual(second.requestCount, 1)
-        report("share-save-another", ["itemsSaved": 2, "sameController": true,
-            "alreadySavedDisabled": true, "reshareRequired": false])
+        XCTAssertEqual(second.requestCount, 0, "Unselected sources must not be saved.")
+        primary.sendActions(for: .touchUpInside)
+        try button("SafariDownloadClose", in: controller.view).sendActions(for: .touchUpInside)
+        XCTAssertEqual(context.completions, 1)
+        XCTAssertEqual(saves, 1)
+        XCTAssertFalse(primary.isEnabled)
+        report("share-selected-auto-close", ["itemsSaved": 1, "unselectedRequests": 0,
+            "completedOnce": true, "savedControlsDisabled": true])
     }
 
     @MainActor

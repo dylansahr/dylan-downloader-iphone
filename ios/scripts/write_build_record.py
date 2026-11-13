@@ -95,7 +95,7 @@ def release_fixture_evidence(directory):
                                         "brokenMoviePreviewFallsBackToURL": True, "browserCookiesImported": False},
         "share-video-and-gif": {"invocations": 2, "photoAssetsPerInvocation": 2,
             "originalVideoBytesPreserved": True, "gifFrames": 24, "partialFailureKeepsSavedVideo": True,
-            "retryDoesNotDuplicateVideo": True, "staysOpenUntilBothPhotosSaves": True},
+            "retryDoesNotDuplicateVideo": True, "staysOpenUntilBothPhotosSaves": True, "autoClosesAfterBothSaved": True},
         "app-video-and-gif-retry": {"saveCalls": ["mp4", "gif", "gif"], "originalSavedOnce": True,
             "GIFRetriedInSameSession": True, "sourceBytesPreserved": True},
         "safari-repeat-finalization": {"invocations": 3, "sameDocumentWithoutReload": True,
@@ -125,8 +125,10 @@ def release_fixture_evidence(directory):
         "share-batch-originals": {"itemsSaved": 2, "videoBytesUnchanged": True, "gifBytesUnchanged": True, "singleInvocation": True, "completedOnce": True},
         "share-batch-retry": {"savedItems": 2, "firstRequests": 1, "secondRequests": 2, "alreadySavedNotRepeated": True},
         "share-batch-cancel": {"savedItems": 1, "activeTransferStopped": True, "temporaryFilesRemoved": True, "completedOnce": True},
-        "share-save-another": {"itemsSaved": 2, "sameController": True, "alreadySavedDisabled": True, "reshareRequired": False},
-        "share-gif-photos-roundtrip": {"freshInvocations": 3, "framesPerGIF": 24, "photoAssetCreated": True, "gifResourceVerified": True, "originalMP4Preserved": True, "staysOpenUntilPhotosSuccess": True, "ordinaryVideoConversionVerified": True, "sharedLocalVideoConverted": True, "animationFormatChoicesClear": True},
+        "share-selected-auto-close": {"itemsSaved": 1, "unselectedRequests": 0, "completedOnce": True, "savedControlsDisabled": True},
+        "share-three-main-actions": {"videoVisible": True, "GIFVisible": True, "moreVisible": True, "combinedOnlyUnderMore": True},
+        "share-auto-close-after-save": {"failureKeptOpen": True, "pendingKeptOpen": True, "successClosedOnce": True, "temporaryMediaRemoved": True},
+        "share-gif-photos-roundtrip": {"freshInvocations": 3, "framesPerGIF": 24, "photoAssetCreated": True, "gifResourceVerified": True, "originalMP4Preserved": True, "staysOpenUntilPhotosSuccess": True, "autoClosesAfterSuccess": True, "ordinaryVideoConversionVerified": True, "sharedLocalVideoConverted": True, "animationFormatChoicesClear": True},
         "chrome-link-auth-browser": {"linkOnlyInput": True, "originalURLRequested": True, "ownedPageReturnedToSaveScreen": True, "extraPublicLookups": 0, "hostLoginImported": False, "actualChromeHostTested": False},
         "share-selection-stable-layout": {"reselectionCount": 5, "previewLoads": 1, "saveButtonFrameUnchanged": True, "animationRemainsSelected": True},
         "x-gif-conversion": {"frames": 24, "width": 160, "height": 90, "loopCount": 0,
@@ -276,7 +278,7 @@ def local_evidence(run_directory, root):
     driver = json.loads((runtime / "driver-summary.json").read_text())
     native_log_path = runtime / "xcodebuild-browser-runtime.log"
     native_text = native_log_path.read_text(errors="replace")
-    native_summary = source_manifest.xctest_summary(native_text, 115, "native runtime")
+    native_summary = source_manifest.xctest_summary(native_text, 117, "native runtime")
     require_fields(driver, {
         "runID": manifest["runID"], "sourceTreeSHA256": manifest["sourceTreeSHA256"],
         "logSHA256": file_digest(native_log_path), "testSummary": native_summary,

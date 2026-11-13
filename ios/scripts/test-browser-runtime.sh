@@ -322,7 +322,7 @@ expected = {
     'share-video-and-gif', 'app-video-and-gif-retry', 'safari-repeat-finalization', 'x-gif-long-video', 'x-gif-resource-policy',
     'x-gif-conversion', 'x-gif-cancellation', 'x-gif-bounded-memory', 'x-gif-mid-conversion-cancel',
     'system-safari-app-route', 'instagram-full-frame-safari', 'photos-webp-full-frame',
-    'share-batch-originals', 'share-batch-retry', 'share-batch-cancel', 'share-save-another', 'share-gif-photos-roundtrip', 'chrome-link-auth-browser', 'share-selection-stable-layout',
+    'share-batch-originals', 'share-batch-retry', 'share-batch-cancel', 'share-selected-auto-close', 'share-three-main-actions', 'share-auto-close-after-save', 'share-gif-photos-roundtrip', 'chrome-link-auth-browser', 'share-selection-stable-layout',
     'shared-native-text-link', 'shared-native-text-precedence', 'shared-native-text-rejected',
     'shared-native-text-bounds', 'shared-native-text-cancellation',
     'share-transfer-recovery', 'share-extension-cancel', 'share-extension-retry', 'share-empty-close-complete', 'x-late-hls-source', 'x-poster-bound-master', 'x-resource-scope-reject', 'x-direct-source-minimal-read', 'x-container-poster-recovery', 'x-resource-failure-evidence', 'x-capture-empty-timeline', 'x-capture-hook-transparency', 'x-capture-scope-rejection', 'x-capture-bounds-navigation',
@@ -344,7 +344,7 @@ driver_status = status if status else (1 if missing else 0)
 test_summary = None
 summary_error = None
 try:
-    test_summary = source_manifest.xctest_summary(text, 115 if scheme == 'BrowserRuntimeDiagnostics' else 111, 'native runtime')
+    test_summary = source_manifest.xctest_summary(text, 117 if scheme == 'BrowserRuntimeDiagnostics' else 113, 'native runtime')
 except ValueError as error:
     summary_error = str(error)
     driver_status = driver_status or 1

@@ -7,6 +7,39 @@ import UniformTypeIdentifiers
 /// Exercises the production Share-to-owned-X-browser lifecycle with offline
 /// HTML and injected public lookup. No real X account or host app is used.
 final class SharePostRecoveryTests: XCTestCase {
+    @MainActor
+    func testVideoGIFAndMoreAreMainActionsWithCombinedSaveUnderMore() async throws {
+        let controller = makeController(browserFixture: SharePostRecoveryBrowserFixture())
+        controller.fixtureSharedLinkLookup = { url in
+            PageMediaResult(pageURL: url, candidates: [MediaCandidate(url: self.mediaURL,
+                title: "Video", kind: .video)], mode: .xPost, explanation: "Fixture", capped: false)
+        }
+        controller.loadViewIfNeeded()
+        let video = try button("SafariDownloadPrimary", in: controller.view)
+        try await waitUntil { video.isEnabled }
+        let gif = try button("SafariSaveAsGIF", in: controller.view)
+        let more = try button("SafariMoreOptions", in: controller.view)
+        let both = try button("SafariSaveVideoAndGIF", in: controller.view)
+        let row = try XCTUnwrap(video.superview as? UIStackView)
+        XCTAssertEqual(row.arrangedSubviews.compactMap(\.accessibilityIdentifier),
+            ["SafariDownloadPrimary", "SafariSaveAsGIF", "SafariMoreOptions"])
+        XCTAssertEqual(video.configuration?.title, "Video")
+        XCTAssertEqual(gif.configuration?.title, "GIF")
+        XCTAssertEqual(more.configuration?.title, "More")
+        XCTAssertFalse(row.isHidden)
+        XCTAssertFalse(gif.isHidden)
+        XCTAssertTrue(gif.isEnabled)
+        XCTAssertTrue(both.superview?.isHidden == true)
+        more.sendActions(for: .touchUpInside)
+        XCTAssertFalse(both.superview?.isHidden == true)
+        XCTAssertEqual(both.configuration?.title, "Video + GIF")
+        more.sendActions(for: .touchUpInside)
+        XCTAssertTrue(both.superview?.isHidden == true)
+        XCTAssertFalse(gif.superview?.isHidden == true)
+        report("share-three-main-actions", ["videoVisible": true, "GIFVisible": true,
+            "moreVisible": true, "combinedOnlyUnderMore": true])
+    }
+
     private let postURL = URL(string: "https://x.com/fixture/status/2116279269261500626?s=20")!
     private let mediaURL = URL(string: "https://video.twimg.com/ext_tw_video/12345/pu/vid/avc1/640x360/fixture.mp4?tag=12")!
     private let recoveryTitle = "Open X in Kimiko"
@@ -176,7 +209,7 @@ final class SharePostRecoveryTests: XCTestCase {
             XCTAssertNil(controller.presentedViewController)
             XCTAssertTrue(fixture.requestedURLs.isEmpty)
             XCTAssertEqual(lookups, 1)
-            XCTAssertEqual(primary.configuration?.title, limited ? recoveryTitle : "Save to Photos")
+            XCTAssertEqual(primary.configuration?.title, limited ? recoveryTitle : "Video")
         }
         report("share-post-lookup-policy", ["publicSuccessKeptDirect": true,
             "rateLimitNotAutomaticallyRetried": true, "browserNotAutomaticallyPresented": true, "cases": 2])
@@ -212,7 +245,7 @@ final class SharePostRecoveryTests: XCTestCase {
         let host = try await SharePostRecoveryWindow.make(controller)
         defer { host.close() }
         let primary = try button("SafariDownloadPrimary", in: controller.view)
-        try await waitUntil { primary.configuration?.title == "Save to Photos" && primary.isEnabled }
+        try await waitUntil { primary.configuration?.title == "Video" && primary.isEnabled }
         let choice = try button("SafariMediaChoice0", in: controller.view)
         XCTAssertTrue(choice.isEnabled)
         XCTAssertTrue(choice.accessibilityTraits.contains(.selected))
@@ -243,7 +276,7 @@ final class SharePostRecoveryTests: XCTestCase {
         let find = try button("DylanPostBrowserFind", in: browser.view)
         try await waitUntil { find.isEnabled }
         find.sendActions(for: .touchUpInside)
-        try await waitUntil { controller.presentedViewController == nil && primary.configuration?.title == "Save to Photos" }
+        try await waitUntil { controller.presentedViewController == nil && primary.configuration?.title == "Video" }
         XCTAssertEqual(fixture.requestedURLs, [postURL])
         XCTAssertEqual(lookups, 1)
         XCTAssertTrue(try button("SafariMediaChoice0", in: controller.view).isEnabled)

@@ -146,13 +146,14 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         scroll.addSubview(stack)
         extraActions.axis = .vertical
         extraActions.spacing = 4
-        for button in [gifButton, bothButton, batchButton, detailsButton, diagnosticsButton] {
+        for button in [bothButton, batchButton, detailsButton, diagnosticsButton, closeButton] {
             extraActions.addArrangedSubview(button)
         }
         extraActions.isHidden = true
-        let bottomRow = UIStackView(arrangedSubviews: [optionsButton, closeButton])
-        bottomRow.distribution = .fillEqually
-        let actions = UIStackView(arrangedSubviews: [primary, extraActions, bottomRow])
+        let mainRow = UIStackView(arrangedSubviews: [primary, gifButton, optionsButton])
+        mainRow.distribution = .fillEqually
+        mainRow.spacing = 4
+        let actions = UIStackView(arrangedSubviews: [mainRow, extraActions])
         actions.axis = .vertical
         actions.spacing = 4
         actions.translatesAutoresizingMaskIntoConstraints = false
@@ -226,7 +227,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         gifButton.addTarget(self, action: #selector(gifTapped), for: .touchUpInside)
         gifButton.accessibilityIdentifier = "SafariSaveAsGIF"
         bothButton.configuration = gifConfiguration
-        bothButton.configuration?.title = "Save video + GIF"
+        bothButton.configuration?.title = "Video + GIF"
         bothButton.configuration?.image = UIImage(systemName: "square.stack")
         bothButton.addTarget(self, action: #selector(bothTapped), for: .touchUpInside)
         bothButton.accessibilityIdentifier = "SafariSaveVideoAndGIF"
@@ -242,7 +243,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         closeButton.accessibilityIdentifier = "SafariDownloadClose"
         optionsButton.configuration = closeConfiguration
-        optionsButton.configuration?.title = "More options"
+        optionsButton.configuration?.title = "More"
         optionsButton.accessibilityIdentifier = "SafariMoreOptions"
         optionsButton.addTarget(self, action: #selector(toggleOptions), for: .touchUpInside)
         detailsLabel.font = .preferredFont(forTextStyle: .footnote)
@@ -277,7 +278,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         previewImage.isHidden = true
         lastSaveError = nil
         extraActions.isHidden = true
-        optionsButton.configuration?.title = "More options"
+        optionsButton.configuration?.title = "More"
         showDetails = false
         lookup?.cancel()
         let operationID = UUID()
@@ -633,8 +634,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let readyGIF = stage == .ready && file.map { ["mp4", "mov", "m4v"].contains($0.url.pathExtension.lowercased()) } == true && xGIF
         gifButton.isHidden = !((stage == .choices || stage == .failed) && xGIF || readyGIF)
         gifButton.isEnabled = !working && (stage == .choices || stage == .failed || readyGIF)
-        gifButton.configuration?.title = originalVideoSavedForGIF ? "Retry GIF · original already saved" : (selectedCandidate?.gifSaveTitle ?? "Save as GIF")
-        bothButton.configuration?.title = selectedCandidate?.combinedGIFSaveTitle ?? "Save video + GIF"
+        gifButton.configuration?.title = "GIF"
+        gifButton.accessibilityHint = originalVideoSavedForGIF ? "Retry the GIF without saving the video again." : "Save an animated GIF without audio."
+        bothButton.configuration?.title = "Video + GIF"
         if stage == .choices, let candidate = selectedCandidate, candidate.isVideoAnimation,
            !hasCoverChoices || selectedAssetIndices == Set(selectedIndex.map { [$0] } ?? []) {
             messageLabel.text = "Source format: \(candidate.animationFileFormat)."
@@ -646,6 +648,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
             stage == .empty ? (sharedPostURL == nil ? "Check shared link again" : "Open X in Kimiko") : stage == .failed ? "Try download again" :
             stage == .ready ? (selectedCandidate?.isVideoAnimation == true ? (selectedCandidate?.originalSaveTitle ?? "Save original to Photos") : "Save original to Photos") : hasCoverChoices && selectedAssetIndices.count > 1 ? "Save selected to Photos" : (selectedCandidate?.originalSaveTitle ?? "Save to Photos")
+        if (stage == .choices || stage == .failed || stage == .ready), xGIF {
+            primary.configuration?.title = "Video"
+        }
         primary.configuration?.image = UIImage(systemName: stage == .empty && sharedPostURL != nil ? "person.crop.circle" : stage == .empty || stage == .failed ? "arrow.clockwise" : "arrow.down.to.line")
         primary.configuration?.imagePadding = 10
         closeButton.configuration?.title = stage == .convertingGIF ? "Cancel GIF conversion" : stage == .downloading ? "Cancel download" :
@@ -716,7 +721,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     @objc private func toggleOptions() {
         extraActions.isHidden.toggle()
-        optionsButton.configuration?.title = extraActions.isHidden ? "More options" : "Fewer options"
+        optionsButton.configuration?.title = "More"
         if extraActions.isHidden { showDetails = false }
         updateControls()
     }
@@ -910,6 +915,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 }
                 self.show(.savedPhotos, message: "Saved to Photos. Temporary files were removed from Kimiko’s Downloader." +
                     (measured.map { " Video: " + $0 } ?? ""))
+                self.finishExtension()
             } catch {
                 guard let self, !self.hasFinished else { return }
                 self.photoSave = nil
@@ -968,6 +974,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 self.photoSave = nil
                 self.releaseTemporaryMedia()
                 self.show(.savedPhotos, message: (self.originalVideoSavedForGIF ? "Saved the original file and a looping GIF to Photos: " : "Saved as a looping GIF to Photos: ") + " \(result.width) × \(result.height), \(result.frames) frames. Color depth and timing follow GIF limits.")
+                self.finishExtension()
             } catch {
                 guard let self, !self.hasFinished else { return }
                 self.photoSave = nil

@@ -52,7 +52,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         primary.sendActions(for: .touchUpInside)
         while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(done.configuration?.title, "Done")
-        XCTAssertEqual(ending.completions, 0)
+        XCTAssertEqual(ending.completions, 1)
         let id = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
         let (_, _, returned) = try await readOriginal(id, type: .video, directory: fixture.directory)
         XCTAssertEqual(returned, original)
@@ -131,7 +131,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
                 let (_, _, image) = try await readOriginal(XCTUnwrap(ids.last), type: .photo, directory: fixture.directory)
                 XCTAssertEqual(image, picture)
             }
-            XCTAssertEqual(ending.completions, 0)
+            XCTAssertEqual(ending.completions, 1)
             done.sendActions(for: .touchUpInside)
             XCTAssertEqual(ending.completions, 1)
         }
@@ -184,7 +184,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let id = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
         let (_, _, returned) = try await readOriginal(id, type: .video, directory: fixture.directory)
         XCTAssertEqual(returned, original)
-        XCTAssertEqual(ending.completions, 0)
+        XCTAssertEqual(ending.completions, 1)
         done.sendActions(for: .touchUpInside)
         XCTAssertEqual(ending.completions, 1)
         report("facebook-public-embed-photos", ["exactPostOnly": true, "HDSelected": true,
@@ -339,9 +339,10 @@ final class PhotoLibrarySaveTests: XCTestCase {
             }
             while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertEqual(done.configuration?.title, "Done")
-            XCTAssertEqual(ending.completions, 0)
+            XCTAssertEqual(ending.completions, 1)
             let identifiers = controller.fixtureSavedPhotoIdentifiers
             XCTAssertEqual(identifiers.count, 2)
+            XCTAssertNotEqual(identifiers.first, identifiers.last, "Video and GIF must be distinct Photos assets.")
             let (_, _, video) = try await readOriginal(XCTUnwrap(identifiers.first), type: .video, directory: fixture.directory)
             XCTAssertEqual(video, original)
             let (_, _, gif) = try await readOriginal(XCTUnwrap(identifiers.last), type: .photo, directory: fixture.directory)
@@ -353,7 +354,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         report("share-video-and-gif", ["invocations": 2, "photoAssetsPerInvocation": 2,
             "originalVideoBytesPreserved": true, "gifFrames": 24,
             "partialFailureKeepsSavedVideo": true, "retryDoesNotDuplicateVideo": true,
-            "staysOpenUntilBothPhotosSaves": true])
+            "staysOpenUntilBothPhotosSaves": true, "autoClosesAfterBothSaved": true])
     }
 
     @MainActor
@@ -425,15 +426,15 @@ final class PhotoLibrarySaveTests: XCTestCase {
             let deadline = Date().addingTimeInterval(20)
             while (gif.isHidden || !gif.isEnabled), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertFalse(gif.isHidden); XCTAssertTrue(gif.isEnabled)
-            XCTAssertEqual(gif.configuration?.title, animation ? "Save as GIF" : "Convert video to GIF · no audio")
+            XCTAssertEqual(gif.configuration?.title, "GIF")
             if animation {
-                XCTAssertEqual(try shareButton("SafariDownloadPrimary", in: controller.view).configuration?.title, "Save original animation (MP4)")
-                XCTAssertEqual(try shareButton("SafariSaveVideoAndGIF", in: controller.view).configuration?.title, "Save MP4 + GIF")
+                XCTAssertEqual(try shareButton("SafariDownloadPrimary", in: controller.view).configuration?.title, "Video")
+                XCTAssertEqual(try shareButton("SafariSaveVideoAndGIF", in: controller.view).configuration?.title, "Video + GIF")
             }
             gif.sendActions(for: .touchUpInside)
             let done = try shareButton("SafariDownloadClose", in: controller.view)
             while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
-            XCTAssertEqual(done.configuration?.title, "Done", "The GIF button must report actual PhotoKit success without dismissing itself.")
+            XCTAssertEqual(done.configuration?.title, "Done", "The GIF save must finish successfully before automatic dismissal.")
             let identifier = try XCTUnwrap(controller.fixtureSavedPhotoIdentifier)
             let (asset, resource, bytes) = try await readOriginal(identifier, type: .photo, directory: fixture.directory)
             XCTAssertEqual(asset.mediaType, .image)
@@ -447,7 +448,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         }
         report("share-gif-photos-roundtrip", ["freshInvocations": 3, "framesPerGIF": 24,
             "photoAssetCreated": true, "gifResourceVerified": true, "originalMP4Preserved": true,
-            "staysOpenUntilPhotosSuccess": true, "ordinaryVideoConversionVerified": true, "sharedLocalVideoConverted": true, "animationFormatChoicesClear": true])
+            "staysOpenUntilPhotosSuccess": true, "autoClosesAfterSuccess": true, "ordinaryVideoConversionVerified": true, "sharedLocalVideoConverted": true, "animationFormatChoicesClear": true])
     }
 
     @MainActor
@@ -494,7 +495,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let gif = try await readOriginal(controller.fixtureSavedPhotoIdentifiers[1], type: .photo, directory: fixture.directory)
         XCTAssertEqual(video.2, videoBytes)
         XCTAssertEqual(gif.2, gifBytes)
-        XCTAssertEqual(context.completions, 0, "The user can inspect the completed batch before closing.")
+        XCTAssertEqual(context.completions, 1, "The completed batch must close automatically after both saves.")
         close.sendActions(for: .touchUpInside)
         close.sendActions(for: .touchUpInside)
         XCTAssertEqual(context.completions, 1)
