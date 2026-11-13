@@ -649,7 +649,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
             stage == .empty ? (sharedPostURL == nil ? "Check shared link again" : "Open X in Kimiko") : stage == .failed ? "Try download again" :
             stage == .ready ? (selectedCandidate?.isVideoAnimation == true ? (selectedCandidate?.originalSaveTitle ?? "Save original to Photos") : "Save original to Photos") : hasCoverChoices && selectedAssetIndices.count > 1 ? "Save selected to Photos" : (selectedCandidate?.originalSaveTitle ?? "Save to Photos")
-        if (stage == .choices || stage == .failed || stage == .ready), xGIF {
+        if (stage == .choices || stage == .failed || stage == .ready), convertibleVideo,
+           !hasCoverChoices || selectedAssetIndices.count <= 1 {
             primary.configuration?.title = "Video"
         }
         primary.configuration?.image = UIImage(systemName: stage == .empty && sharedPostURL != nil ? "person.crop.circle" : stage == .empty || stage == .failed ? "arrow.clockwise" : "arrow.down.to.line")
