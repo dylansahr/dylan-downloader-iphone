@@ -114,7 +114,7 @@ enum DownloaderError: LocalizedError {
         case .authenticationRequired:
             return "The website denied access. Sign in in the in-app browser, then select the media again. Your account must already have access; some sites do not allow direct downloads."
         case .htmlInsteadOfFile:
-            return "The link returned a webpage or sign-in screen instead of a media file. Open the page in the in-app browser and select its actual media."
+            return "The link returned a webpage or sign-in screen instead of a file. Share the individual picture, video or post link."
         case .invalidMedia:
             return "The response was not a usable media file. The link may have expired or returned a website error. Choose the media again."
         case .emptyFile:

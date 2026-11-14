@@ -267,6 +267,8 @@ struct DownloadDiskStore {
         if bytes.starts(with: [0x47, 0x49, 0x46, 0x38]) { return "image/gif" }
         if bytes.starts(with: [0x89, 0x50, 0x4e, 0x47]) { return "image/png" }
         if bytes.starts(with: [0xff, 0xd8, 0xff]) { return "image/jpeg" }
+        if bytes.count >= 12, String(bytes: bytes[0..<4], encoding: .ascii) == "RIFF",
+           String(bytes: bytes[8..<12], encoding: .ascii) == "WEBP" { return "image/webp" }
         if bytes.count >= 12, String(bytes: bytes[4..<8], encoding: .ascii) == "ftyp" {
             let brand = String(bytes: bytes[8..<12], encoding: .ascii) ?? ""
             if brand == "qt  " { return "video/quicktime" }

@@ -321,7 +321,7 @@ expected = {
     'shared-page-with-previews', 'shared-previews-rejected', 'shared-chrome-file-fallback',
     'share-video-and-gif', 'app-video-and-gif-retry', 'safari-repeat-finalization', 'x-gif-long-video', 'x-gif-resource-policy',
     'x-gif-conversion', 'x-gif-cancellation', 'x-gif-bounded-memory', 'x-gif-mid-conversion-cancel',
-    'system-safari-app-route', 'instagram-full-frame-safari', 'photos-webp-full-frame',
+    'app-paste-and-navigation', 'instagram-full-frame-safari', 'photos-webp-full-frame', 'photos-avif-share-png', 'photos-png-conversion-policy',
     'share-batch-originals', 'share-batch-retry', 'share-batch-cancel', 'share-selected-auto-close', 'share-three-main-actions', 'share-auto-close-after-save', 'share-gif-photos-roundtrip', 'chrome-link-auth-browser', 'share-selection-stable-layout',
     'shared-native-text-link', 'shared-native-text-precedence', 'shared-native-text-rejected',
     'shared-native-text-bounds', 'shared-native-text-cancellation',
@@ -344,7 +344,7 @@ driver_status = status if status else (1 if missing else 0)
 test_summary = None
 summary_error = None
 try:
-    test_summary = source_manifest.xctest_summary(text, 117 if scheme == 'BrowserRuntimeDiagnostics' else 113, 'native runtime')
+    test_summary = source_manifest.xctest_summary(text, 119 if scheme == 'BrowserRuntimeDiagnostics' else 115, 'native runtime')
 except ValueError as error:
     summary_error = str(error)
     driver_status = driver_status or 1

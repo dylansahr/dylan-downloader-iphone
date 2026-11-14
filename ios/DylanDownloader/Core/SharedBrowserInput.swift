@@ -20,7 +20,7 @@ enum SharedBrowserInput {
         var errorDescription: String? {
             switch self {
             case .noLink:
-                return "Share one complete video or post link from the app or browser, then choose the Kimiko icon. Text must contain a single X post or YouTube video link."
+                return "Share one complete picture, video or post link, then choose the Kimiko icon."
             case .tooManyItems:
                 return "Share one page or file at a time so Kimiko’s Downloader can find the right download."
             case .invalidPage:
@@ -37,8 +37,21 @@ enum SharedBrowserInput {
         guard items.count <= 8 else { throw InputError.tooManyItems }
         let providers = items.flatMap { $0.attachments ?? [] }
         guard providers.count <= 16 else { throw InputError.tooManyItems }
-        let reader = Reader(providers: providers,
+        return try await read(Reader(providers: providers,
                             contentText: items.compactMap { $0.attributedContentText?.string }, timeout: timeout)
+        )
+    }
+
+    /// Receives only the item providers delivered by Apple's Paste button.
+    /// No direct UIPasteboard read or background clipboard check is performed.
+    static func pastedLink(from providers: [NSItemProvider], timeout: TimeInterval = 12) async throws -> URL {
+        guard providers.count <= 16 else { throw InputError.tooManyItems }
+        let value = try await read(Reader(providers: providers, contentText: [], timeout: timeout, pasteOnly: true))
+        guard case .link(let url) = value else { throw InputError.noLink }
+        return url
+    }
+
+    private static func read(_ reader: Reader) async throws -> Value {
         return try await withTaskCancellationHandler(operation: {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { reader.start($0) }
@@ -51,10 +64,11 @@ enum SharedBrowserInput {
 
     /// Only explicit HTTPS social video/post addresses are extracted from
     /// prose. A typed URL can still deliberately share another webpage/file.
-    static func link(inSharedText text: String) throws -> URL? {
+    static func link(inSharedText text: String, allowGeneralWebLinks: Bool = false) throws -> URL? {
         guard text.utf8.prefix(maximumTextBytes + 1).count <= maximumTextBytes else {
             throw InputError.textTooLarge
         }
+        if allowGeneralWebLinks, let url = try? MediaDiscovery.inputURL(text), url.scheme == "https" { return url }
         let detector = try NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         let matches = detector.matches(in: text, range: NSRange(text.startIndex..., in: text))
         guard matches.count <= 16 else { throw InputError.tooManyItems }
@@ -62,7 +76,9 @@ enum SharedBrowserInput {
         for match in matches {
             guard let range = Range(match.range, in: text),
                   let url = try? SharedLinkDiscovery.sharedURL(from: String(text[range])),
-                  XPostDiscovery.isPostURL(url) || YouTubeDiscovery.videoID(for: url) != nil else {
+                  allowGeneralWebLinks || XPostDiscovery.isPostURL(url) || YouTubeDiscovery.videoID(for: url) != nil
+                    || MediaDiscovery.isFacebookVideoURL(url) || FacebookPostDiscovery.isMediaPostURL(url)
+                    || InstagramPostDiscovery.postID(for: url) != nil else {
                 throw InputError.noLink
             }
             if let previous = selected, previous != url { throw InputError.tooManyItems }
@@ -85,6 +101,7 @@ enum SharedBrowserInput {
         let providers: [NSItemProvider]
         let contentText: [String]
         let timeout: TimeInterval
+        let pasteOnly: Bool
         var continuation: CheckedContinuation<Value, Error>?
         var timer: Task<Void, Never>?
         var finished = false
@@ -95,10 +112,11 @@ enum SharedBrowserInput {
         var textIndex = 0
         var temporaryMediaDirectory: URL?
 
-        init(providers: [NSItemProvider], contentText: [String], timeout: TimeInterval) {
+        init(providers: [NSItemProvider], contentText: [String], timeout: TimeInterval, pasteOnly: Bool = false) {
             self.providers = providers
             self.contentText = contentText
             self.timeout = max(0.01, min(timeout, 30))
+            self.pasteOnly = pasteOnly
         }
 
         func start(_ continuation: CheckedContinuation<Value, Error>) {
@@ -109,6 +127,7 @@ enum SharedBrowserInput {
                 catch { return }
                 self?.finish(.failure(InputError.timedOut))
             }
+            if pasteOnly { startReadingLinks(); return }
             let pageProviders = providers.filter {
                 $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier)
             }
@@ -209,7 +228,7 @@ enum SharedBrowserInput {
         }
 
         func acceptText(_ text: String) throws {
-            guard let url = try SharedBrowserInput.link(inSharedText: text) else { return }
+            guard let url = try SharedBrowserInput.link(inSharedText: text, allowGeneralWebLinks: pasteOnly) else { return }
             if let previous = sharedURL, previous != url { throw InputError.tooManyItems }
             sharedURL = url
         }

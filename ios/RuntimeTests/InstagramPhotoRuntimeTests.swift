@@ -1,34 +1,66 @@
 import XCTest
 import UIKit
 import UniformTypeIdentifiers
-import SafariServices
+import SwiftUI
 import WebKit
 @testable import DylanDownloader
 
 final class InstagramPhotoRuntimeTests: XCTestCase {
     @MainActor
-    func testAppSafariRouteUsesSystemControlsAndSpacedDisplayName() throws {
-        let clipboard = UIPasteboard.withUniqueName()
-        defer { UIPasteboard.remove(withName: clipboard.name) }
+    func testSystemPasteAndTwoTabsKeepAddLinkSelectedAfterSaving() async throws {
         let source = "https://x.com/fixture/status/123?sig=unchanged%2Bvalue"
-        clipboard.setItems([[UTType.url.identifier: source]])
-        XCTAssertEqual(LinkPasteboard.read(clipboard), source)
-        clipboard.setItems([[UTType.url.identifier: Data(source.utf8)]])
-        XCTAssertEqual(LinkPasteboard.read(clipboard), source)
-        clipboard.url = try XCTUnwrap(URL(string: source))
-        XCTAssertEqual(LinkPasteboard.read(clipboard), source)
-        clipboard.string = "  " + source + "\n"
-        XCTAssertEqual(LinkPasteboard.read(clipboard), source)
-        clipboard.items = []
-        XCTAssertNil(LinkPasteboard.read(clipboard))
-        let browser = SafariBrowserPage.controller(for: URL(string: "https://127.0.0.1:9/fixture")!)
-        XCTAssertEqual(browser.dismissButtonStyle, .done)
-        XCTAssertFalse(browser.configuration.entersReaderIfAvailable)
-        XCTAssertNil(browser.configuration.activityButton)
+        for provider in [NSItemProvider(item: URL(string: source)! as NSURL, typeIdentifier: UTType.url.identifier),
+                         NSItemProvider(item: ("Shared link: " + source) as NSString, typeIdentifier: UTType.plainText.identifier)] {
+            let pasted = try await SharedBrowserInput.pastedLink(from: [provider])
+            XCTAssertEqual(pasted.absoluteString, source)
+        }
+        let generic = "https://media.example.test/picture.avif?sig=unchanged%2Bvalue"
+        let pasted = try await SharedBrowserInput.pastedLink(from: [NSItemProvider(item: generic as NSString, typeIdentifier: UTType.plainText.identifier)])
+        XCTAssertEqual(pasted.absoluteString, generic)
+        let ambiguous = NSItemProvider(item: (source + " " + generic) as NSString, typeIdentifier: UTType.plainText.identifier)
+        do { _ = try await SharedBrowserInput.pastedLink(from: [ambiguous]); XCTFail("Paste must not choose between different links.") }
+        catch SharedBrowserInput.InputError.tooManyItems {}
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HLSFixtureURLProtocol.self]
+        let store = DownloadStore.fixtureStore(directory: fixture.directory.appendingPathComponent("MainTabs"), configuration: configuration)
+        defer { store.fixtureClose() }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ContentView().environmentObject(store))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        func tabs(in view: UIView) -> UITabBar? {
+            if let bar = view as? UITabBar { return bar }
+            for child in view.subviews { if let bar = tabs(in: child) { return bar } }
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(30)
+        while tabs(in: window)?.items?.count != 2, Date() < deadline {
+            window.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let bar = try XCTUnwrap(tabs(in: window))
+        XCTAssertEqual(bar.items?.map { $0.title ?? "" }, ["Add link", "Downloads"])
+        XCTAssertEqual(bar.selectedItem?.title, "Add link")
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 3)).pngData { context in
+            UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 2, height: 3))
+        }
+        let remote = URL(string: "https://media.example.test/main-tabs-" + UUID().uuidString + ".png")!
+        HLSFixtureURLProtocol.register(.data(png, status: 200, headers: ["Content-Type": "image/png"]), for: remote)
+        store.enqueue(MediaCandidate(url: remote, title: "Fixture picture", kind: .image))
+        while store.items.first?.savedToPhotos != true, store.items.first?.status != .failed, Date() < deadline {
+            store.resumePhotosSaves()
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(store.items.first?.savedToPhotos, true, store.items.first?.error ?? "Photos save did not finish")
+        XCTAssertEqual(bar.selectedItem?.title, "Add link")
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Kimiko’s\u{2002}Downloader")
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleSpokenName") as? String, "Kimiko’s Downloader")
-        report("system-safari-app-route", ["systemSafariController": true, "standardShareControls": true,
-            "localizedVisibleSpacePackaged": true, "URLAndTextPasteVerified": true, "physicalHomeScreenAppearanceTested": false])
+        report("app-paste-and-navigation", ["pasteUsesDeliveredProviders": true, "mainTabs": ["Add link", "Downloads"],
+            "addTabKeptAfterSave": true, "localizedVisibleSpacePackaged": true, "physicalHomeScreenAppearanceTested": false])
     }
 
     @MainActor

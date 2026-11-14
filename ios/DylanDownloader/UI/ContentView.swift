@@ -6,10 +6,10 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var downloads: DownloadStore
-    @State private var safariPage: SafariPage?
+    @Environment(\.openURL) private var openURL
     @State private var selectedTab = MainTab.add
 
-    private enum MainTab: Hashable { case add, browser, downloads }
+    private enum MainTab: Hashable { case add, downloads }
 
     private var activeCount: Int {
         downloads.items.filter { $0.status == .queued || $0.status == .downloading }.count
@@ -19,30 +19,21 @@ struct ContentView: View {
         TabView(selection: $selectedTab) {
             NavigationStack {
                 AddLinkView { url in
-                    openSafari(url)
-                } onQueued: {
-                    selectedTab = .downloads
+                    openInBrowser(url)
                 }
             }
             .tabItem { Label("Add link", systemImage: "plus.circle") }
             .tag(MainTab.add)
 
             NavigationStack {
-                SafariLaunchView { openSafari($0) }
-            }
-            .tabItem { Label("Safari", systemImage: "safari") }
-            .tag(MainTab.browser)
-
-            NavigationStack {
                 DownloadListView { url in
-                    openSafari(url)
+                    openInBrowser(url)
                 }
             }
             .tabItem { Label("Downloads", systemImage: "arrow.down.to.line") }
             .badge(activeCount)
             .tag(MainTab.downloads)
         }
-        .sheet(item: $safariPage) { SafariBrowserPage(url: $0.url).ignoresSafeArea() }
         .onAppear { downloads.resumePhotosSaves() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { downloads.resumePhotosSaves() } }
         .tint(DDTheme.mint)
@@ -58,10 +49,10 @@ struct ContentView: View {
             Text(downloads.notice ?? "")
         }
     }
-    private func openSafari(_ url: URL?) {
+    private func openInBrowser(_ url: URL?) {
         if let url, let safe = try? MediaDiscovery.validatedURL(url.absoluteString), safe.scheme == "https" {
-            safariPage = SafariPage(url: safe)
-        } else { selectedTab = .browser }
+            openURL(safe)
+        }
     }
 }
 
@@ -69,7 +60,6 @@ struct ContentView: View {
 private struct AddLinkView: View {
     @EnvironmentObject private var downloads: DownloadStore
     let openBrowser: (URL?) -> Void
-    let onQueued: () -> Void
 
     @State private var link = ""
     @State private var candidates: [MediaCandidate] = []
@@ -81,6 +71,9 @@ private struct AddLinkView: View {
     @State private var inspectionTask: Task<Void, Never>?
     @State private var inspectionGeneration = UUID()
     @State private var showSafariHelp = false
+    @State private var pasteTask: Task<Void, Never>?
+    @State private var isPasting = false
+    @State private var recentJobIDs: Set<UUID> = []
     @FocusState private var linkFocused: Bool
 
     private var selectedCandidates: [MediaCandidate] {
@@ -116,6 +109,17 @@ private struct AddLinkView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 linkForm
+                if !recentJobIDs.isEmpty {
+                    let jobs = downloads.items.filter { recentJobIDs.contains($0.id) }
+                    if !jobs.isEmpty, jobs.allSatisfy({ $0.savedToPhotos == true }) {
+                        Label("Saved to Photos", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(DDTheme.mint)
+                    } else if jobs.contains(where: { $0.status == .failed || $0.status == .cancelled || ($0.status == .completed && $0.error != nil) }) {
+                        DDNotice(message: "Couldn’t save. Open Downloads to retry.")
+                    } else if !jobs.isEmpty {
+                        HStack { ProgressView(); Text("Saving to Photos…") }.font(.subheadline)
+                    }
+                }
                 if let errorMessage {
                     DDNotice(message: "Couldn’t find a downloadable source.")
                     DisclosureGroup("Details") {
@@ -124,13 +128,10 @@ private struct AddLinkView: View {
                     }
                     if failedXPostURL != nil {
                         Button { openBrowser(failedXPostURL) } label: {
-                            Label("Open post in Safari", systemImage: "safari")
+                            Label("Open post in browser", systemImage: "globe")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(DDPrimaryButtonStyle())
-                        Text("Open the post in Safari, let its media load, then use Share → Kimiko’s Downloader.")
-                            .font(.footnote)
-                            .foregroundStyle(DDTheme.muted)
                     } else if let postURL = failedReelURL {
                         Button { openBrowser(postURL) } label: {
                             Label("Open Reel in Safari", systemImage: "globe")
@@ -157,9 +158,6 @@ private struct AddLinkView: View {
                     noSources
                 }
 
-                if candidates.isEmpty && !isInspecting && failedXPostURL == nil && failedReelURL == nil {
-                    browserButton
-                }
 
 
             }
@@ -180,7 +178,7 @@ private struct AddLinkView: View {
                 Button { showSafariHelp = true } label: {
                     Label("Save from another app", systemImage: "square.and.arrow.down")
                 }
-                .accessibilityLabel("How to share to Kimiko’s Downloader from X, YouTube, Chrome or Safari")
+                .accessibilityLabel("How to share pictures and videos to Kimiko’s Downloader")
             }
         }
         .sheet(isPresented: $showSafariHelp) {
@@ -190,7 +188,7 @@ private struct AddLinkView: View {
             guard oldValue != newValue, !isInspecting else { return }
             resetResults()
         }
-        .onDisappear { cancelInspection() }
+        .onDisappear { cancelInspection(); pasteTask?.cancel(); isPasting = false }
     }
 
     private var linkForm: some View {
@@ -199,20 +197,27 @@ private struct AddLinkView: View {
                 HStack {
                     Label("Your link", systemImage: "link").font(.headline)
                     Spacer()
-                    Button {
-                        if let value = LinkPasteboard.read(.general) {
-                            link = value
-                            errorMessage = nil
-                        } else {
-                            errorMessage = "No link was available to paste. Copy the link again and allow pasting if iOS asks. You can also paste directly into the link field."
+                    PasteButton(supportedContentTypes: [.url, .plainText, .text]) { providers in
+                        let previousLink = link
+                        pasteTask?.cancel()
+                        isPasting = true
+                        pasteTask = Task { @MainActor in
+                            defer { isPasting = false }
+                            do {
+                                let url = try await SharedBrowserInput.pastedLink(from: providers)
+                                guard !Task.isCancelled, link == previousLink else { return }
+                                link = url.absoluteString
+                                errorMessage = nil
+                            } catch {
+                                guard !Task.isCancelled, link == previousLink else { return }
+                                errorMessage = "Copy one complete link, then tap Paste again."
+                            }
                         }
-                    } label: {
-                        Label("Paste", systemImage: "doc.on.clipboard")
                     }
                     .accessibilityIdentifier("MainPasteLink")
                     .buttonBorderShape(.capsule)
                     .labelStyle(.titleAndIcon)
-                    .disabled(isInspecting)
+                    .disabled(isInspecting || isPasting)
                 }
                 TextField("https://…", text: $link, axis: .vertical)
                     .font(.body)
@@ -233,7 +238,7 @@ private struct AddLinkView: View {
                         Label("Save to Photos", systemImage: "arrow.down.to.line")
                     }
                     .buttonStyle(DDPrimaryButtonStyle())
-                    .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isInspecting)
+                    .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isInspecting || isPasting)
                 }
 
             }
@@ -275,7 +280,7 @@ private struct AddLinkView: View {
             if selectedCandidates.count == 1, let candidate = selectedCandidates.first, candidate.canConvertToGIF {
                 Button("Video + GIF") { queueCandidates([candidate], asGIF: true, withOriginalVideo: true) }
             }
-            Button("Open in Safari", systemImage: "safari") { openBrowser(inspectedURL) }
+            Button("Open in browser", systemImage: "globe") { openBrowser(inspectedURL) }
         } label: {
             Text("More")
         }
@@ -288,24 +293,9 @@ private struct AddLinkView: View {
                 title: isReelResult ? "No downloadable Reel video found" : "No downloadable file found",
                 message: isReelResult
                     ? InstagramReelDiscoveryError.noVideo.localizedDescription
-                    : "Open the page in Safari, let its media load, then use Share → Kimiko’s Downloader."
+                    : "Share the individual video, picture or post link to Kimiko’s Downloader."
             )
         }
-    }
-
-    private var browserButton: some View {
-        Button {
-            if link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                openBrowser(nil)
-            } else {
-                do { openBrowser(try MediaDiscovery.inputURL(link)) }
-                catch { errorMessage = error.localizedDescription }
-            }
-        } label: {
-            Label("Open Safari", systemImage: "safari")
-                .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(DDSecondaryButtonStyle())
     }
 
     private func downloadLink() {
@@ -378,23 +368,6 @@ private struct AddLinkView: View {
         }) else { return }
         link = ""
         resetResults()
-        onQueued()
-    }
-}
-
-
-/// Read only after the user's explicit Paste action. URL-only clipboard items
-/// and plain text are both supported; no cached availability disables Paste.
-@MainActor
-enum LinkPasteboard {
-    static func read(_ pasteboard: UIPasteboard) -> String? {
-        let rawURL = pasteboard.value(forPasteboardType: UTType.url.identifier)
-        let value = pasteboard.url?.absoluteString
-            ?? (rawURL as? URL)?.absoluteString
-            ?? (rawURL as? String)
-            ?? (rawURL as? Data).flatMap { String(data: $0, encoding: .utf8) }
-            ?? pasteboard.string
-        guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-        return text
+        recentJobIDs = Set(downloads.items.filter { !previousIDs.contains($0.id) }.map(\.id))
     }
 }

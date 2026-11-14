@@ -8,7 +8,7 @@ enum SharedLinkDiscoveryError: LocalizedError, Equatable {
         case .invalidSharedURL:
             return "Share one complete HTTPS webpage or file link. A search, app link, or message containing several links cannot be downloaded."
         case .noVideo:
-            return "This shared link did not expose a downloadable video or GIF. A video may still be visible on the open page. Pictures and page previews were ignored."
+            return "This link did not expose a downloadable video or picture. Share the individual post and check that it is public."
         case .tooManySources:
             return "This page contains too many sources. Share the individual video or post."
         }
@@ -46,7 +46,8 @@ enum SharedLinkDiscovery {
         if YouTubeDiscovery.isWebsiteURL(requested) {
             return try await YouTubeDiscovery.inspect(requested)
         }
-        let candidates = try await MediaDiscovery.inspect(requested, videosOnly: InstagramPostDiscovery.postID(for: requested) == nil)
+        let candidates = try await MediaDiscovery.inspect(requested, videosOnly: InstagramPostDiscovery.postID(for: requested) == nil
+            && !FacebookPostDiscovery.isMediaPostURL(requested))
         try Task.checkCancellation()
         return try result(from: candidates, requestedURL: requested)
     }
@@ -83,6 +84,13 @@ enum SharedLinkDiscovery {
                 guard let source = candidate.sourcePageURL,
                       YouTubeDiscovery.videoID(for: source) == requestedYouTubeID,
                       isYouTubeFile(candidate) else { return nil }
+            } else if let id = FacebookPostDiscovery.photoID(for: requested) {
+                guard candidate.sourcePageURL.flatMap({ FacebookPostDiscovery.photoID(for: $0) }) == id,
+                      candidate.kind == .image, FacebookPostDiscovery.isMediaURL(candidate.url) else { return nil }
+            } else if let id = FacebookPostDiscovery.postID(for: requested) {
+                guard candidate.sourcePageURL.flatMap({ FacebookPostDiscovery.postID(for: $0) }) == id,
+                      candidate.kind == .image || candidate.kind == .video,
+                      FacebookPostDiscovery.isMediaURL(candidate.url) else { return nil }
             } else if let requestedPhotoID {
                 guard let source = candidate.sourcePageURL, InstagramPostDiscovery.postID(for: source) == requestedPhotoID,
                       candidate.kind == .image || candidate.kind == .video,
@@ -145,7 +153,7 @@ enum SharedLinkDiscovery {
         } else if YouTubeDiscovery.videoID(for: page) != nil {
             explanation = YouTubeDiscovery.completeFileExplanation
         } else {
-            explanation = "Found video or GIF sources through your shared link. A page can contain several videos; choose the one you want to save."
+            explanation = "Found this link’s media. Choose what to save."
         }
         return PageMediaResult(pageURL: page, candidates: accepted, mode: mode,
                                explanation: explanation,

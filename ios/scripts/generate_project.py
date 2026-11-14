@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "DylanDownloader"
 EXTENSION = ROOT / "DylanDownloaderSafari"
 PROJECT = ROOT / "DylanDownloader.xcodeproj"
-VERSION = "0.1.36"
-BUILD = "37"
+VERSION = "0.1.37"
+BUILD = "38"
 SHARED_SCRIPT = "DylanDownloader/Resources/SafariMedia.js"
 CAPTURE_SCRIPT = "KimikoCapture/Resources/KimikoCapture.js"
 CAPTURE_SOURCES = ["KimikoCapture/SafariWebExtensionHandler.swift"]
@@ -29,6 +29,7 @@ CAPTURE_RESOURCES = [CAPTURE_SCRIPT, "KimikoCapture/Resources/manifest.json", "K
 RUNTIME_SUPPORT_SOURCES = ["RuntimeSupport/PhotosPermissionFixture.swift"]
 PERMISSION_UI_SOURCES = ["PermissionUITests/PhotosPermissionUITests.swift"]
 EXTENSION_CORE_SOURCES = [
+    "DylanDownloader/Core/FacebookPostDiscovery.swift",
     "DylanDownloader/Core/InstagramPostDiscovery.swift",
     "DylanDownloader/Core/GIFFrameWriter.swift",
     "DylanDownloader/Core/MediaExperience.swift",

@@ -64,102 +64,46 @@ struct SafariDownloadHelp: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    Text("Share videos and posts directly from X, YouTube or your browser.")
-                        .font(.title3.weight(.semibold))
-
-                    DisclosureGroup("Formats and public lookups") {
-                        Text("Original files keep their quality. GIF conversion changes colors and timing and removes audio.")
-                        Text("When X’s public lookup fails, Kimiko sends the public post ID to FxEmbed for another lookup. No account login is shared.")
-                    }
-                    .font(.footnote)
-
-                    DDPanel {
-                        DDInfoNote(
-                            icon: installation == .included ? "checkmark.circle" : "exclamationmark.circle",
-                            title: installationTitle,
-                            message: installationMessage
-                        )
-                    }
-                    .accessibilityIdentifier("DylanShareInstallationStatus")
-                    DDInfoNote(
-                        icon: "square.and.arrow.up",
-                        title: "Find the Kimiko plushie in Share",
-                        message: "Open the iPhone’s Share menu and look in the horizontal row of app icons for Kimiko’s Downloader or Save with Kimiko. If it is missing, swipe left across that row → More → Edit, then enable Kimiko’s Downloader and add it to Favorites. Drag Kimiko near the top of Favorites. Repeat this setup in each app after reinstalling. The Safari helper setting and Share Favorites are separate."
-                    )
-                    Button("Check this installation again") {
-                        installation = SafariShareInstallation.status()
-                    }
-                    .font(.subheadline.weight(.semibold))
-
-                    DDInfoNote(
-                        icon: "1.circle",
-                        title: "Open the video or post",
-                        message: "Open the individual post in X or video in YouTube. You can also share an open page from Safari or Chrome."
-                    )
-                    if let pageURL {
-                        Button {
-                            UIPasteboard.general.url = pageURL
-                            copied = true
-                        } label: {
-                            Label(copied ? "Link copied" : "Copy link", systemImage: copied ? "checkmark" : "doc.on.doc")
+                VStack(alignment: .leading, spacing: 20) {
+                    DDInfoNote(icon: "1.circle", title: "Share or paste a link",
+                        message: "Open the individual picture, video or post. Choose Kimiko’s Downloader in Share, or paste its link on Add link.")
+                    DDInfoNote(icon: "2.circle", title: "Choose what to save",
+                        message: "Choose Video, GIF or Photo. More includes Video + GIF, saved as two separate items.")
+                    DDInfoNote(icon: "3.circle", title: "Wait for Photos",
+                        message: "Allow adding to Photos when asked. The Share window closes after saving succeeds. The main app stays on Add link.")
+                    DisclosureGroup("Help and supported formats") {
+                        VStack(alignment: .leading, spacing: 16) {
+                            DDInfoNote(icon: installation == .included ? "checkmark.circle" : "exclamationmark.circle",
+                                title: installationTitle, message: installationMessage)
+                                .accessibilityIdentifier("DylanShareInstallationStatus")
+                            Button("Check this installation again") { installation = SafariShareInstallation.status() }
+                            Text("If Kimiko is missing from Share, scroll across the row of app icons → More → Edit, then enable Kimiko’s Downloader and add it to Favorites.")
+                            Text("Still WebP, AVIF and other readable picture formats that need conversion are saved as PNG. Supported original photos, videos and GIFs keep their format. Converting video to GIF removes audio and changes colors and timing.")
+                            Text("A shared link does not include your other app’s sign-in. Private posts, unavailable sources and some YouTube players cannot be downloaded. For X, Open X in Kimiko on the Share screen can use its separate sign-in.")
+                            if let pageURL {
+                                Button(copied ? "Link copied" : "Copy link") {
+                                    UIPasteboard.general.url = pageURL
+                                    copied = true
+                                }
+                            }
+                            Text("Downloads run on your iPhone. Your PC can stay off.")
                         }
-                        .buttonStyle(DDPrimaryButtonStyle())
+                        .font(.footnote)
+                        .padding(.top, 12)
                     }
-                    DDInfoNote(
-                        icon: "2.circle",
-                        title: "Share to Kimiko’s Downloader",
-                        message: "In X, tap the post’s Share button and open the system sharing options. In YouTube, tap Share → More. Choose the Kimiko icon in the row of apps. For a browser page, use the browser’s own Share menu."
-                    )
-                    DDInfoNote(
-                        icon: "3.circle",
-                        title: "Download to Photos",
-                        message: "Choose the video or GIF and tap Download to Photos. Keep this window open and allow Kimiko’s Downloader to add it when asked. Wait for Saved to Photos. Use Save all to save the remaining items in this post, or Convert video to GIF for an optional conversion. Only Photos is used as the destination."
-                    )
-                    DDInfoNote(
-                        icon: "link",
-                        title: "If Kimiko’s Downloader says “Link shared”",
-                        message: "Kimiko’s Downloader checks the public address. Chrome and other apps typically pass a URL rather than their cookies or player data. If the source app shares an actual movie file, Kimiko’s Downloader can import that file directly; otherwise public lookup needs a downloadable media address. For X links that need sign-in, choose Open X in Kimiko on the save screen. Sign in on X there if needed, return to the post, play the video and tap Find media. Kimiko keeps this separate session until it is cleared or X expires it. YouTube's protected or segmented players remain unsupported."
-                    )
-                    DDInfoNote(
-                        icon: "safari",
-                        title: "If public lookup cannot find the media",
-                        message: "You can try the open page in Safari: sign in if needed, play the video, then use Safari’s page menu → Share and choose Kimiko’s Downloader. Safari may also provide the open page’s media information. Supported X video streams can be assembled into MP4; other unsupported formats remain unavailable."
-                    )
-                    DDInfoNote(
-                        icon: "info.circle",
-                        title: "Keep the source quality",
-                        message: "Complete videos and GIFs are added to Photos from their original downloaded file. Supported streams are assembled without re-encoding. GIF files retain animation. Keep videos in their original format for unchanged source quality. Optional video-to-GIF conversion has no audio, uses 256 colors per frame, rounds timing and changes file size. Some sources and formats still cannot be saved."
-                    )
-                    Text("If Kimiko’s Downloader is still absent from More → Edit, import the complete update again and keep its extension. The app cannot switch on a Share option inside iOS for you.")
-                        .font(.footnote)
-                        .foregroundStyle(DDTheme.muted)
-                    Text("Downloads run on your iPhone. Your PC can stay off. App and browser sign-ins are not transferred to Kimiko’s Downloader.")
-                        .font(.footnote)
-                        .foregroundStyle(DDTheme.muted)
                     Text("Kimiko’s Downloader \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-                        .font(.caption)
-                        .foregroundStyle(DDTheme.muted)
+                        .font(.caption).foregroundStyle(DDTheme.muted)
                 }
                 .padding(24)
                 .frame(maxWidth: 650, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
-            .background(DDTheme.background)
-            .foregroundStyle(DDTheme.text)
-            .navigationTitle("Save from another app")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(DDTheme.background, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .background(DDTheme.background).foregroundStyle(DDTheme.text)
+            .navigationTitle("Save from another app").navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(DDTheme.background, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
-        .tint(DDTheme.mint)
-        .preferredColorScheme(.dark)
-        .presentationDragIndicator(.visible)
+        .tint(DDTheme.mint).preferredColorScheme(.dark).presentationDragIndicator(.visible)
         .onAppear { installation = SafariShareInstallation.status() }
     }
 }

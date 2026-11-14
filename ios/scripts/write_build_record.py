@@ -119,9 +119,11 @@ def release_fixture_evidence(directory):
         "x-resource-scope-reject": {"unrelatedRejected": True, "untrustedRejected": True, "childPlaylistsRejected": True, "partialMP4Rejected": True},
         "x-direct-source-minimal-read": {"directSourcePreserved": True, "timelineNotRead": True},
         "share-empty-close-complete": {"freshInvocations": 2, "completedOncePerInvocation": True, "photosSavesClaimed": 0, "controllersReleased": True, "physicalSafariShareSheetTested": False},
-        "system-safari-app-route": {"systemSafariController": True, "standardShareControls": True, "localizedVisibleSpacePackaged": True, "URLAndTextPasteVerified": True, "physicalHomeScreenAppearanceTested": False},
+        "app-paste-and-navigation": {"pasteUsesDeliveredProviders": True, "mainTabs": ["Add link", "Downloads"], "addTabKeptAfterSave": True, "localizedVisibleSpacePackaged": True, "physicalHomeScreenAppearanceTested": False},
         "instagram-full-frame-safari": {"width": 1440, "height": 1920, "squarePreviewRejected": True, "signedURLUnchanged": True, "nonMediaTextOmitted": True},
-        "photos-webp-full-frame": {"width": 16, "height": 24, "originalBytesPreserved": True, "originalFilenamePreserved": True},
+        "photos-webp-full-frame": {"width": 16, "height": 24, "sourceBytesPreserved": True, "convertedToPNG": True, "pngFilenameVerified": True},
+        "photos-avif-share-png": {"width": 16, "height": 24, "pngResourceVerified": True, "exactPhotoLookup": True, "closedAfterPhotosSuccess": True, "alphaPreserved": True},
+        "photos-png-conversion-policy": {"otherStillFormatConverted": True, "animationNotFlattened": True, "brokenInputRejected": True, "originalsUnchanged": True},
         "share-batch-originals": {"itemsSaved": 2, "videoBytesUnchanged": True, "gifBytesUnchanged": True, "singleInvocation": True, "completedOnce": True},
         "share-batch-retry": {"savedItems": 2, "firstRequests": 1, "secondRequests": 2, "alreadySavedNotRepeated": True},
         "share-batch-cancel": {"savedItems": 1, "activeTransferStopped": True, "temporaryFilesRemoved": True, "completedOnce": True},
@@ -135,7 +137,7 @@ def release_fixture_evidence(directory):
                               "originalBytesPreserved": True},
         "x-gif-cancellation": {"cancelledBeforeDecode": True, "originalBytesPreserved": True,
                                 "partialOutputAbsent": True},
-        "shared-native-text-link": {"representations": 5, "signedQueryPreserved": True, "contentTextSupported": True},
+        "shared-native-text-link": {"representations": 9, "signedQueryPreserved": True, "contentTextSupported": True, "facebookMediaLinksVerified": True, "instagramPhotoLinksVerified": True},
         "shared-native-text-precedence": {"typedURLPreferred": True, "textPreviewLoaded": False, "signedQueryPreserved": True},
         "shared-native-text-rejected": {"rejectedCases": 12, "lookalikeHostsRejected": True, "multipleLinksRejected": True},
         "shared-native-text-bounds": {"maximumTextBytes": 32768, "duplicatesCollapsed": True, "crossProviderAmbiguityRejected": True},
@@ -278,7 +280,7 @@ def local_evidence(run_directory, root):
     driver = json.loads((runtime / "driver-summary.json").read_text())
     native_log_path = runtime / "xcodebuild-browser-runtime.log"
     native_text = native_log_path.read_text(errors="replace")
-    native_summary = source_manifest.xctest_summary(native_text, 117, "native runtime")
+    native_summary = source_manifest.xctest_summary(native_text, 119, "native runtime")
     require_fields(driver, {
         "runID": manifest["runID"], "sourceTreeSHA256": manifest["sourceTreeSHA256"],
         "logSHA256": file_digest(native_log_path), "testSummary": native_summary,
@@ -308,7 +310,7 @@ def local_evidence(run_directory, root):
 
     verify_log = run_directory / "verify.log"
     verify_text = verify_log.read_text(errors="replace")
-    portable_summary = source_manifest.xctest_summary(verify_text, 177, "portable core")
+    portable_summary = source_manifest.xctest_summary(verify_text, 184, "portable core")
     if verify_text.count("** BUILD SUCCEEDED **") != 2:
         raise ValueError("Both the simulator and device compilation results are required in the current verification log.")
     return manifest, native_summary, portable_summary

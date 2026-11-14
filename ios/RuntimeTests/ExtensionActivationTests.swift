@@ -190,11 +190,19 @@ final class ExtensionActivationTests: XCTestCase {
     func testNativeAppPlainTextAndContentTextPreserveOneExactSocialLink() async throws {
         let x = "https://x.com/fixture/status/1234567890123456789?s=20&sig=fixture%2Bsource"
         let youtube = "https://youtu.be/AbCdEfGh123?si=fixture%2Bsource"
+        let facebook = "https://www.facebook.com/person/videos/title/123/?sig=fixture%2Bsource"
+        let photo = "https://www.facebook.com/photo/?fbid=321"
+        let post = "https://www.facebook.com/person/posts/pfbidFixture123/"
+        let instagram = "https://www.instagram.com/p/Fixture123/"
         let cases: [(String, String, NSSecureCoding)] = [
             (x, UTType.plainText.identifier, ("Shared post:\n" + x) as NSString),
             (youtube, UTType.text.identifier, ("Shared video: " + youtube) as NSString),
             (youtube, UTType.utf8PlainText.identifier, Data(("Video\n" + youtube).utf8) as NSData),
-            (x, UTType.plainText.identifier, try XCTUnwrap(("Post\n" + x).data(using: .utf16)) as NSData)
+            (x, UTType.plainText.identifier, try XCTUnwrap(("Post\n" + x).data(using: .utf16)) as NSData),
+            (facebook, UTType.plainText.identifier, ("Video: " + facebook) as NSString),
+            (photo, UTType.plainText.identifier, ("Photo: " + photo) as NSString),
+            (post, UTType.plainText.identifier, ("Post: " + post) as NSString),
+            (instagram, UTType.plainText.identifier, ("Photo: " + instagram) as NSString)
         ]
         for (expected, type, representation) in cases {
             let item = NSExtensionItem()
@@ -210,8 +218,9 @@ final class ExtensionActivationTests: XCTestCase {
             XCTFail("A content-text link must be supported without preview attachments."); return
         }
         XCTAssertEqual(result.absoluteString, youtube)
-        try attach(["fixtureOnly": true, "representations": 5, "signedQueryPreserved": true,
-                    "contentTextSupported": true], name: "shared-native-text-link")
+        try attach(["fixtureOnly": true, "representations": cases.count + 1, "signedQueryPreserved": true,
+                    "contentTextSupported": true, "facebookMediaLinksVerified": true,
+                    "instagramPhotoLinksVerified": true], name: "shared-native-text-link")
     }
 
     @MainActor

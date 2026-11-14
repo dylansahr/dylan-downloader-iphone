@@ -1,8 +1,10 @@
 import Foundation
 import Photos
+import ImageIO
+import UniformTypeIdentifiers
 
 enum PhotoLibrarySaveError: LocalizedError {
-    case unsupportedFormat, missingFile, permissionDenied, restricted, failed(String)
+    case unsupportedFormat, missingFile, permissionDenied, restricted, imageDecodeFailed, imageTooLarge, insufficientStorage, animatedImage, failed(String)
 
     var errorDescription: String? {
         switch self {
@@ -14,14 +16,22 @@ enum PhotoLibrarySaveError: LocalizedError {
             return "Allow Kimiko’s Downloader to add photos in Settings, then try Save to Photos again. The temporary original is available for another attempt."
         case .restricted:
             return "This device does not allow this app to add media to Photos. The original is retained privately for another attempt."
+        case .imageDecodeFailed:
+            return "This picture could not be decoded or converted to PNG. Its original file is still available for another attempt."
+        case .imageTooLarge:
+            return "This picture is too large to convert safely at full size. Its original file has been kept without resizing."
+        case .insufficientStorage:
+            return "There is not enough free storage to create this PNG. Its original file has been kept."
+        case .animatedImage:
+            return "This picture has animation or multiple pages. Automatic PNG conversion would lose them, so its original file has been kept."
         case .failed(let detail):
             return "Photos could not save this file. " + detail + " The temporary original is available for another attempt."
         }
     }
 }
 
-/// Imports the existing original resource. This path never renders an image,
-/// converts a GIF, re-encodes a video, or reads the user's Photos library.
+/// Keeps Photos-native originals unchanged. Other decodable still pictures
+/// (including WebP and AVIF) are staged as PNG. Videos and GIFs are not re-encoded.
 enum PhotoLibrarySaver {
     /// Format eligibility only, so callers can use the same rule before and
     /// after downloading. PhotoKit validates the completed resource on import.
@@ -34,7 +44,7 @@ enum PhotoLibrarySaver {
         try Task.checkCancellation()
         guard let type = resourceType(for: url) else { throw PhotoLibrarySaveError.unsupportedFormat }
         guard url.isFileURL else { throw PhotoLibrarySaveError.missingFile }
-        let staged = try await stageOriginal(url)
+        let staged = try await stageOriginal(url, type: type)
         defer { try? FileManager.default.removeItem(at: staged.directory) }
         try Task.checkCancellation()
 
@@ -54,7 +64,11 @@ enum PhotoLibrarySaver {
         }
 
         let identifier = PhotoSaveIdentifier()
-        let originalFilename = url.lastPathComponent
+        let originalFilename = staged.file.lastPathComponent
+        let imageType: String?
+        if type == .photo, let source = CGImageSourceCreateWithURL(staged.file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) {
+            imageType = CGImageSourceGetType(source) as String?
+        } else { imageType = nil }
         // No cancellation handler once this transaction begins: PhotoKit has
         // no cancellation API and may successfully import the resource.
         return try await withCheckedThrowingContinuation { continuation in
@@ -62,6 +76,7 @@ enum PhotoLibrarySaver {
                 let request = PHAssetCreationRequest.forAsset()
                 let options = PHAssetResourceCreationOptions()
                 options.originalFilename = originalFilename
+                options.uniformTypeIdentifier = imageType
                 options.shouldMoveFile = false
                 request.addResource(with: type, fileURL: staged.file, options: options)
                 identifier.set(request.placeholderForCreatedAsset?.localIdentifier)
@@ -79,12 +94,22 @@ enum PhotoLibrarySaver {
     private static func resourceType(for url: URL) -> PHAssetResourceType? {
         switch url.pathExtension.lowercased() {
         case "mp4", "m4v", "mov": return .video
-        case "gif", "jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "bmp", "webp": return .photo
-        default: return nil
+        case "gif", "jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "bmp", "webp", "avif": return .photo
+        default:
+            if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image),
+               (CGImageSourceCopyTypeIdentifiers() as? [String])?.contains(type.identifier) == true { return .photo }
+            // Opaque CDN names can still contain a readable picture. Inspect
+            // only completed local files; never fetch a remote image here.
+            guard url.isFileURL,
+                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true,
+                  let image = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+                  CGImageSourceGetType(image) != nil else { return nil }
+            return .photo
         }
     }
 
-    private static func stageOriginal(_ url: URL) async throws -> (directory: URL, file: URL) {
+    private static func stageOriginal(_ url: URL, type: PHAssetResourceType) async throws -> (directory: URL, file: URL) {
         let copy = Task.detached(priority: .userInitiated) { () throws -> (directory: URL, file: URL) in
             try Task.checkCancellation()
             let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
@@ -102,7 +127,11 @@ enum PhotoLibrarySaver {
                 do { try FileManager.default.linkItem(at: url, to: file) }
                 catch { try FileManager.default.copyItem(at: url, to: file) }
                 try Task.checkCancellation()
-                return (directory, file)
+                let prepared: URL
+                if type == .photo {
+                    prepared = try autoreleasepool { try PhotoImageCompatibility.prepare(file, in: directory) }
+                } else { prepared = file }
+                return (directory, prepared)
             } catch {
                 try? FileManager.default.removeItem(at: directory)
                 throw error
@@ -121,6 +150,64 @@ enum PhotoLibrarySaver {
         } catch {
             throw PhotoLibrarySaveError.failed(error.localizedDescription)
         }
+    }
+}
+
+enum PhotoImageCompatibility {
+    private static let nativeTypes: Set<String> = [UTType.jpeg.identifier, UTType.png.identifier,
+        UTType.gif.identifier, UTType.heic.identifier, UTType.heif.identifier,
+        UTType.tiff.identifier]
+
+    /// Called off the main actor, within a private staging folder. The input
+    /// stays intact, and only one still image is decoded at a time.
+    static func prepare(_ original: URL, in directory: URL) throws -> URL {
+        try Task.checkCancellation()
+        guard let source = CGImageSourceCreateWithURL(original as CFURL,
+                [kCGImageSourceShouldCache: false] as CFDictionary),
+              let sourceType = CGImageSourceGetType(source) as String? else { throw PhotoLibrarySaveError.imageDecodeFailed }
+        if nativeTypes.contains(sourceType) { return original }
+        let count = CGImageSourceGetCount(source)
+        guard count > 0 else { throw PhotoLibrarySaveError.imageDecodeFailed }
+        guard count == 1 else { throw PhotoLibrarySaveError.animatedImage }
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              width > 0, height > 0, width <= 24_000, height <= 24_000,
+              Int64(width) * Int64(height) <= 24_000_000 else { throw PhotoLibrarySaveError.imageTooLarge }
+        let requiredBytes = Int64(width) * Int64(height) * 8 + 16 * 1_024 * 1_024
+        if let free = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
+           free < requiredBytes { throw PhotoLibrarySaveError.insufficientStorage }
+        // Transform EXIF orientation at full source size. Never use an embedded
+        // thumbnail or crop a portrait to a sharing preview's dimensions.
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+            kCGImageSourceShouldCacheImmediately: true]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            throw PhotoLibrarySaveError.imageDecodeFailed
+        }
+        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        let swapsSides = (5...8).contains(orientation)
+        guard image.width == (swapsSides ? height : width), image.height == (swapsSides ? width : height) else {
+            throw PhotoLibrarySaveError.imageDecodeFailed
+        }
+        try Task.checkCancellation()
+        let preferred = directory.appendingPathComponent(original.deletingPathExtension().lastPathComponent + ".png")
+        let png = preferred == original ? directory.appendingPathComponent("Converted-" + UUID().uuidString + ".png") : preferred
+        guard !FileManager.default.fileExists(atPath: png.path) else { throw PhotoLibrarySaveError.imageDecodeFailed }
+        var complete = false
+        defer { if !complete { try? FileManager.default.removeItem(at: png) } }
+        guard let destination = CGImageDestinationCreateWithURL(png as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            throw PhotoLibrarySaveError.imageDecodeFailed
+        }
+        CGImageDestinationAddImage(destination, image, [kCGImagePropertyOrientation: 1] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { throw PhotoLibrarySaveError.imageDecodeFailed }
+        try Task.checkCancellation()
+        guard let check = CGImageSourceCreateWithURL(png as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetType(check) as String? == UTType.png.identifier,
+              CGImageSourceGetCount(check) == 1 else { throw PhotoLibrarySaveError.imageDecodeFailed }
+        complete = true
+        return png
     }
 }
 

@@ -511,7 +511,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         throw NSError(domain: "GIFShareFixture", code: 1)
     }
 
-    func testOriginalWebPPhotoKeepsItsFormatAndFullDimensionsInPhotos() async throws {
+    func testWebPPhotoSavesFullSizePNGAndKeepsItsOriginalFile() async throws {
         try await requireFixtureLibraryAccess()
         let directory = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -521,10 +521,92 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let identifier = try await PhotoLibrarySaver.save(file)
         let (asset, resource, returned) = try await readOriginal(identifier, type: .photo, directory: directory)
         XCTAssertEqual(asset.pixelWidth, 16); XCTAssertEqual(asset.pixelHeight, 24)
-        XCTAssertEqual(resource.originalFilename, file.lastPathComponent)
-        XCTAssertEqual(returned, original)
+        XCTAssertEqual(resource.originalFilename, "Full portrait fixture.png")
+        XCTAssertTrue(returned.starts(with: [0x89, 0x50, 0x4e, 0x47]))
+        XCTAssertEqual(try Data(contentsOf: file), original)
         report("photos-webp-full-frame", ["width": 16, "height": 24,
-            "originalBytesPreserved": true, "originalFilenamePreserved": true])
+            "sourceBytesPreserved": true, "convertedToPNG": true, "pngFilenameVerified": true])
+    }
+
+    @MainActor
+    func testFacebookAVIFPhotoShareSavesPNGAndClosesAfterPhotosSuccess() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let picture = try XCTUnwrap(Data(base64Encoded: "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUEAAAGGbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAACxpbG9jAAAAAEQAAAIAAQAAAAEAAAHDAAAALAACAAAAAQAAAa4AAAAVAAAAQmlpbmYAAAAAAAIAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAABppbmZlAgAAAAACAABhdjAxQWxwaGEAAAAAGmlyZWYAAAAAAAAADmF1eGwAAgABAAEAAADDaXBycAAAAJ1pcGNvAAAAFGlzcGUAAAAAAAAAEAAAABgAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBIAAAAAAAE2NvbHJuY2x4AAEADQAGgAAAAA5waXhpAAAAAAEIAAAADGF2MUOBABwAAAAAOGF1eEMAAAAAdXJuOm1wZWc6bXBlZ0I6Y2ljcDpzeXN0ZW1zOmF1eGlsaWFyeTphbHBoYQAAAAAeaXBtYQAAAAAAAAACAAEEAQKDBAACBAEFhgcAAABJbWRhdBIACgUYDT7sKjIKRAAAT7DzUL1aQBIACgg4DT7sICGg0jIeRAAA2mP7RvcZnz1WVRUUNbmS2SPbj5XhAq0lnzSQ"))
+        let remote = URL(string: "https://scontent.fixture.fbcdn.net/facebook-photo.avif?sig=unchanged%2Bvalue")!
+        let page = URL(string: "https://www.facebook.com/photo/?fbid=321")!
+        HLSFixtureURLProtocol.register(.data(picture, status: 200, headers: ["Content-Type": "image/avif"]), for: remote)
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: page as NSURL, typeIdentifier: UTType.url.identifier)]
+        let controller = ActionViewController()
+        let ending = ShareRequestEndingContext()
+        controller.fixtureSharedItems = [item]
+        controller.fixtureEndingContext = ending
+        controller.fixturePreviewLoader = { _ in nil }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HLSFixtureURLProtocol.self]
+        controller.fixtureSessionConfiguration = configuration
+        controller.fixtureSharedLinkLookup = { url in
+            let object: [String: Any] = ["__typename": "Photo", "id": "321",
+                "image": ["uri": remote.absoluteString, "width": 16, "height": 24]]
+            let html = "<script type='application/json'>" + String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self) + "</script>"
+            let candidates = MediaDiscovery.candidates(in: html, pageURL: url, requestedURL: url)
+            return try SharedLinkDiscovery.result(from: candidates, requestedURL: url)
+        }
+        controller.loadViewIfNeeded()
+        let save = try shareButton("SafariDownloadPrimary", in: controller.view)
+        let deadline = Date().addingTimeInterval(30)
+        while !save.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(save.isEnabled)
+        save.sendActions(for: .touchUpInside)
+        while ending.completions == 0, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(ending.completions, 1)
+        let identifier = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
+        let (asset, resource, returned) = try await readOriginal(identifier, type: .photo, directory: fixture.directory)
+        XCTAssertEqual(asset.pixelWidth, 16); XCTAssertEqual(asset.pixelHeight, 24)
+        XCTAssertTrue(resource.originalFilename.hasSuffix(".png"))
+        let decoded = try XCTUnwrap(CGImageSourceCreateWithData(returned as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetType(decoded) as String?, UTType.png.identifier)
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(decoded, 0, nil))
+        var pixels = [UInt8](repeating: 0, count: 16 * 24 * 4)
+        try pixels.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 16, height: 24,
+                bitsPerComponent: 8, bytesPerRow: 16 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 24))
+        }
+        let alpha = stride(from: 3, to: pixels.count, by: 4).map { pixels[$0] }
+        XCTAssertTrue(alpha.contains(0)); XCTAssertTrue(alpha.contains(255))
+        report("photos-avif-share-png", ["width": 16, "height": 24, "pngResourceVerified": true,
+            "exactPhotoLookup": true, "closedAfterPhotosSuccess": true, "alphaPreserved": true])
+    }
+
+    func testOtherStillImagesConvertAndAnimatedOrBrokenImagesKeepTheirOriginals() async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bmp = try XCTUnwrap(Data(base64Encoded: "Qk02BgAAAAAAADYAAAAoAAAAEAAAABgAAAABACAAAAAAAAAGAADEDgAAxA4AAAAAAAAAAAAARrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/8B4U//AeFP/wHhT/8B4U/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA//AeFP/wHhT/8B4U//AeFP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP/wHhT/8B4U//AeFP/wHhT/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/8B4U//AeFP/wHhT/8B4U/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA//AeFP/wHhT/8B4U//AeFP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/xQK3AAUCtwAFArcABQK3ABGtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP8UCtwAFArcABQK3AAUCtwARrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/FArcABQK3AAUCtwAFArcAEa0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/xQK3AAUCtwAFArcABQK3ABGtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP8UCtwAFArcABQK3AAUCtwARrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/RrQA/0a0AP9GtAD/"))
+        let bitmap = directory.appendingPathComponent("picture.opaque")
+        try bmp.write(to: bitmap)
+        XCTAssertTrue(PhotoLibrarySaver.canSave(bitmap))
+        let converted = try PhotoImageCompatibility.prepare(bitmap, in: directory)
+        XCTAssertEqual(converted.pathExtension, "png")
+        XCTAssertTrue(try Data(contentsOf: converted).starts(with: [0x89, 0x50, 0x4e, 0x47]))
+        XCTAssertEqual(try Data(contentsOf: bitmap), bmp)
+        let animation = try XCTUnwrap(Data(base64Encoded: "UklGRqQAAABXRUJQVlA4WAoAAAASAAAADwAAFwAAQU5JTQYAAAAAAAAAAABBTk1GSAAAAAAAAAAAAA8AABcAAFAAAAJWUDhMLwAAAC8PwAUQFyAQSOKdb9ihEAgk0Q075fwHrB0Ism0uWcmJXiGi/zF8AAAAAAAAAHQDAEFOTUYoAAAAAAAAAAAADwAAFwAAeAAAAFZQOEwPAAAALw/ABQAHENH//gciov8BAA=="))
+        let animated = directory.appendingPathComponent("animation.webp")
+        try animation.write(to: animated)
+        do { _ = try await PhotoLibrarySaver.save(animated); XCTFail("An animated WebP must not be flattened to one PNG.") }
+        catch PhotoLibrarySaveError.animatedImage {}
+        XCTAssertEqual(try Data(contentsOf: animated), animation)
+        let broken = directory.appendingPathComponent("broken.avif")
+        let invalid = Data("This is not an image".utf8)
+        try invalid.write(to: broken)
+        do { _ = try await PhotoLibrarySaver.save(broken); XCTFail("A corrupt image cannot be claimed as saved.") }
+        catch PhotoLibrarySaveError.imageDecodeFailed {}
+        XCTAssertEqual(try Data(contentsOf: broken), invalid)
+        report("photos-png-conversion-policy", ["otherStillFormatConverted": true,
+            "animationNotFlattened": true, "brokenInputRejected": true, "originalsUnchanged": true])
     }
 
     private func requireFixtureLibraryAccess() async throws {
