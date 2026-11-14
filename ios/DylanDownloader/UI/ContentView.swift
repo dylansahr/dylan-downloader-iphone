@@ -134,7 +134,7 @@ private struct AddLinkView: View {
                         .buttonStyle(DDPrimaryButtonStyle())
                     } else if let postURL = failedReelURL {
                         Button { openBrowser(postURL) } label: {
-                            Label("Open Reel in Safari", systemImage: "globe")
+                            Label("Open Reel in browser", systemImage: "globe")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(DDPrimaryButtonStyle())

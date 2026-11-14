@@ -58,7 +58,7 @@
     "DylanDownloader/Info.plist": "f1e0c093c1e7a923c70504a395d9d8e7bb4ebf1d17cd8d58df2c70656813d903",
     "DylanDownloader/PrivacyInfo.xcprivacy": "1f6f874af40281c950f0d9a5296ca9d39a0ddfe6d412fe0a7cd1a13fd393f9f7",
     "DylanDownloader/Resources/SafariMedia.js": "4086fb195b678dcb0dcb2a3ecad7d8bb825f5c314086551353237796bc237eb6",
-    "DylanDownloader/UI/ContentView.swift": "b3e080a8756c52cb13113dbb10128919b6abea570344d02e4ce3d6fe84ed9c5e",
+    "DylanDownloader/UI/ContentView.swift": "b081782aa93b52626feb84618402502f61051461a85e42670a78f2c07f1f4c85",
     "DylanDownloader/UI/DownloadListView.swift": "edc69aba3b46dd36b8c015a3eda71723a7afc83004911afed7b7ce48bea87ade",
     "DylanDownloader/UI/MediaBrowserView.swift": "46c4feeea0093a281fab0dd368391f094236524e4d638dc9affb369de98567ac",
     "DylanDownloader/UI/SafariDownloadHelp.swift": "e114d59cf607c35bf81d39488dc0bfedddb1951d2b8586b06149b6bebfb30ba9",
@@ -127,5 +127,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "5090be2de392d51b6ee61be3c372ed972ea85c766988075250108712e8e711f9"
   },
-  "sourceTreeSHA256": "336344987d2fefdcd913d6a6e1c9a739d77691edd3729c22413e7d7c8cb0cbea"
+  "sourceTreeSHA256": "041d469e9e3d4b41c821c4ab43d340ef0a69c1be0366cebdaa9b5abf84826335"
 }
