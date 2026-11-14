@@ -424,7 +424,7 @@ def main():
         "native HLS VOD assembly with separate audio and compressed-video sample preservation",
         "nonzero-origin HLS with B frames, fractional FPS, encoded audio/video preservation and sample timing comparisons",
         "native X/YouTube text-share intake and transfer/controller cancellation and retry fixtures",
-        "historical main-app WebKit diagnostic; the main app retains its Safari route",
+        "historical main-app WebKit diagnostic; optional main-app browser recovery now opens the default browser",
         "owned Share-post WebKit readiness diagnostic in the iOS simulator; no live X authentication or download tested",
         "native Photos original GIF and MP4 resource byte and filename roundtrips",
         "native Photos pre-commit cancellation and duplicate-save UI state",

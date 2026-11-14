@@ -125,7 +125,7 @@
     "scripts/validate_project.py": "a378f438d2f162bee947dffa949f46cc3656c51f4fe0068a09e301c4d9829ec1",
     "scripts/verify.sh": "be2b080d93e2269492ae50ee7b964791dc5ed4654feff7bceba8184497eaa1b8",
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
-    "scripts/write_build_record.py": "5090be2de392d51b6ee61be3c372ed972ea85c766988075250108712e8e711f9"
+    "scripts/write_build_record.py": "9fd43133ad0aa991110b11d1f4e82a2e91cf5589121bb6e2e6653130fe7d882b"
   },
-  "sourceTreeSHA256": "041d469e9e3d4b41c821c4ab43d340ef0a69c1be0366cebdaa9b5abf84826335"
+  "sourceTreeSHA256": "40e753ce9df0c07d5abf7891fb96b9b92e5dbcb776557b7d25379f9a0f64fffd"
 }
