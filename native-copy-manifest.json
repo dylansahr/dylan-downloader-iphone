@@ -83,7 +83,7 @@
     "PermissionUITests/PhotosPermissionUITests.swift": "5bb47b2a3a9e9b8032970b22f87154f7654edae2554de060a28e8a7b7e15e524",
     "README.md": "68d296e6e008102047d33a67a7df97892fc3a3006c427b77c5a2b0b5e69d2757",
     "RuntimeSupport/PhotosPermissionFixture.swift": "2724351bef60f53a88600f03702078146e759527700dd26139d99c0019bc7331",
-    "RuntimeTests/BrowserRuntimeTests.swift": "7f34c3a994ebd7a6044c21012f4cba9210e67384df779b232bb0fb7f10679075",
+    "RuntimeTests/BrowserRuntimeTests.swift": "9b7e1e7db1e362dc70027388d2bb471fd2c657d7a2a207e135739a0401911302",
     "RuntimeTests/ExperienceIntegrationTests.swift": "6434af2509cd1348699aa3d7baf825608f064df42a99d9db9e0923781379dd24",
     "RuntimeTests/ExtensionActivationTests.swift": "4e25715411454d06a3076652e4818d267898dfafd6848dd03ca41d845cc40e81",
     "RuntimeTests/HLSVariableFixtureMedia.swift": "eb60bebd06734fe8079f3b57a931eba60ebe00eb2d03fce15f0d16de6efb5f57",
@@ -127,5 +127,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "9fd43133ad0aa991110b11d1f4e82a2e91cf5589121bb6e2e6653130fe7d882b"
   },
-  "sourceTreeSHA256": "40e753ce9df0c07d5abf7891fb96b9b92e5dbcb776557b7d25379f9a0f64fffd"
+  "sourceTreeSHA256": "93ab2169af2f14bd346955e9d33fdf4c805f9210aa9edeea7eeaade87b2d01fc"
 }

@@ -1186,7 +1186,10 @@ final class XStreamDiscoveryRuntimeTests: XCTestCase {
     private func load(_ browser: RuntimeBrowser, player: String, head: String = "") async {
         let previous = browser.recorder.commits
         browser.webView.loadHTMLString("<!doctype html><html><head><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; script-src 'unsafe-inline'\">\(head)</head><body><main>CONTROLLED VIDEO FIXTURE</main><article><a href='/fixture/status/123456789'><time>Selected post</time></a>\(player)</article></body></html>", baseURL: page)
-        let committed = await browser.waitUntil(timeout: 10) { browser.recorder.commits > previous && !browser.webView.isLoading }
+        // A fresh WebContent process can take more than 30 seconds to launch
+        // on a busy CI simulator. Wait for this exact document to commit and
+        // finish; keep all source/poster assertions and a finite startup limit.
+        let committed = await browser.waitUntil(timeout: 45) { browser.recorder.commits > previous && !browser.webView.isLoading }
         XCTAssertTrue(committed, "The isolated fixture document must finish loading before scanning.")
     }
 
