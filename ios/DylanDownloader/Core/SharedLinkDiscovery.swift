@@ -99,7 +99,7 @@ enum SharedLinkDiscovery {
                       host.hasSuffix(".cdninstagram.com") || host.hasSuffix(".fbcdn.net") else { return nil }
             } else if let requestedReelID {
                 guard let source = candidate.sourcePageURL,
-                      MediaDiscovery.instagramReelID(for: source) == requestedReelID,
+                      InstagramPostDiscovery.mediaID(for: source) == requestedReelID,
                       let video = MediaDiscovery.reelCandidates(in: [candidate], pageURL: requested).first else { return nil }
                 candidate = video
             } else if let source = candidate.sourcePageURL {

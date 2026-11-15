@@ -92,7 +92,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let bothButton = UIButton(type: .system)
     private let batchButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
-    private let optionsButton = UIButton(type: .system)
     private let extraActions = UIStackView()
 
     override func viewDidLoad() {
@@ -146,13 +145,14 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         scroll.addSubview(stack)
         extraActions.axis = .vertical
         extraActions.spacing = 4
-        for button in [bothButton, batchButton, detailsButton, diagnosticsButton, closeButton] {
+        for button in [batchButton, detailsButton, diagnosticsButton, closeButton] {
             extraActions.addArrangedSubview(button)
         }
         extraActions.isHidden = true
-        let mainRow = UIStackView(arrangedSubviews: [primary, gifButton, optionsButton])
-        mainRow.distribution = .fillEqually
-        mainRow.spacing = 4
+        let mainRow = UIStackView(arrangedSubviews: [primary, gifButton, bothButton])
+        mainRow.axis = .vertical
+        mainRow.distribution = .fill
+        mainRow.spacing = 8
         let actions = UIStackView(arrangedSubviews: [mainRow, extraActions])
         actions.axis = .vertical
         actions.spacing = 4
@@ -242,10 +242,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         closeButton.configuration = closeConfiguration
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         closeButton.accessibilityIdentifier = "SafariDownloadClose"
-        optionsButton.configuration = closeConfiguration
-        optionsButton.configuration?.title = "More"
-        optionsButton.accessibilityIdentifier = "SafariMoreOptions"
-        optionsButton.addTarget(self, action: #selector(toggleOptions), for: .touchUpInside)
         detailsLabel.font = .preferredFont(forTextStyle: .footnote)
         detailsLabel.textColor = muted
         detailsLabel.numberOfLines = 0
@@ -278,7 +274,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         previewImage.isHidden = true
         lastSaveError = nil
         extraActions.isHidden = true
-        optionsButton.configuration?.title = "More"
         showDetails = false
         lookup?.cancel()
         let operationID = UUID()
@@ -602,7 +597,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             gifButton.isEnabled = false
             bothButton.isEnabled = false
             closeButton.isEnabled = false
-            optionsButton.isEnabled = false
             isModalInPresentation = false
             return
         }
@@ -646,6 +640,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         }
         bothButton.isHidden = gifButton.isHidden || originalVideoSavedForGIF
         bothButton.isEnabled = gifButton.isEnabled
+        // Video choices show exactly these three save actions. Recovery and
+        // cancellation controls remain available when needed, and photo
+        // selections retain the original-file batch controls.
+        extraActions.isHidden = convertibleVideo && (stage == .choices || stage == .ready)
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
             stage == .empty ? (sharedPostURL == nil ? "Check shared link again" : "Open X in Kimiko") : stage == .failed ? "Try download again" :
             stage == .ready ? (selectedCandidate?.isVideoAnimation == true ? (selectedCandidate?.originalSaveTitle ?? "Save original to Photos") : "Save original to Photos") : hasCoverChoices && selectedAssetIndices.count > 1 ? "Save selected to Photos" : (selectedCandidate?.originalSaveTitle ?? "Save to Photos")
@@ -719,13 +717,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         else if stage == .choices || stage == .failed {
             startSelectedDownload(saveToPhotos: true, asGIF: true, withOriginalVideo: true)
         }
-    }
-
-    @objc private func toggleOptions() {
-        extraActions.isHidden.toggle()
-        optionsButton.configuration?.title = "More"
-        if extraActions.isHidden { showDetails = false }
-        updateControls()
     }
 
     @objc private func toggleDetails() { showDetails.toggle(); updateControls() }

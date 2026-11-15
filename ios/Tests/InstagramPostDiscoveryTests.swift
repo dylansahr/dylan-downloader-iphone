@@ -59,4 +59,55 @@ final class InstagramPostDiscoveryTests: XCTestCase {
         XCTAssertTrue(InstagramPostDiscovery.candidates(in: [media(variants: [["url": "https://evil.test/original.jpg"]])], for: page).isEmpty)
         XCTAssertTrue(InstagramPostDiscovery.candidates(in: [media(variants: [["url": full + "&stp=c0.240.1440.1440a_dst-webp_s640x640"]])], for: page).isEmpty)
     }
+
+    func testReelReadsExactPolarisLoggedOutVideoInsteadOfItsCoverOrRecommendations() throws {
+        let reel = URL(string: "https://www.instagram.com/reel/DfxY5MAhjYE/")!
+        let mp4 = "https://scontent-fixture.cdninstagram.com/video.mp4?sig=keep%2Bvalue&literal=one&amp;two"
+        let video: [String: Any] = ["code": "DfxY5MAhjYE", "media_type": 2,
+            "image_versions2": ["candidates": [["url": full]]],
+            "video_versions": [["type": 101, "url": mp4], ["type": 102, "url": mp4]]]
+        let root: [String: Any] = ["require": [["__bbox": ["result": ["data": [
+            "xig_polaris_media": ["__typename": "XIGPolarisVideoMedia", "code": "DfxY5MAhjYE",
+                "if_not_gated_logged_out": video]]]]]], "recommended": media("OtherReel")]
+        let html = "<meta property='og:image' content='\(full)'><script type='application/json'>"
+            + String(decoding: try JSONSerialization.data(withJSONObject: root), as: UTF8.self) + "</script>"
+        let found = MediaDiscovery.candidates(in: html, pageURL: reel, requestedURL: reel)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.url.absoluteString, mp4)
+        XCTAssertEqual(found.first?.kind, .video)
+        XCTAssertEqual(try SharedLinkDiscovery.result(from: found, requestedURL: reel).candidates.first?.url.absoluteString, mp4)
+    }
+
+    func testVideoURLOnlyPostsAndReelAliasesKeepTheirExactSource() throws {
+        let reel = URL(string: "https://www.instagram.com/reels/ExactPost/")!
+        let node: [String: Any] = ["shortcode": "ExactPost", "video_url": "https://scontent-fixture.cdninstagram.com/original.mp4?sig=keep%2Bvalue"]
+        let html = try markup(node)
+        XCTAssertEqual(MediaDiscovery.candidates(in: html, pageURL: reel).first?.kind, .video)
+        let found = MediaDiscovery.candidates(in: html, pageURL: page, requestedURL: reel)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(try SharedLinkDiscovery.result(from: found, requestedURL: reel).candidates.first?.kind, .video)
+        XCTAssertTrue(MediaDiscovery.candidates(in: html,
+            pageURL: URL(string: "https://www.instagram.com/reel/Other/")!, requestedURL: reel).isEmpty)
+    }
+
+    func testReelCannotUsePhotoMetadataOrAnImageMasqueradingAsVideo() {
+        let reel = URL(string: "https://www.instagram.com/reel/ExactPost/")!
+        XCTAssertTrue(InstagramPostDiscovery.candidates(in: [media()], for: reel).isEmpty)
+        for raw in [full, "https://evil.test/video.mp4", "https://cdninstagram.com.evil.test/video.mp4"] {
+            let node: [String: Any] = ["code": "ExactPost", "media_type": 2, "video_versions": [["url": raw]]]
+            XCTAssertTrue(InstagramPostDiscovery.candidates(in: [node], for: reel).isEmpty)
+        }
+    }
+
+    func testReelBrowserSnapshotPrefersOwnedMetadataOverUnrelatedGenericVideo() throws {
+        let reel = URL(string: "https://www.instagram.com/reel/ExactPost/")!
+        let signed = "https://scontent-fixture.cdninstagram.com/owned.mp4?sig=a%2Bb"
+        let node: [String: Any] = ["code": "ExactPost", "media_type": 2, "video_versions": [["url": signed]]]
+        let payload: [String: Any] = ["version": 1, "pageURL": reel.absoluteString,
+            "title": "Fixture", "mode": "instagramReel", "capped": false,
+            "items": [["url": "https://cdn.example.test/other.mp4", "kind": "video"]], "instagramMedia": [node]]
+        let result = try PageMediaDiscovery.parse(payload)
+        XCTAssertEqual(result.candidates.count, 1)
+        XCTAssertEqual(result.candidates.first?.url.absoluteString, signed)
+    }
 }

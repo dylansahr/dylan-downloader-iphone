@@ -20,8 +20,12 @@ enum InstagramPostDiscovery {
         return String(parts[1])
     }
 
+    static func mediaID(for url: URL) -> String? {
+        postID(for: url) ?? MediaDiscovery.instagramReelID(for: url)
+    }
+
     static func candidates(in html: String, for pageURL: URL) -> [MediaCandidate] {
-        guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes, postID(for: pageURL) != nil,
+        guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes, mediaID(for: pageURL) != nil,
               let regex = try? NSRegularExpression(pattern: #"(?is)<script\b[^>]*\btype\s*=\s*["']application/(?:ld\+)?json["'][^>]*>(.*?)</script\s*>"#) else { return [] }
         var nodes: [[String: Any]] = []
         let matches = regex.matches(in: html, range: NSRange(html.startIndex..., in: html)).prefix(60)
@@ -35,7 +39,7 @@ enum InstagramPostDiscovery {
     }
 
     static func mediaNodes(in root: Any, for pageURL: URL) -> [[String: Any]] {
-        guard let id = postID(for: pageURL) else { return [] }
+        guard let id = mediaID(for: pageURL) else { return [] }
         var remaining = 50_000
         var nodes: [[String: Any]] = []
         func walk(_ value: Any, _ depth: Int) {
@@ -43,7 +47,7 @@ enum InstagramPostDiscovery {
             remaining -= 1
             if let node = value as? [String: Any] {
                 if (node["code"] as? String ?? node["shortcode"] as? String) == id,
-                   node["image_versions2"] != nil || node["display_resources"] != nil || node["carousel_media"] != nil || node["edge_sidecar_to_children"] != nil || node["video_versions"] != nil {
+                   node["image_versions2"] != nil || node["display_resources"] != nil || node["carousel_media"] != nil || node["edge_sidecar_to_children"] != nil || node["video_versions"] != nil || node["video_url"] != nil {
                     nodes.append(node)
                     return
                 }
@@ -57,7 +61,7 @@ enum InstagramPostDiscovery {
     }
 
     static func candidates(in nodes: [[String: Any]], for pageURL: URL) -> [MediaCandidate] {
-        guard let id = postID(for: pageURL) else { return [] }
+        guard let id = mediaID(for: pageURL) else { return [] }
         var output: [MediaCandidate] = [], seen = Set<String>()
         for node in nodes.prefix(40) {
             guard (node["code"] as? String ?? node["shortcode"] as? String) == id else { continue }
@@ -66,6 +70,8 @@ enum InstagramPostDiscovery {
             guard items.count <= 20 else { continue }
             for (index, item) in items.enumerated() {
                 let video = item["is_video"] as? Bool == true || (item["media_type"] as? NSNumber)?.intValue == 2
+                    || item["video_versions"] != nil || item["video_url"] != nil
+                if MediaDiscovery.isInstagramReelURL(pageURL), !video { continue }
                 let dimensions = item["dimensions"] as? [String: Any] ?? [:]
                 let originalW = number(item["original_width"] ?? dimensions["width"])
                 let originalH = number(item["original_height"] ?? dimensions["height"])
@@ -77,7 +83,7 @@ enum InstagramPostDiscovery {
                 var best: (url: URL, score: Int64, width: Int?, height: Int?)?
                 for version in versions.prefix(100) {
                     guard let raw = version["url"] as? String ?? version["src"] as? String,
-                          let url = trustedURL(raw), video || !isCropped(url) else { continue }
+                          let url = trustedURL(raw), (video ? MediaDiscovery.kind(for: url) == .video : !isCropped(url)) else { continue }
                     var width = number(version["width"] ?? version["config_width"])
                     var height = number(version["height"] ?? version["config_height"])
                     let stp = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "stp" }?.value

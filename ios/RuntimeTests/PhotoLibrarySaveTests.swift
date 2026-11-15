@@ -319,9 +319,6 @@ final class PhotoLibrarySaveTests: XCTestCase {
             let deadline = Date().addingTimeInterval(30)
             while (both.isHidden || !both.isEnabled), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertFalse(both.isHidden); XCTAssertTrue(both.isEnabled)
-            let options = try shareButton("SafariMoreOptions", in: controller.view)
-            XCTAssertTrue(both.superview?.isHidden == true)
-            options.sendActions(for: .touchUpInside)
             XCTAssertFalse(both.superview?.isHidden == true)
             both.sendActions(for: .touchUpInside)
             let done = try shareButton("SafariDownloadClose", in: controller.view)
@@ -481,6 +478,12 @@ final class PhotoLibrarySaveTests: XCTestCase {
             ], mode: .generic, explanation: "Two original files", capped: false)
         }
         controller.loadViewIfNeeded()
+        let choiceDeadline = Date().addingTimeInterval(20)
+        while (try? shareButton("SafariMediaChoice1", in: controller.view)) == nil, Date() < choiceDeadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let imageChoice = try shareButton("SafariMediaChoice1", in: controller.view)
+        imageChoice.sendActions(for: .touchUpInside)
         let all = try shareButton("SafariSaveAll", in: controller.view)
         let deadline = Date().addingTimeInterval(25)
         while all.isHidden, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
@@ -607,6 +610,49 @@ final class PhotoLibrarySaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: broken), invalid)
         report("photos-png-conversion-policy", ["otherStillFormatConverted": true,
             "animationNotFlattened": true, "brokenInputRejected": true, "originalsUnchanged": true])
+    }
+
+    @MainActor
+    func testInstagramReelMetadataDownloadsMP4AndClosesAfterPhotosSuccess() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let movie = try await fixture.download()
+        let original = try Data(contentsOf: movie)
+        let remote = URL(string: "https://scontent-fixture.cdninstagram.com/reel-photos.mp4?sig=keep%2Bvalue")!
+        let page = URL(string: "https://www.instagram.com/reel/DfxY5MAhjYE/")!
+        HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: page as NSURL, typeIdentifier: UTType.url.identifier)]
+        let controller = ActionViewController()
+        let ending = ShareRequestEndingContext()
+        controller.fixtureEndingContext = ending
+        controller.fixtureSharedItems = [item]
+        controller.fixturePreviewLoader = { _ in nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HLSFixtureURLProtocol.self]
+        controller.fixtureSessionConfiguration = config
+        controller.fixtureSharedLinkLookup = { url in
+            let video: [String: Any] = ["code": "DfxY5MAhjYE", "media_type": 2, "video_versions": [["url": remote.absoluteString]]]
+            let root: [String: Any] = ["data": ["xig_polaris_media": ["code": "DfxY5MAhjYE", "if_not_gated_logged_out": video]]]
+            let html = "<script type='application/json'>" + String(decoding: try JSONSerialization.data(withJSONObject: root), as: UTF8.self) + "</script>"
+            return try SharedLinkDiscovery.result(from: MediaDiscovery.candidates(in: html, pageURL: url, requestedURL: url), requestedURL: url)
+        }
+        controller.loadViewIfNeeded()
+        let save = try shareButton("SafariDownloadPrimary", in: controller.view)
+        let deadline = Date().addingTimeInterval(30)
+        while !save.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(save.configuration?.title, "Video")
+        XCTAssertTrue(save.isEnabled)
+        save.sendActions(for: .touchUpInside)
+        while ending.completions == 0, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(ending.completions, 1)
+        let identifier = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
+        let (_, resource, returned) = try await readOriginal(identifier, type: .video, directory: fixture.directory)
+        XCTAssertTrue(resource.originalFilename.hasSuffix(".mp4"))
+        XCTAssertEqual(returned, original)
+        report("instagram-reel-photos", ["exactReelMatched": true, "MP4BytesUnchanged": true,
+            "photosSaved": true, "closedAfterPhotosSuccess": true])
     }
 
     private func requireFixtureLibraryAccess() async throws {

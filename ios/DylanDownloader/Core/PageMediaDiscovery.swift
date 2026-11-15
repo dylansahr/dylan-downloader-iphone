@@ -200,6 +200,11 @@ enum PageMediaDiscovery {
             let nodes = payload["instagramMedia"] as? [[String: Any]] ?? []
             guard nodes.count <= 40 else { throw PageMediaDiscoveryError.invalidPayload }
             candidates = InstagramPostDiscovery.candidates(in: nodes, for: pageURL)
+        } else if MediaDiscovery.isInstagramReelURL(pageURL) {
+            let nodes = payload["instagramMedia"] as? [[String: Any]] ?? []
+            guard nodes.count <= 40 else { throw PageMediaDiscoveryError.invalidPayload }
+            let scoped = InstagramPostDiscovery.candidates(in: nodes, for: pageURL).filter { $0.kind == .video }
+            candidates = scoped.isEmpty ? parseGenericRows(rows, pageURL: pageURL, reelOnly: true) : scoped
         } else {
             candidates = parseGenericRows(rows, pageURL: pageURL,
                                           reelOnly: mode == .instagramReel || MediaDiscovery.isSnapchatVideoURL(pageURL) || MediaDiscovery.isFacebookVideoURL(pageURL))

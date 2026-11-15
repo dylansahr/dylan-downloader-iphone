@@ -254,12 +254,13 @@ private struct AddLinkView: View {
                     .foregroundStyle(DDTheme.muted)
             }
             if selectedCandidates.count == 1, let candidate = selectedCandidates.first, candidate.canConvertToGIF {
-                HStack(spacing: 10) {
+                VStack(spacing: 10) {
                     Button("Video") { queueCandidates([candidate]) }
                         .buttonStyle(DDPrimaryButtonStyle())
                     Button("GIF") { queueCandidates([candidate], asGIF: true) }
                         .buttonStyle(DDSecondaryButtonStyle())
-                    moreActions.buttonStyle(DDSecondaryButtonStyle())
+                    Button("Video + GIF") { queueCandidates([candidate], asGIF: true, withOriginalVideo: true) }
+                        .buttonStyle(DDSecondaryButtonStyle())
                 }
             } else {
                 Button {
@@ -269,20 +270,8 @@ private struct AddLinkView: View {
                 }
                 .buttonStyle(DDPrimaryButtonStyle())
                 .disabled(selectedCandidates.isEmpty)
-                moreActions
             }
 
-        }
-    }
-
-    private var moreActions: some View {
-        Menu {
-            if selectedCandidates.count == 1, let candidate = selectedCandidates.first, candidate.canConvertToGIF {
-                Button("Video + GIF") { queueCandidates([candidate], asGIF: true, withOriginalVideo: true) }
-            }
-            Button("Open in browser", systemImage: "globe") { openBrowser(inspectedURL) }
-        } label: {
-            Text("More")
         }
     }
 

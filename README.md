@@ -1,13 +1,13 @@
-# Kimiko’s Downloader 0.1.32 (33)
+# Kimiko’s Downloader 0.1.38 (39)
 
-GIF-style animations delivered as MP4 now show their actual source format. Save original animation (MP4) preserves the supplied file, Save as GIF creates an animated image, and Save MP4 + GIF saves both formats. Actual GIF sources remain images. Video and cover selections remain independent.
+Prepared update for Instagram Reel downloads and simpler save controls.
 
-If a Facebook Reel page omits the video source, the app checks Facebook’s public embedded player for the exact Reel. It parses bounded JSON data without executing page scripts, requires matching video IDs and approved media hosts, and prefers a complete HD MP4 with SD as a fallback. The earlier reported Reel exposed a complete 720×1280 H.264/AAC file through this route. Private, restricted or non-embeddable Reels can still fail. No login or cookies are imported, and covers are never saved as the requested video.
+- Reads the selected Instagram Reel’s public media metadata, including the current nested Polaris video format and video-URL-only posts. Keeps signed video addresses unchanged, rejects cover images as video, and ignores metadata from other posts.
+- Shows Video, GIF, and Video + GIF as three full-width vertical actions in the main app and Share screen. Removes More. Combined saving still creates two separate Photos assets, closes after both saves succeed, and retains GIF-only retry after the video was already saved.
+- Retains PNG compatibility, system Paste, Add Link navigation, and the previous download checks.
 
-The Apple build passed 114 native simulator tests and 165 core tests, with zero failures or skips, plus separate Photos permission preparation. Tests verify the GIF format choices, animated GIF resource readback, exact-Reel and signed-source validation, MP4 and audio preservation through Photos, and independent cover selection. The live public MP4 was verified separately; physical iPhone host-app invocation was not tested.
+The supplied Reel DfxY5MAhjYE was checked with the app’s anonymous request headers. Its exposed MP4 downloaded successfully: 413,391 bytes, H.264 video at 648×1152, AAC audio, about 6.38 seconds. No account session or third-party downloader was used. Live signed URLs and page content are not committed.
 
-The X public-post fallback, Safari finalization, batch saves, long GIF conversion, explicit Paste and localized Home Screen spacing are retained.
+Local project/configuration, JavaScript syntax, source-integrity checks and the scoped JavaScript scanner against the returned page passed. The Mac build is configured to require 188 portable core tests and 121 native simulator tests, plus separate Photos permission preparation. These new Apple tests have not run yet; an IPA is published only after the complete gate succeeds. Physical iPhone host-app invocation remains untested.
 
-Verified source: `84ba1d8a921b79bc1eed50c3a9b47f21a62c07a9`.
-
-Build: https://github.com/Fureason/dylan-downloader-iphone/actions/runs/42534605078
+Build branch: `build/kimiko-0.1.38`. Use the existing AltStore setup for the unsigned IPA and retain both embedded extensions.

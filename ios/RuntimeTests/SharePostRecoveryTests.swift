@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// HTML and injected public lookup. No real X account or host app is used.
 final class SharePostRecoveryTests: XCTestCase {
     @MainActor
-    func testVideoGIFAndMoreAreMainActionsWithCombinedSaveUnderMore() async throws {
+    func testVideoGIFAndCombinedSaveAreThreeVisibleVerticalActions() async throws {
         let controller = makeController(browserFixture: SharePostRecoveryBrowserFixture())
         controller.fixtureSharedLinkLookup = { url in
             PageMediaResult(pageURL: url, candidates: [MediaCandidate(url: self.mediaURL,
@@ -18,26 +18,26 @@ final class SharePostRecoveryTests: XCTestCase {
         let video = try button("SafariDownloadPrimary", in: controller.view)
         try await waitUntil { video.isEnabled }
         let gif = try button("SafariSaveAsGIF", in: controller.view)
-        let more = try button("SafariMoreOptions", in: controller.view)
         let both = try button("SafariSaveVideoAndGIF", in: controller.view)
         let row = try XCTUnwrap(video.superview as? UIStackView)
+        XCTAssertEqual(row.axis, .vertical)
         XCTAssertEqual(row.arrangedSubviews.compactMap(\.accessibilityIdentifier),
-            ["SafariDownloadPrimary", "SafariSaveAsGIF", "SafariMoreOptions"])
+            ["SafariDownloadPrimary", "SafariSaveAsGIF", "SafariSaveVideoAndGIF"])
         XCTAssertEqual(video.configuration?.title, "Video")
         XCTAssertEqual(gif.configuration?.title, "GIF")
-        XCTAssertEqual(more.configuration?.title, "More")
-        XCTAssertFalse(row.isHidden)
-        XCTAssertFalse(gif.isHidden)
-        XCTAssertTrue(gif.isEnabled)
-        XCTAssertTrue(both.superview?.isHidden == true)
-        more.sendActions(for: .touchUpInside)
-        XCTAssertFalse(both.superview?.isHidden == true)
         XCTAssertEqual(both.configuration?.title, "Video + GIF")
-        more.sendActions(for: .touchUpInside)
-        XCTAssertTrue(both.superview?.isHidden == true)
-        XCTAssertFalse(gif.superview?.isHidden == true)
+        XCTAssertFalse(row.isHidden)
+        let footer = try XCTUnwrap(row.superview as? UIStackView)
+        XCTAssertTrue(footer.arrangedSubviews.dropFirst().allSatisfy { $0.isHidden })
+        XCTAssertFalse(gif.isHidden); XCTAssertTrue(gif.isEnabled)
+        XCTAssertFalse(both.isHidden); XCTAssertTrue(both.isEnabled)
+        XCTAssertThrowsError(try button("SafariMoreOptions", in: controller.view))
+        controller.view.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        controller.view.layoutIfNeeded()
+        XCTAssertLessThanOrEqual(video.frame.maxY, gif.frame.minY)
+        XCTAssertLessThanOrEqual(gif.frame.maxY, both.frame.minY)
         report("share-three-main-actions", ["videoVisible": true, "GIFVisible": true,
-            "moreVisible": true, "combinedOnlyUnderMore": true])
+            "combinedVisible": true, "verticalLayout": true, "moreRemoved": true])
     }
 
     private let postURL = URL(string: "https://x.com/fixture/status/2116279269261500626?s=20")!

@@ -440,7 +440,7 @@ var ExtensionPreprocessingJS = new (function () {
     const walk = (value, depth) => {
       if (!value || typeof value !== 'object' || remaining-- <= 0 || depth > 60 || nodes.length >= 40) return;
       if (!Array.isArray(value) && (value.code || value.shortcode) === code &&
-          (value.image_versions2 || value.display_resources || value.carousel_media || value.edge_sidecar_to_children || value.video_versions)) {
+          (value.image_versions2 || value.display_resources || value.carousel_media || value.edge_sidecar_to_children || value.video_versions || value.video_url)) {
         const node = pick(value);
         const children = value.carousel_media || (value.edge_sidecar_to_children?.edges || []).map(e => e.node);
         if (Array.isArray(children) && children.length) node.carousel_media = children.slice(0, 20).map(pick);
@@ -474,8 +474,10 @@ var ExtensionPreprocessingJS = new (function () {
       if (photo) return Object.assign(base, scanInstagramPost(photo[1]));
       // A sign-in page must never become a list of suggested account pictures.
       if (/^\/accounts\/login\/?$/.test(page.pathname)) return base;
-      if (/^\/(?:reel|reels)\/[A-Za-z0-9_-]{1,100}\/?$/.test(page.pathname)) {
-        return Object.assign(base, {mode: 'instagramReel'}, scanGeneric(true));
+      const reel = page.pathname.match(/^\/(?:reel|reels)\/([A-Za-z0-9_-]{1,100})\/?$/);
+      if (reel) {
+        return Object.assign(base, {mode: 'instagramReel'}, scanGeneric(true),
+          {instagramMedia: scanInstagramPost(reel[1]).instagramMedia});
       }
     }
     if (['snapchat.com', 'www.snapchat.com', 'story.snapchat.com'].includes(host) && !page.port &&

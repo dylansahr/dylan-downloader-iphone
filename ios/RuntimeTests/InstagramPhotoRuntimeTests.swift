@@ -104,4 +104,30 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         let data = try! JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
         print("BROWSER_RUNTIME_REPORT " + label + " " + String(decoding: data, as: UTF8.self))
     }
+
+    @MainActor
+    func testReelSnapshotFindsScopedPolarisVideoMetadataBeforePlayback() async throws {
+        let page = URL(string: "https://www.instagram.com/reel/DfxY5MAhjYE/")!
+        let signed = "https://scontent-fixture.cdninstagram.com/reel.mp4?sig=unchanged%2Bvalue"
+        let video: [String: Any] = ["code": "DfxY5MAhjYE", "media_type": 2,
+            "video_versions": [["url": signed]],
+            "image_versions2": ["candidates": [["url": "https://scontent-fixture.cdninstagram.com/cover.jpg"]]]]
+        let root: [String: Any] = ["data": ["xig_polaris_media": ["code": "DfxY5MAhjYE", "if_not_gated_logged_out": video]]]
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: root), as: UTF8.self)
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 393, height: 700))
+        defer { web.stopLoading() }
+        web.loadHTMLString("<html><head><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'\"><script type='application/json'>\(json)</script></head><body>CONTROLLED REEL FIXTURE</body></html>", baseURL: page)
+        let deadline = Date().addingTimeInterval(45)
+        while (web.isLoading || web.url == nil), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertFalse(web.isLoading)
+        let raw = try await web.evaluateJavaScript(PageMediaDiscovery.script())
+        let payload = try XCTUnwrap(raw as? [String: Any])
+        let found = try PageMediaDiscovery.parse(payload)
+        XCTAssertEqual(found.mode, .instagramReel)
+        XCTAssertEqual(found.candidates.count, 1)
+        XCTAssertEqual(found.candidates.first?.url.absoluteString, signed)
+        XCTAssertEqual(found.candidates.first?.kind, .video)
+        report("instagram-reel-metadata", ["exactReelMatched": true, "videoBeforePlayback": true,
+            "coverIgnored": true, "signedURLUnchanged": true])
+    }
 }

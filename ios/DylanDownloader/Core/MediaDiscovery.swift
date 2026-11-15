@@ -421,10 +421,14 @@ enum MediaDiscovery {
         if FacebookPostDiscovery.photoID(for: safePageURL) != nil || FacebookPostDiscovery.postID(for: safePageURL) != nil {
             return FacebookPostDiscovery.media(in: html, for: safePageURL).candidates
         }
-        if let requestedURL, let requestedID = InstagramPostDiscovery.postID(for: requestedURL),
-           InstagramPostDiscovery.postID(for: safePageURL) != requestedID { return [] }
-        if InstagramPostDiscovery.postID(for: safePageURL) != nil {
-            return InstagramPostDiscovery.candidates(in: html, for: safePageURL)
+        if let requestedURL, let requestedID = InstagramPostDiscovery.mediaID(for: requestedURL),
+           InstagramPostDiscovery.mediaID(for: safePageURL) != requestedID { return [] }
+        if InstagramPostDiscovery.mediaID(for: safePageURL) != nil {
+            let scoped = InstagramPostDiscovery.candidates(in: html, for: safePageURL)
+            let videoOnly = isInstagramReelURL(safePageURL) || requestedURL.map(isInstagramReelURL) == true
+            if InstagramPostDiscovery.postID(for: safePageURL) != nil || !scoped.isEmpty {
+                return videoOnly ? scoped.filter { $0.kind == .video } : scoped
+            }
         }
         // A login wall or another post reached by redirect is not the supplied
         // Reel. Do not inspect its avatars or unrelated players as a success.
@@ -699,7 +703,7 @@ enum InstagramReelDiscoveryError: LocalizedError {
     case noVideo
 
     var errorDescription: String? {
-        "Instagram did not expose a downloadable video for this Reel. Open it in Browser, play it, then tap Find media. Sign-in or the site's player may still prevent downloading."
+        "Instagram did not expose this Reel’s video. Check that the Reel is public and try sharing its link again."
     }
 }
 
