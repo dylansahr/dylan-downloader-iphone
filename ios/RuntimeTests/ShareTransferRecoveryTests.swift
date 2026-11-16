@@ -276,6 +276,42 @@ final class ShareTransferRecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testCancellingSelectedGIFBatchStopsTheNextTransferWithoutRepeatingTheFirstSave() async throws {
+        let started = expectation(description: "Second selected GIF starts")
+        let stopped = expectation(description: "Second selected GIF stops")
+        let first = try ShareTransferFixture(responses: [.reply(200)])
+        let second = try ShareTransferFixture(responses: [.stall(started, stopped)])
+        defer { first.cleanup(); second.cleanup() }
+        let controller = batchController([first, second])
+        let ending = ShareRequestEndingContext()
+        controller.fixtureEndingContext = ending
+        var saves = 0
+        controller.fixtureSaveOriginal = { url in
+            XCTAssertEqual(try Data(contentsOf: url), ShareTransferFixture.gif)
+            saves += 1
+            return UUID().uuidString
+        }
+        controller.loadViewIfNeeded()
+        _ = try await waitForChoice(controller)
+        try button("SafariMediaChoice0", in: controller.view).sendActions(for: .touchUpInside)
+        try button("SafariMediaChoice1", in: controller.view).sendActions(for: .touchUpInside)
+        let gif = try button("SafariSaveAsGIF", in: controller.view)
+        XCTAssertTrue(gif.isEnabled)
+        gif.sendActions(for: .touchUpInside)
+        await fulfillment(of: [started], timeout: 10)
+        XCTAssertEqual(saves, 1); XCTAssertEqual(ending.completions, 0)
+        let close = try button("SafariDownloadClose", in: controller.view)
+        close.sendActions(for: .touchUpInside)
+        close.sendActions(for: .touchUpInside)
+        await fulfillment(of: [stopped], timeout: 5)
+        XCTAssertEqual(saves, 1); XCTAssertEqual(ending.completions, 1)
+        XCTAssertEqual(first.requestCount, 1); XCTAssertEqual(second.requestCount, 1)
+        XCTAssertTrue(first.isEmpty)
+        report("share-batch-gif-cancel", ["savedItems": 1, "nextTransferStopped": true,
+            "alreadySavedNotRepeated": true, "completedOnce": true])
+    }
+
+    @MainActor
     private func batchController(_ fixtures: [ShareTransferFixture]) -> ActionViewController {
         let controller = ActionViewController()
         let item = NSExtensionItem()

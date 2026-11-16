@@ -7,6 +7,13 @@ extension MediaCandidate {
             url.pathExtension.lowercased() == "gif" || DownloadPolicy.mime(mimeType) == "image/gif"
     }
     var canConvertToGIF: Bool { kind == .video || HLSDownloadPolicy.canDownload(self) }
+    var isOriginalGIF: Bool {
+        guard kind == .image, isCover != true else { return false }
+        let mime = DownloadPolicy.mime(mimeType)
+        return url.pathExtension.lowercased() == "gif" && (mime.isEmpty || mime == "image/gif")
+            || url.pathExtension.isEmpty && mime == "image/gif"
+    }
+    var canSaveAsGIF: Bool { canConvertToGIF || isOriginalGIF }
     var isVideoAnimation: Bool { isAnimation && canConvertToGIF }
     var animationFileFormat: String { HLSDownloadPolicy.canDownload(self) ? "MP4" : formatLabel }
     var originalSaveTitle: String {

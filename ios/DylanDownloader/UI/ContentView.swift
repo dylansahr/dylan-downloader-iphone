@@ -253,14 +253,19 @@ private struct AddLinkView: View {
                     .font(.caption)
                     .foregroundStyle(DDTheme.muted)
             }
-            if selectedCandidates.count == 1, let candidate = selectedCandidates.first, candidate.canConvertToGIF {
+            if !selectedCandidates.isEmpty, selectedCandidates.allSatisfy({ $0.canSaveAsGIF }) {
                 VStack(spacing: 10) {
-                    Button("Video") { queueCandidates([candidate]) }
-                        .buttonStyle(DDPrimaryButtonStyle())
-                    Button("GIF") { queueCandidates([candidate], asGIF: true) }
+                    if selectedCandidates.contains(where: { $0.canConvertToGIF }) {
+                        Button(selectedCandidates.allSatisfy({ $0.canConvertToGIF }) ? "Video" : "Save originals") {
+                            queueCandidates(selectedCandidates)
+                        }.buttonStyle(DDPrimaryButtonStyle())
+                    }
+                    Button("GIF") { queueCandidates(selectedCandidates, asGIF: true) }
                         .buttonStyle(DDSecondaryButtonStyle())
-                    Button("Video + GIF") { queueCandidates([candidate], asGIF: true, withOriginalVideo: true) }
-                        .buttonStyle(DDSecondaryButtonStyle())
+                    if selectedCandidates.allSatisfy({ $0.canConvertToGIF }) {
+                        Button("Video + GIF") { queueCandidates(selectedCandidates, asGIF: true, withOriginalVideo: true) }
+                            .buttonStyle(DDSecondaryButtonStyle())
+                    }
                 }
             } else {
                 Button {

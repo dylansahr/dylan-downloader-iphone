@@ -1,5 +1,6 @@
 import UIKit
 import UniformTypeIdentifiers
+import ImageIO
 #if DYLAN_SHARE_RUNTIME_TESTS
 @testable import DylanDownloader
 #endif
@@ -14,11 +15,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var stage: Stage = .loading
     private var result: PageMediaResult?
     private var selectedAssetIndices: Set<Int> = []
-    private var hasCoverChoices: Bool { result?.candidates.contains(where: { $0.isCover == true }) == true }
     private var selectedIndex: Int?
     private var savedCandidateIndices: Set<Int> = []
     private var batchIndices: [Int] = []
     private var batchActive = false
+    private enum BatchFormat: Equatable { case original, gif, both }
+    private var batchFormat: BatchFormat = .original
     private var recoveryAttempts = 0
     private var lookup: Task<Void, Never>?
     private var lookupID: UUID?
@@ -292,6 +294,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         savedCandidateIndices = []
         batchIndices = []
         batchActive = false
+        batchFormat = .original
         recoveryAttempts = 0
         makeChoices([])
         show(.loading, message: "Reading your shared link or page…")
@@ -547,20 +550,20 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         guard stage == .choices || stage == .failed, let page = result,
               page.candidates.indices.contains(sender.tag), !savedCandidateIndices.contains(sender.tag),
               canDownload(page.candidates[sender.tag]) else { return }
-        if hasCoverChoices {
-            if !selectedAssetIndices.insert(sender.tag).inserted { selectedAssetIndices.remove(sender.tag) }
-        } else {
-            guard selectedIndex != sender.tag else { return }
-            selectedAssetIndices = [sender.tag]
-        }
+        if !selectedAssetIndices.insert(sender.tag).inserted { selectedAssetIndices.remove(sender.tag) }
         selectedIndex = sender.tag
-        if hasCoverChoices, !selectedAssetIndices.contains(sender.tag), selectedAssetIndices.count == 1 {
-            selectedIndex = selectedAssetIndices.first
+        if !selectedAssetIndices.contains(sender.tag), let remaining = selectedAssetIndices.first {
+            selectedIndex = remaining
         }
         if stage == .failed { show(.choices, message: "Choose the source you want, then try the download again.") }
         else { updateControls() }
         loadPreview()
         checkSelectedSizes()
+    }
+
+    private var batchProgress: String {
+        guard batchIndices.count > 1, let index = selectedIndex, let position = batchIndices.firstIndex(of: index) else { return "" }
+        return " \(position + 1)/\(batchIndices.count)"
     }
 
     private func show(_ stage: Stage, message: String) {
@@ -570,10 +573,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         switch stage {
         case .loading: messageLabel.text = "Finding your video…"
         case .choices: break
-        case .downloading: messageLabel.text = "Downloading… Keep this screen open."
+        case .downloading: messageLabel.text = "Downloading" + batchProgress + "… Keep this screen open."
         case .ready: messageLabel.text = lastSaveError ?? "Ready for Photos."
-        case .convertingGIF: messageLabel.text = "Creating GIF… Keep this screen open."
-        case .savingPhotos: messageLabel.text = "Saving to Photos…"
+        case .convertingGIF: messageLabel.text = "Creating GIF" + batchProgress + "… Keep this screen open."
+        case .savingPhotos: messageLabel.text = "Saving to Photos" + batchProgress + "…"
         case .savedPhotos: messageLabel.text = savedCandidateIndices.count > 1
             ? "Saved \(savedCandidateIndices.count) items to Photos." : "Saved to Photos."
         case .failed: messageLabel.text = "Couldn’t finish saving. Your original has not been replaced."
@@ -621,34 +624,34 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         primary.configuration?.baseBackgroundColor = mint
         primary.configuration?.baseForegroundColor = background
         primary.isHidden = working || stage == .browsing || (stage == .savedPhotos && remaining.isEmpty)
-        let photoEligible = selectedCandidate.map { prefersPhotos($0) } ?? false
+        let selected = selectedRemainingIndices.compactMap { result?.candidates[$0] }
+        let allGIFs = !selected.isEmpty && selected.allSatisfy { $0.canSaveAsGIF }
+        let allVideos = !selected.isEmpty && selected.allSatisfy { $0.canConvertToGIF }
+        let hasGIFChoice = selected.contains { $0.canSaveAsGIF }
+        let readyGIF = stage == .ready && file != nil && selectedCandidate?.canSaveAsGIF == true
+        let choosing = stage == .choices || stage == .failed
         primary.isEnabled = stage == .empty || (stage == .ready && !originalVideoSavedForGIF) || (stage == .savedPhotos && !remaining.isEmpty) ||
-            ((stage == .choices || stage == .failed) && selectedIndex != nil && photoEligible && (!hasCoverChoices || !selectedAssetIndices.subtracting(savedCandidateIndices).isEmpty))
-        let convertibleVideo = selectedCandidate.map { $0.canConvertToGIF } ?? false
-        let xGIF = convertibleVideo && (!hasCoverChoices || selectedAssetIndices == Set(selectedIndex.map { [$0] } ?? []))
-        let readyGIF = stage == .ready && file.map { ["mp4", "mov", "m4v"].contains($0.url.pathExtension.lowercased()) } == true && xGIF
-        gifButton.isHidden = !((stage == .choices || stage == .failed) && convertibleVideo || readyGIF)
-        gifButton.isEnabled = !working && xGIF && (stage == .choices || stage == .failed || readyGIF)
+            (choosing && !selected.isEmpty && selected.allSatisfy { prefersPhotos($0) })
+        gifButton.isHidden = !(choosing && hasGIFChoice || readyGIF)
+        gifButton.isEnabled = !working && (choosing && allGIFs || readyGIF)
         gifButton.configuration?.title = "GIF"
-        gifButton.accessibilityHint = originalVideoSavedForGIF ? "Retry the GIF without saving the video again." : "Save an animated GIF without audio."
+        gifButton.accessibilityHint = originalVideoSavedForGIF ? "Retry the GIF, then continue the selected batch without saving this video again." : "Save each selected animation as a GIF without audio."
         bothButton.configuration?.title = "Video + GIF"
-        if stage == .choices, let candidate = selectedCandidate, candidate.isVideoAnimation,
-           !hasCoverChoices || selectedAssetIndices == Set(selectedIndex.map { [$0] } ?? []) {
+        if stage == .choices, selected.count > 1 {
+            messageLabel.text = "\(selected.count) selected"
+        } else if stage == .choices, let candidate = selected.first, candidate.isVideoAnimation {
             messageLabel.text = "Source format: \(candidate.animationFileFormat)."
         } else if stage == .choices {
             messageLabel.text = "Choose what to save."
         }
-        bothButton.isHidden = gifButton.isHidden || originalVideoSavedForGIF
-        bothButton.isEnabled = gifButton.isEnabled
-        // Video choices show exactly these three save actions. Recovery and
-        // cancellation controls remain available when needed, and photo
-        // selections retain the original-file batch controls.
-        extraActions.isHidden = convertibleVideo && (stage == .choices || stage == .ready)
+        bothButton.isHidden = !(choosing && selected.contains { $0.canConvertToGIF } || readyGIF && selectedCandidate?.canConvertToGIF == true)
+            || originalVideoSavedForGIF
+        bothButton.isEnabled = gifButton.isEnabled && (choosing ? allVideos : selectedCandidate?.canConvertToGIF == true)
+        extraActions.isHidden = ((choosing && hasGIFChoice && stage != .failed) || readyGIF) && lastSaveError == nil
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
             stage == .empty ? (sharedPostURL == nil ? "Check shared link again" : "Open X in Kimiko") : stage == .failed ? "Try download again" :
-            stage == .ready ? (selectedCandidate?.isVideoAnimation == true ? (selectedCandidate?.originalSaveTitle ?? "Save original to Photos") : "Save original to Photos") : hasCoverChoices && selectedAssetIndices.count > 1 ? "Save selected to Photos" : (selectedCandidate?.originalSaveTitle ?? "Save to Photos")
-        if (stage == .choices || stage == .failed || stage == .ready), convertibleVideo,
-           !hasCoverChoices || selectedAssetIndices.count <= 1 {
+            stage == .ready ? "Save original to Photos" : selected.count > 1 ? "Save selected to Photos" : (selected.first?.originalSaveTitle ?? "Save to Photos")
+        if (choosing && allVideos || stage == .ready && selectedCandidate?.canConvertToGIF == true) {
             primary.configuration?.title = "Video"
         }
         primary.configuration?.image = UIImage(systemName: stage == .empty && sharedPostURL != nil ? "person.crop.circle" : stage == .empty || stage == .failed ? "arrow.clockwise" : "arrow.down.to.line")
@@ -664,7 +667,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 button.configuration?.subtitle = (showDetails ? detail(for: candidate, index: index) : candidate.choiceSubtitle) + " · " + sizeLabel(for: candidate)
             }
             if savedCandidateIndices.contains(index) { button.configuration?.subtitle = "Saved to Photos" }
-            let selected = hasCoverChoices ? selectedAssetIndices.contains(index) : selectedIndex == index
+            let selected = selectedAssetIndices.contains(index)
             button.configuration?.image = UIImage(systemName: unsupported ? "play.slash" : (selected ? "checkmark.circle.fill" : "circle"))
             button.accessibilityValue = selected ? "Selected" : "Not selected"
             if selected { button.accessibilityTraits.insert(.selected) }
@@ -689,33 +692,34 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             } else { readSharedPage() }
             return
         }
-        if stage == .ready { if !originalVideoSavedForGIF { saveToPhotos() }; return }
+        if stage == .ready {
+            if !originalVideoSavedForGIF { batchFormat = .original; saveToPhotos() }
+            return
+        }
         if stage == .choices || stage == .failed {
-            if hasCoverChoices {
-                let remaining = Set(remainingOriginalIndices)
-                batchIndices = selectedAssetIndices.intersection(remaining).sorted()
-                guard let first = batchIndices.first else { return }
-                selectedIndex = first
-                batchActive = batchIndices.count > 1
-            }
-            startSelectedDownload(saveToPhotos: true, asGIF: false)
+            beginSelectedSave(.original)
         }
     }
 
     @objc private func gifTapped() {
-        guard !hasFinished,
-              selectedCandidate.map({ $0.canConvertToGIF }) == true else { return }
-        if stage == .ready { saveAsGIFToPhotos() }
+        guard !hasFinished else { return }
+        if stage == .ready {
+            // A GIF retry after the paired video was saved keeps combined
+            // mode for later items. Otherwise this button chooses GIF-only.
+            if !originalVideoSavedForGIF { batchFormat = .gif }
+            if selectedCandidate?.isOriginalGIF == true { saveToPhotos() }
+            else { saveAsGIFToPhotos(saveOriginalToo: batchFormat == .both) }
+        }
         else if stage == .choices || stage == .failed {
-            startSelectedDownload(saveToPhotos: true, asGIF: true)
+            beginSelectedSave(.gif)
         }
     }
 
     @objc private func bothTapped() {
-        guard !hasFinished, selectedCandidate.map({ $0.canConvertToGIF }) == true else { return }
-        if stage == .ready { saveAsGIFToPhotos(saveOriginalToo: true) }
+        guard !hasFinished else { return }
+        if stage == .ready { batchFormat = .both; saveAsGIFToPhotos(saveOriginalToo: true) }
         else if stage == .choices || stage == .failed {
-            startSelectedDownload(saveToPhotos: true, asGIF: true, withOriginalVideo: true)
+            beginSelectedSave(.both)
         }
     }
 
@@ -777,13 +781,50 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         }
     }
 
+    private var selectedRemainingIndices: [Int] {
+        remainingOriginalIndices.filter { selectedAssetIndices.contains($0) }
+    }
+
+    private func beginSelectedSave(_ format: BatchFormat) {
+        beginSave(indices: selectedRemainingIndices, format: format)
+    }
+
+    private func beginSave(indices: [Int], format: BatchFormat) {
+        guard !hasFinished, stage == .choices || stage == .failed, let page = result, !indices.isEmpty else { return }
+        let candidates = indices.map { page.candidates[$0] }
+        if format == .gif, !candidates.allSatisfy({ $0.canSaveAsGIF }) { return }
+        if format == .both, !candidates.allSatisfy({ $0.canConvertToGIF }) { return }
+        batchIndices = indices
+        batchActive = indices.count > 1
+        batchFormat = format
+        selectedIndex = indices[0]
+        startBatchDownload()
+    }
+
+    private func startBatchDownload() {
+        let convert = batchFormat != .original && selectedCandidate?.canConvertToGIF == true
+        startSelectedDownload(saveToPhotos: true, asGIF: convert, withOriginalVideo: batchFormat == .both)
+    }
+
     @objc private func batchTapped() {
-        guard !hasFinished, stage == .choices || stage == .failed else { return }
-        batchIndices = remainingOriginalIndices
-        guard let first = batchIndices.first else { return }
-        batchActive = true
-        selectedIndex = first
-        startSelectedDownload(saveToPhotos: true)
+        selectedAssetIndices = Set(remainingOriginalIndices)
+        beginSave(indices: remainingOriginalIndices, format: .original)
+    }
+
+    private func finishedSavingSelectedItem(message: String) {
+        hasSavedToPhotos = true
+        if let index = selectedIndex { savedCandidateIndices.insert(index) }
+        photoSave = nil
+        releaseTemporaryMedia()
+        if batchActive, let next = batchIndices.first(where: { !savedCandidateIndices.contains($0) }) {
+            selectedIndex = next
+            stage = .choices
+            startBatchDownload()
+            return
+        }
+        batchActive = false
+        show(.savedPhotos, message: message)
+        finishExtension()
     }
 
     private func startSelectedDownload(saveToPhotos: Bool, asGIF: Bool = false, withOriginalVideo: Bool = false) {
@@ -880,6 +921,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         show(.savingPhotos, message: "Saving the original file to Photos…")
         photoSave = Task { @MainActor [weak self] in
             do {
+                if self?.batchFormat == .gif, self?.selectedCandidate?.isOriginalGIF == true {
+                    guard let source = CGImageSourceCreateWithURL(file.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+                          CGImageSourceGetType(source) as String? == UTType.gif.identifier else { throw PhotoLibrarySaveError.unsupportedFormat }
+                }
                 async let measurement = VideoMetadata.displayLabel(for: file.url)
                 let savedIdentifier: String
                 #if DYLAN_SHARE_RUNTIME_TESTS
@@ -893,26 +938,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 #if DYLAN_SHARE_RUNTIME_TESTS
                 self.fixtureSavedPhotoIdentifiers.append(savedIdentifier)
                 #endif
-                self.hasSavedToPhotos = true
-                if let index = self.selectedIndex { self.savedCandidateIndices.insert(index) }
-                self.photoSave = nil
-                self.releaseTemporaryMedia()
-                if self.batchActive {
-                    if let next = self.batchIndices.first(where: { !self.savedCandidateIndices.contains($0) }) {
-                        self.selectedIndex = next
-                        self.stage = .choices
-                        self.startSelectedDownload(saveToPhotos: true)
-                        return
-                    }
-                    self.batchActive = false
-                }
-                self.show(.savedPhotos, message: "Saved to Photos. Temporary files were removed from Kimiko’s Downloader." +
+                self.finishedSavingSelectedItem(message: "Saved to Photos. Temporary files were removed from Kimiko’s Downloader." +
                     (measured.map { " Video: " + $0 } ?? ""))
-                self.finishExtension()
             } catch {
                 guard let self, !self.hasFinished else { return }
                 self.photoSave = nil
-                self.batchActive = false
                 self.lastSaveError = error.localizedDescription
                 self.show(.ready, message: error.localizedDescription + " Your temporary download remains available to retry Photos until you close this window.")
             }
@@ -939,7 +969,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     #endif
                     guard let self, !self.hasFinished else { return }
                     self.originalVideoSavedForGIF = true
-                    if let index = self.selectedIndex { self.savedCandidateIndices.insert(index) }
                     #if DYLAN_SHARE_RUNTIME_TESTS
                     self.fixtureSavedPhotoIdentifiers.append(identifier)
                     #endif
@@ -962,12 +991,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 self.fixtureSavedPhotoIdentifiers.append(savedIdentifier)
                 #endif
                 guard !self.hasFinished else { return }
-                self.hasSavedToPhotos = true
-                if let index = self.selectedIndex { self.savedCandidateIndices.insert(index) }
-                self.photoSave = nil
-                self.releaseTemporaryMedia()
-                self.show(.savedPhotos, message: (self.originalVideoSavedForGIF ? "Saved the original file and a looping GIF to Photos: " : "Saved as a looping GIF to Photos: ") + " \(result.width) × \(result.height), \(result.frames) frames. Color depth and timing follow GIF limits.")
-                self.finishExtension()
+                self.finishedSavingSelectedItem(message: (self.originalVideoSavedForGIF ? "Saved the original file and a looping GIF to Photos: " : "Saved as a looping GIF to Photos: ") + " \(result.width) × \(result.height), \(result.frames) frames. Color depth and timing follow GIF limits.")
             } catch {
                 guard let self, !self.hasFinished else { return }
                 self.photoSave = nil

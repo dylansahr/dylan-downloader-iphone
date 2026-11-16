@@ -3,6 +3,17 @@ import Foundation
 @testable import DylanDownloaderCore
 
 final class ExperienceTests: XCTestCase {
+    func testGIFSelectionAcceptsVideosAndRealGIFsWithoutTreatingCoversAsAnimations() {
+        let video = MediaCandidate(url: URL(string: "https://media.example.test/animation.mp4")!, title: "Video", kind: .video)
+        let gif = MediaCandidate(url: URL(string: "https://media.example.test/animation.gif")!, title: "GIF", kind: .image, mimeType: "image/gif")
+        let opaque = MediaCandidate(url: URL(string: "https://media.example.test/animation")!, title: "GIF", kind: .image, mimeType: "image/gif")
+        let cover = MediaCandidate(url: gif.url, title: "Cover", kind: .image, isCover: true)
+        let picture = MediaCandidate(url: URL(string: "https://media.example.test/picture.webp")!, title: "Picture", kind: .image)
+        XCTAssertTrue([video, gif, opaque].allSatisfy { $0.canSaveAsGIF })
+        XCTAssertTrue(gif.isOriginalGIF); XCTAssertFalse(gif.canConvertToGIF)
+        XCTAssertFalse(video.isOriginalGIF)
+        XCTAssertFalse(cover.canSaveAsGIF); XCTAssertFalse(picture.canSaveAsGIF)
+    }
     func testAnimationMetadataRecognizesNonstandardMP4WithoutGuessingNormalVideos() {
         let url = URL(string: "https://video.twimg.com/ext_tw_video/clip.mp4")!
         XCTAssertTrue(MediaCandidate(url: url, title: "Animation", kind: .video, animated: true).canConvertToGIF)
