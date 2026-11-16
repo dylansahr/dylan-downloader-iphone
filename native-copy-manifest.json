@@ -96,7 +96,7 @@
     "RuntimeTests/SharePostBrowserTests.swift": "0592be76eafc5f36976a8a3ab6de8b83eeb135bde7c4d8185505a7cd628b51d0",
     "RuntimeTests/SharePostRecoveryTests.swift": "ebbd05ccfd22227ec1dc7766764b6d223fe4bc3678ca7493e969de532e6d03f0",
     "RuntimeTests/ShareRequestEndingContext.swift": "93999ae3d21ba23b0017e1d0c060aa08d7e807a060743c2d3e400ea675671b51",
-    "RuntimeTests/ShareTransferRecoveryTests.swift": "e1544397283318f92319c31e127fd93ac86288438c4feac14998893455f832f4",
+    "RuntimeTests/ShareTransferRecoveryTests.swift": "1e65f7d8ec7a2604772e21f20eec3e37c93b75c0c7da8c2f5a4f11705e20fa5f",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "0933fe99e7591bd2507141e6bea76e25cf9202a1d2c929eba809074f2eea0863",
     "Tests/CoreTests.swift": "1942290e84a60f5a21530bae8e1ff5827e63c780fb55b19d24ead896264b9d1b",
@@ -127,5 +127,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "8ea8fa086e7f31e51f67c92a5bb79d61ca16288ba677d9da403354419286e8ef"
   },
-  "sourceTreeSHA256": "18d65db4a7adb4afccb20eb8ea3b9362d011adcd217a1bd239a4a5b38ce3f684"
+  "sourceTreeSHA256": "893bd8a32a5f5cb1693b8c474aa87871cb478e1d5bef804e8ba62d26d2cfc30a"
 }

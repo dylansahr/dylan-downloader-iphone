@@ -26,12 +26,15 @@ final class ShareTransferRecoveryTests: XCTestCase {
         }
         controller.loadViewIfNeeded()
         let choice = try await waitForChoice(controller)
-        choice.sendActions(for: .touchUpInside)
+        if !choice.accessibilityTraits.contains(.selected) { choice.sendActions(for: .touchUpInside) }
+        XCTAssertTrue(choice.accessibilityTraits.contains(.selected))
         let primary = try button("SafariDownloadPrimary", in: controller.view)
+        XCTAssertTrue(primary.isEnabled)
         primary.sendActions(for: .touchUpInside)
         try await waitUntil { primary.configuration?.title == "Save original to Photos" && primary.isEnabled }
         XCTAssertEqual(context.completions, 0, "A failed save must leave the menu open.")
         fail = false
+        XCTAssertTrue(primary.isEnabled)
         primary.sendActions(for: .touchUpInside)
         try await waitUntil { releaseSave != nil }
         XCTAssertEqual(context.completions, 0, "A pending save must leave the menu open.")
@@ -105,8 +108,10 @@ final class ShareTransferRecoveryTests: XCTestCase {
         try await waitUntil { (try? self.button("SafariMediaChoice0", in: view)) != nil }
         let choice = try button("SafariMediaChoice0", in: view)
         try await waitUntil { !choice.isHidden && choice.isEnabled }
-        choice.sendActions(for: .touchUpInside)
+        if !choice.accessibilityTraits.contains(.selected) { choice.sendActions(for: .touchUpInside) }
+        XCTAssertTrue(choice.accessibilityTraits.contains(.selected))
         let primary = try button("SafariDownloadPrimary", in: view)
+        XCTAssertTrue(primary.isEnabled)
         primary.sendActions(for: .touchUpInside)
         await fulfillment(of: [started], timeout: 5)
         let close = try button("SafariDownloadClose", in: view)
@@ -132,7 +137,8 @@ final class ShareTransferRecoveryTests: XCTestCase {
         try await waitUntil { (try? self.button("SafariMediaChoice0", in: view)) != nil }
         let choice = try button("SafariMediaChoice0", in: view)
         try await waitUntil { !choice.isHidden && choice.isEnabled }
-        choice.sendActions(for: .touchUpInside)
+        if !choice.accessibilityTraits.contains(.selected) { choice.sendActions(for: .touchUpInside) }
+        XCTAssertTrue(choice.accessibilityTraits.contains(.selected))
         let primary = try button("SafariDownloadPrimary", in: view)
         primary.sendActions(for: .touchUpInside)
         try await waitUntil { primary.configuration?.title == "Try download again" && primary.isEnabled }
@@ -415,6 +421,7 @@ private final class ShareTransferFixture: @unchecked Sendable {
         controller.fixtureSharedItems = [item]
         controller.fixtureSessionConfiguration = configuration()
         controller.fixtureTemporaryDirectory = directory
+        controller.fixturePreviewLoader = { _ in nil }
         controller.fixtureDisableAutomaticPhotoSave = true
         return controller
     }
