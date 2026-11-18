@@ -161,6 +161,10 @@ def release_fixture_evidence(directory):
         "share-batch-originals": {"itemsSaved": 2, "videoBytesUnchanged": True, "gifBytesUnchanged": True, "singleInvocation": True, "completedOnce": True},
         "share-batch-retry": {"savedItems": 2, "firstRequests": 1, "secondRequests": 2, "alreadySavedNotRepeated": True},
         "share-batch-cancel": {"savedItems": 1, "activeTransferStopped": True, "temporaryFilesRemoved": True, "completedOnce": True},
+        "share-parallel-photo-batch": {"initialConcurrentDownloads": 3, "photosSavedInOrder": True,
+                                       "completedDownloadsReused": True, "closedAfterAllSaves": True},
+        "share-parallel-photo-cancel": {"activeDownloadsStopped": 3, "unselectedRequests": 0,
+                                        "temporaryFilesRemoved": True, "closedOnce": True},
         "share-selected-auto-close": {"itemsSaved": 1, "unselectedRequests": 0, "completedOnce": True, "savedControlsDisabled": True},
         "share-three-main-actions": {"videoVisible": True, "GIFVisible": True, "combinedVisible": True, "verticalLayout": True, "moreRemoved": True},
         "share-auto-close-after-save": {"failureKeptOpen": True, "pendingKeptOpen": True, "successClosedOnce": True, "temporaryMediaRemoved": True},
@@ -314,7 +318,7 @@ def local_evidence(run_directory, root):
     driver = json.loads((runtime / "driver-summary.json").read_text())
     native_log_path = runtime / "xcodebuild-browser-runtime.log"
     native_text = native_log_path.read_text(errors="replace")
-    native_summary = source_manifest.xctest_summary(native_text, 154, "native runtime")
+    native_summary = source_manifest.xctest_summary(native_text, 156, "native runtime")
     require_fields(driver, {
         "runID": manifest["runID"], "sourceTreeSHA256": manifest["sourceTreeSHA256"],
         "logSHA256": file_digest(native_log_path), "testSummary": native_summary,

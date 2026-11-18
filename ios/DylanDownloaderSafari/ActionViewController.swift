@@ -21,6 +21,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var batchActive = false
     private enum BatchFormat: Equatable { case original, gif, both }
     private var batchFormat: BatchFormat = .original
+    private struct PrefetchedPhoto: Sendable {
+        let id: UUID
+        let transfer: SafariDownloadTransfer
+        var result: Result<SafariDownloadedFile, Error>?
+    }
+    private var prefetchedPhotos: [Int: PrefetchedPhoto] = [:]
     private var recoveryAttempts = 0
     private var lookup: Task<Void, Never>?
     private var lookupID: UUID?
@@ -141,6 +147,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         sizeTask?.cancel()
         photoSave?.cancel()
         transfer?.cleanup()
+        for photo in prefetchedPhotos.values { photo.transfer.cleanup() }
     }
 
     private func buildInterface() {
@@ -294,6 +301,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         transferID = nil
         transfer?.cleanup()
         transfer = nil
+        discardPrefetchedPhotos()
         file = nil
         if let receivedLocalFileDirectory { try? FileManager.default.removeItem(at: receivedLocalFileDirectory) }
         receivedLocalFileDirectory = nil
@@ -536,6 +544,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private func receive(_ original: PageMediaResult) {
+        discardPrefetchedPhotos()
         if ShareArtworkBrowserViewController.recognizedPost(original.pageURL) {
             sharedArtworkURL = original.pageURL
         }
@@ -900,6 +909,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let candidates = indices.map { page.candidates[$0] }
         if format == .gif, !candidates.allSatisfy({ $0.canSaveAsGIF }) { return }
         if format == .both, !candidates.allSatisfy({ $0.canConvertToGIF }) { return }
+        discardPrefetchedPhotos(keeping: format == .original ? Set(indices) : [])
         batchIndices = indices
         batchActive = indices.count > 1
         batchFormat = format
@@ -944,7 +954,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         file = nil
         hasSavedToPhotos = false
         originalVideoSavedForGIF = false
-        let operationID = UUID()
+        let photo = prefetchedPhotos.removeValue(forKey: index)
+        let operationID = photo?.id ?? UUID()
         transferID = operationID
         saveToPhotosWhenReady = saveToPhotos
         saveAsGIFWhenReady = asGIF
@@ -958,27 +969,66 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
              : isHLS
              ? "Downloading and assembling the video without reducing its quality. Keep this screen open until it is ready to save."
              : "Downloading the source file. Keep this screen open until it is ready to save.")
-        do {
-            var configuration: URLSessionConfiguration? = nil
-            var temporaryDirectory: URL? = nil
-            #if DYLAN_SHARE_RUNTIME_TESTS
-            configuration = fixtureSessionConfiguration
-            temporaryDirectory = fixtureTemporaryDirectory
-            #endif
-            let download = try SafariDownloadTransfer(candidate: page.candidates[index],
-                                                     configuration: configuration, temporaryDirectory: temporaryDirectory,
-                                                     progress: { [weak self] received, expected in
-                Task { @MainActor [weak self] in
-                    guard self?.transferID == operationID else { return }
-                    self?.updateProgress(received: received, expected: expected)
+        if let photo {
+            transfer = photo.transfer
+            if let result = photo.result { completed(result, operationID: operationID) }
+        } else {
+            do {
+                let download = try makeDownload(page.candidates[index], at: index, id: operationID)
+                transfer = download
+                download.start()
+            } catch {
+                completed(.failure(error), operationID: operationID)
+            }
+        }
+        startFollowingPhotoDownloads(after: index, in: page)
+    }
+
+    private func makeDownload(_ candidate: MediaCandidate, at index: Int, id: UUID) throws -> SafariDownloadTransfer {
+        var configuration: URLSessionConfiguration? = nil
+        var temporaryDirectory: URL? = nil
+        #if DYLAN_SHARE_RUNTIME_TESTS
+        configuration = fixtureSessionConfiguration
+        temporaryDirectory = fixtureTemporaryDirectory
+        #endif
+        return try SafariDownloadTransfer(candidate: candidate, configuration: configuration, temporaryDirectory: temporaryDirectory,
+                                          progress: { [weak self] received, expected in
+            Task { @MainActor [weak self] in
+                guard self?.transferID == id else { return }
+                self?.updateProgress(received: received, expected: expected)
+            }
+        }, completion: { [weak self] result in
+            Task { @MainActor [weak self] in
+                guard let self, !self.hasFinished else { return }
+                if self.transferID == id {
+                    self.completed(result, operationID: id)
+                } else if self.prefetchedPhotos[index]?.id == id {
+                    self.prefetchedPhotos[index]?.result = result
                 }
-            }, completion: { [weak self] result in
-                Task { @MainActor [weak self] in self?.completed(result, operationID: operationID) }
-            })
-            transfer = download
-            download.start()
-        } catch {
-            completed(.failure(error), operationID: operationID)
+            }
+        })
+    }
+
+    private func startFollowingPhotoDownloads(after index: Int, in page: PageMediaResult) {
+        func isStillPhoto(_ candidate: MediaCandidate) -> Bool {
+            candidate.kind == .image && !candidate.isAnimation && candidate.pixivAnimation == nil
+        }
+        guard batchActive, batchFormat == .original, isStillPhoto(page.candidates[index]) else { return }
+        // Keep only a few photos on disk ahead of the ordered Photos saves.
+        let next = batchIndices.drop(while: { $0 != index }).dropFirst()
+        for position in next.prefix(while: { isStillPhoto(page.candidates[$0]) }) {
+            guard prefetchedPhotos.count < DownloadPolicy.maximumConcurrentDownloads - 1 else { break }
+            guard !savedCandidateIndices.contains(position), prefetchedPhotos[position] == nil else { continue }
+            let id = UUID()
+            guard let transfer = try? makeDownload(page.candidates[position], at: position, id: id) else { break }
+            prefetchedPhotos[position] = PrefetchedPhoto(id: id, transfer: transfer, result: nil)
+            transfer.start()
+        }
+    }
+
+    private func discardPrefetchedPhotos(keeping retainedIndices: Set<Int> = []) {
+        for index in Array(prefetchedPhotos.keys) where !retainedIndices.contains(index) {
+            prefetchedPhotos.removeValue(forKey: index)?.transfer.cleanup()
         }
     }
 
@@ -1146,6 +1196,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         photoSave?.cancel()
         photoSave = nil
         releaseTemporaryMedia()
+        discardPrefetchedPhotos()
         updateControls()
         // Completing the Share request closes its UI, not a Photos save. The
         // saved state is reported separately above. Returning a user-cancelled

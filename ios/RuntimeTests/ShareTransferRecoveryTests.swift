@@ -285,6 +285,85 @@ final class ShareTransferRecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testPhotoBatchDownloadsInParallelAndReusesCompletedDownloadsAfterRetry() async throws {
+        let bytes = try (1...5).map { number in
+            let size = CGSize(width: number * 16, height: 16)
+            return try XCTUnwrap(UIGraphicsImageRenderer(size: size).image { drawing in
+                UIColor.red.setFill()
+                drawing.cgContext.fill(CGRect(origin: .zero, size: size))
+            }.pngData())
+        }
+        let firstResponse = SharePhotoResponseGate()
+        let fixtures = try [
+            ShareTransferFixture(responses: [.heldPhoto(bytes[0], gate: firstResponse)], isPhoto: true),
+            ShareTransferFixture(responses: [.photo(bytes[1], status: 503), .photo(bytes[1], status: 200)], isPhoto: true),
+            ShareTransferFixture(responses: [.photo(bytes[2], status: 200)], isPhoto: true),
+            ShareTransferFixture(responses: [.photo(bytes[3], status: 200)], isPhoto: true),
+            ShareTransferFixture(responses: [.photo(bytes[4], status: 200)], isPhoto: true)
+        ]
+        defer { fixtures.forEach { $0.cleanup() } }
+        let controller = batchController(fixtures)
+        let ending = ShareRequestEndingContext()
+        controller.fixtureEndingContext = ending
+        var saves: [Data] = []
+        controller.fixtureSaveOriginal = { url in
+            saves.append(try Data(contentsOf: url))
+            return UUID().uuidString
+        }
+        controller.loadViewIfNeeded()
+        let all = try button("SafariSaveAll", in: controller.view)
+        try await waitUntil { !all.isHidden && all.isEnabled }
+        all.sendActions(for: .touchUpInside)
+        try await waitUntil { fixtures.prefix(3).allSatisfy { $0.requestCount == 1 } }
+        XCTAssertEqual(fixtures.map(\.requestCount), [1, 1, 1, 0, 0])
+        XCTAssertTrue(saves.isEmpty)
+        firstResponse.release()
+        let retry = try button("SafariDownloadPrimary", in: controller.view)
+        try await waitUntil { retry.configuration?.title == "Try download again" && retry.isEnabled }
+        XCTAssertEqual(saves, [bytes[0]])
+        XCTAssertEqual(ending.completions, 0)
+        retry.sendActions(for: .touchUpInside)
+        try await waitUntil { ending.completions == 1 }
+        XCTAssertEqual(saves, bytes)
+        XCTAssertEqual(fixtures.map(\.requestCount), [1, 2, 1, 1, 1])
+        XCTAssertTrue(fixtures[0].isEmpty)
+        report("share-parallel-photo-batch", ["initialConcurrentDownloads": 3, "photosSavedInOrder": true,
+            "completedDownloadsReused": true, "closedAfterAllSaves": true])
+    }
+
+    @MainActor
+    func testClosingSelectedPhotoBatchStopsEveryInFlightRequest() async throws {
+        let started = expectation(description: "All selected photo requests started")
+        let stopped = expectation(description: "All selected photo requests stopped")
+        started.expectedFulfillmentCount = 3
+        stopped.expectedFulfillmentCount = 3
+        let fixtures = try (1...4).map { _ in
+            try ShareTransferFixture(responses: [.stall(started, stopped)], isPhoto: true)
+        }
+        defer { fixtures.forEach { $0.cleanup() } }
+        let controller = batchController(fixtures)
+        let ending = ShareRequestEndingContext()
+        controller.fixtureEndingContext = ending
+        controller.loadViewIfNeeded()
+        _ = try await waitForChoice(controller)
+        for index in 0..<3 {
+            try button("SafariMediaChoice\(index)", in: controller.view).sendActions(for: .touchUpInside)
+        }
+        try button("SafariDownloadPrimary", in: controller.view).sendActions(for: .touchUpInside)
+        await fulfillment(of: [started], timeout: 5)
+        let close = try button("SafariDownloadClose", in: controller.view)
+        close.sendActions(for: .touchUpInside)
+        close.sendActions(for: .touchUpInside)
+        await fulfillment(of: [stopped], timeout: 5)
+        XCTAssertEqual(fixtures.map(\.requestCount), [1, 1, 1, 0])
+        XCTAssertEqual(ending.completions, 1)
+        XCTAssertTrue(controller.fixtureSavedPhotoIdentifiers.isEmpty)
+        XCTAssertTrue(fixtures[0].isEmpty)
+        report("share-parallel-photo-cancel", ["activeDownloadsStopped": 3, "unselectedRequests": 0,
+            "temporaryFilesRemoved": true, "closedOnce": true])
+    }
+
+    @MainActor
     func testClosingABatchCancelsItsActiveTransferAndCompletesOnce() async throws {
         let started = expectation(description: "Second batch file started")
         let stopped = expectation(description: "Second batch file stopped")
@@ -389,7 +468,7 @@ final class ShareTransferRecoveryTests: XCTestCase {
         controller.fixturePreviewLoader = { _ in nil }
         controller.fixtureSharedLinkLookup = { url in
             PageMediaResult(pageURL: url, candidates: fixtures.map(\.candidate), mode: .generic,
-                            explanation: "Two synthetic originals", capped: false)
+                            explanation: "Synthetic original files", capped: false)
         }
         return controller
     }
@@ -442,16 +521,17 @@ private final class ShareTransferFixture: @unchecked Sendable {
     private let lock = NSLock()
     private var reads = 0
 
-    init(responses: [ShareRecoveryURLProtocol.Response]) throws {
+    init(responses: [ShareRecoveryURLProtocol.Response], isPhoto: Bool = false) throws {
         let identifier = UUID().uuidString
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("DylanShareRecovery-" + identifier)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        url = URL(string: "https://media.example.test/" + identifier + "/original.gif?sig=fixture%2Bsource")!
+        let ext = isPhoto ? "png" : "gif"
+        url = URL(string: "https://media.example.test/\(identifier)/original.\(ext)?sig=fixture%2Bsource")!
         ShareRecoveryURLProtocol.register(responses, url: url)
     }
 
     var candidate: MediaCandidate { MediaCandidate(url: url, title: "Synthetic original", kind: .image,
-                                                   sourcePageURL: URL(string: "https://example.test/watch"), mimeType: "image/gif") }
+                                                   sourcePageURL: URL(string: "https://example.test/watch"), mimeType: "image/" + url.pathExtension) }
     var isEmpty: Bool { (try? FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty) == true }
     var requestCount: Int { ShareRecoveryURLProtocol.requests(for: url).count }
     var credentialFree: Bool { ShareRecoveryURLProtocol.requests(for: url).allSatisfy {
@@ -495,8 +575,37 @@ private final class ShareTransferFixture: @unchecked Sendable {
     static let gif = Data(base64Encoded: "R0lGODlhEAAQAIEAAP8AUAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQICgAAACwAAAAAEAAQAAAIHQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFgQEBACH5BAgUAAAALAAAAAAQABAAgQCq/wAAAAAAAAAAAAgdAAEIHEiwoMGDCBMqXMiwocOHECNKnEixosWBAQEAIfkECB4AAAAsAAAAABAAEACB/9IAAAAAAAAAAAAACB0AAQgcSLCgwYMIEypcyLChw4cQI0qcSLGixYEBAQA7")!
 }
 
+private final class SharePhotoResponseGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var response: (() -> Void)?
+    private var released = false
+
+    func whenReleased(_ response: @escaping () -> Void) {
+        lock.lock()
+        if released {
+            lock.unlock()
+            response()
+        } else {
+            self.response = response
+            lock.unlock()
+        }
+    }
+
+    func release() {
+        lock.lock()
+        let pending = response
+        response = nil
+        released = true
+        lock.unlock()
+        pending?()
+    }
+}
+
 private final class ShareRecoveryURLProtocol: URLProtocol {
-    enum Response { case reply(Int), photo(Data, status: Int), stall(XCTestExpectation, XCTestExpectation) }
+    enum Response {
+        case reply(Int), photo(Data, status: Int), heldPhoto(Data, gate: SharePhotoResponseGate)
+        case stall(XCTestExpectation, XCTestExpectation)
+    }
     private static let lock = NSLock()
     private static var routes: [URL: [Response]] = [:]
     private static var recorded: [URL: [URLRequest]] = [:]
@@ -537,15 +646,21 @@ private final class ShareRecoveryURLProtocol: URLProtocol {
             client?.urlProtocol(self, didLoad: bytes)
             client?.urlProtocolDidFinishLoading(self)
         case .photo(let bytes, let status):
-            let headers = ["Content-Type": "image/png", "Content-Length": String(bytes.count)]
-            let value = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
-            client?.urlProtocol(self, didReceive: value, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: bytes)
-            client?.urlProtocolDidFinishLoading(self)
+            sendPhoto(bytes, status: status, for: url)
+        case .heldPhoto(let bytes, let gate):
+            gate.whenReleased { [weak self] in self?.sendPhoto(bytes, status: 200, for: url) }
         case .stall(let started, let stopped):
             self.stopped = stopped
             started.fulfill()
         }
+    }
+
+    private func sendPhoto(_ bytes: Data, status: Int, for url: URL) {
+        let headers = ["Content-Type": "image/png", "Content-Length": String(bytes.count)]
+        let value = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+        client?.urlProtocol(self, didReceive: value, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: bytes)
+        client?.urlProtocolDidFinishLoading(self)
     }
 
     override func stopLoading() {

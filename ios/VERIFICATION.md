@@ -4,6 +4,8 @@ This file describes the required checks. Actual executed counts, outcomes, sourc
 
 The X photo fixtures check URL formats, original and preview selection, single fallback for a missing original, preservation of downloaded bytes, and handling of access-denied responses. The streaming fixtures check that three requests can be in flight and cancel together, and compare assembled video and audio with the input samples. ImageIO readback checks GIF frame order, dimensions, timing, local palettes, loop behavior and transparency.
 
+Photo batch fixtures hold an early response open to check that three requests start in parallel. They verify ordered saves, reuse of successful transfers after retry, cleanup on cancellation, and dismissal after the last save.
+
 The gate includes download, X/HLS, Instagram/Facebook, Pixiv/JoyReactor, video/GIF batch, Photos, and navigation regression tests. It also inspects build metadata, compiled arm64 app and extensions, native icon resources, and privacy declarations.
 
 ## Device checks still needed
