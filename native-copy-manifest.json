@@ -50,7 +50,7 @@
     "DylanDownloader/Core/PageMediaDiscovery.swift": "fa7f71d1bc75031b0a0bd07ebe3736115b916610626a44d021a9ec692f340f19",
     "DylanDownloader/Core/PhotoLibrarySaver.swift": "16e429fb747f6d8657a03b5c7b4bb68f119a69d11f8aca71867ee14c1654233f",
     "DylanDownloader/Core/PixivAnimationDownload.swift": "1171049410dbd7fb44bb9c11ec0ff902d5d3a9e34489eea86788e13f464e249f",
-    "DylanDownloader/Core/PixivPostDiscovery.swift": "89a26fbabc6217fe543757cce1ead27693a04c57e41c6eaebe7682ac6980bab9",
+    "DylanDownloader/Core/PixivPostDiscovery.swift": "3cc8565f943a3542ce455fdd331833e9e1d45d4d99e4c81f70d433babb55a92a",
     "DylanDownloader/Core/SafariPageRecovery.swift": "42aa6584ff1f33ae226de9ce9decc1906728061bf60cc1b7590b124bb6a3c110",
     "DylanDownloader/Core/SharedBrowserInput.swift": "478a998920e5dffbb8d0bafb07789af9a8d6b45220298f07a8bc2a77d0893cac",
     "DylanDownloader/Core/SharedLinkDiscovery.swift": "69eb36ffe5526f1dd09feceeb0d887cdc60c53c9fba4900091f162cdc278a890",
@@ -107,7 +107,7 @@
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "0933fe99e7591bd2507141e6bea76e25cf9202a1d2c929eba809074f2eea0863",
-    "SOURCE-SHA256SUMS.txt": "933436cf565669c71d3dfe2896a65c62d56d6b720ac065d35ae1dfe8247c4273",
+    "SOURCE-SHA256SUMS.txt": "279926ff02eee199bddeb9ee7e6bb292d6351d755729945808d0b474db975785",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "1942290e84a60f5a21530bae8e1ff5827e63c780fb55b19d24ead896264b9d1b",
     "Tests/ExperienceTests.swift": "25ead8db9851e47d030666c5a18ca3b3f5d08b3a056c08181724a90455d474fe",
@@ -138,5 +138,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "828d7c800aeaffeee020a6a01ed19819230c1c9ed96fb8ba2d6b46a95a33c9a1"
   },
-  "sourceTreeSHA256": "ac0f8baaa1739aa8dc10e9a75e6478cd8d21e4c535c4cb1b09b32e1a6c296fc1"
+  "sourceTreeSHA256": "a332106321b4ca999dff7b1404d5fef359becc062dedfe7d5e10e2f24e8e8491"
 }

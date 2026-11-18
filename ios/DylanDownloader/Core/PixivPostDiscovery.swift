@@ -32,8 +32,14 @@ struct ArtworkLookupFailure: LocalizedError {
                     let host = url.host?.lowercased() ?? ""
                     let signIn = host == "accounts.pixiv.net" ||
                         (["pixiv.net", "www.pixiv.net"].contains(host) && url.path == "/login.php")
-                    let error: Error = signIn ? DownloaderError.authenticationRequired :
-                        (PixivPostDiscovery.postID(for: current) != nil ? PixivPostDiscovery.LookupError.unavailable : DownloaderError.noMedia)
+                    let error: Error
+                    if signIn {
+                        error = DownloaderError.authenticationRequired
+                    } else if PixivPostDiscovery.postID(for: current) != nil {
+                        error = PixivPostDiscovery.LookupError.unavailable
+                    } else {
+                        error = DownloaderError.noMedia
+                    }
                     throw ArtworkLookupFailure(pageURL: current, underlying: error)
                 }
                 pageURL = next
