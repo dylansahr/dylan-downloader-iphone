@@ -155,6 +155,7 @@ struct MediaCandidateRow: View {
     @State private var checkedSize = false
 
     private var sizeLabel: String {
+        if candidate.xOriginalPhotoURL != nil { return candidate.choiceSubtitle }
         if let bytes = candidate.byteCount ?? checkedByteCount { return MediaFileSize.label(bytes) }
         if candidate.kind == .stream || checkedSize { return "Size unavailable" }
         return isSelected ? "Checking size…" : "Select to check size"
@@ -208,7 +209,7 @@ struct MediaCandidateRow: View {
         .accessibilityValue(!candidate.isDownloadable ? "Unsupported playback stream" : (isSelected ? "Selected" : "Not selected"))
         .accessibilityHint(!candidate.isDownloadable ? "This stream format is unsupported." : "Double tap to change selection.")
         .task(id: isSelected) {
-            guard isSelected, !checkedSize else { return }
+            guard isSelected, !checkedSize, candidate.xOriginalPhotoURL == nil else { return }
             let bytes = await MediaFileSizeCache.shared.bytes(for: candidate)
             guard !Task.isCancelled else { return }
             checkedByteCount = bytes
@@ -262,7 +263,7 @@ func ddBytes(_ bytes: Int64) -> String {
 struct MediaPreview: View {
     let candidate: MediaCandidate
     @State private var image: UIImage?
-    private var url: URL? { candidate.previewURL ?? (candidate.kind == .image ? candidate.url : nil) }
+    private var url: URL? { candidate.previewImageURL }
     var body: some View {
         Group {
             if let image { Image(uiImage: image).resizable().scaledToFill() }

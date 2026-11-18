@@ -581,7 +581,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         sizeTask = Task { @MainActor [weak self] in
             for candidate in candidates {
                 guard !Task.isCancelled, let self, !self.hasFinished else { return }
-                guard !self.checkedSizes.contains(candidate.id) else { continue }
+                guard candidate.xOriginalPhotoURL == nil, !self.checkedSizes.contains(candidate.id) else { continue }
                 let bytes: Int64?
                 #if DYLAN_SHARE_RUNTIME_TESTS
                 bytes = await self.fixtureSizeLookup?(candidate)
@@ -609,7 +609,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             configuration.baseForegroundColor = .white
             configuration.cornerStyle = .medium
             configuration.title = candidate.isCover == true ? "Cover image" : candidate.isAnimation ? "GIF animation" : candidate.kind == .image ? "Photo \(index + 1)" : "Video \(index + 1)"
-            configuration.subtitle = (showDetails ? detail(for: candidate, index: index) : candidate.choiceSubtitle) + " · " + sizeLabel(for: candidate)
+            configuration.subtitle = choiceSubtitle(for: candidate, index: index)
             configuration.titleLineBreakMode = .byWordWrapping
             configuration.subtitleLineBreakMode = .byWordWrapping
             configuration.imagePadding = 12
@@ -624,6 +624,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             choices.addArrangedSubview(button)
             return button
         }
+    }
+
+    private func choiceSubtitle(for candidate: MediaCandidate, index: Int) -> String {
+        let description = showDetails ? detail(for: candidate, index: index) : candidate.choiceSubtitle
+        return candidate.xOriginalPhotoURL == nil ? description + " · " + sizeLabel(for: candidate) : description
     }
 
     private func detail(for candidate: MediaCandidate, index: Int) -> String {
@@ -762,7 +767,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             button.isEnabled = !working && !savedCandidateIndices.contains(index) && (result.map { canDownload($0.candidates[index]) } ?? false)
             let unsupported = result.map { !canDownload($0.candidates[index]) } ?? true
             if let candidate = result?.candidates[index] {
-                button.configuration?.subtitle = (showDetails ? detail(for: candidate, index: index) : candidate.choiceSubtitle) + " · " + sizeLabel(for: candidate)
+                button.configuration?.subtitle = choiceSubtitle(for: candidate, index: index)
             }
             if savedCandidateIndices.contains(index) { button.configuration?.subtitle = "Saved to Photos" }
             let selected = selectedAssetIndices.contains(index)
@@ -834,8 +839,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         diagnosticsButton.setTitle("Diagnostics copied", for: .normal)
     }
     private func loadPreview() {
-        guard let candidate = selectedCandidate,
-              let url = candidate.previewURL ?? (candidate.kind == .image ? candidate.url : nil) else {
+        guard let url = selectedCandidate?.previewImageURL else {
             previewTask?.cancel(); previewURL = nil
             previewImage.image = nil; previewImage.isHidden = true
             return

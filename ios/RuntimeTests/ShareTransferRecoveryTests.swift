@@ -96,6 +96,66 @@ final class ShareTransferRecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testXPhotoTransfersChooseOriginalAndOnlyRetryMissingVariants() async throws {
+        let fixture = try ShareTransferFixture(responses: [])
+        defer { fixture.cleanup() }
+        let path = "https://pbs.twimg.com/media/" + UUID().uuidString
+        let original = URL(string: path + "?format=png&name=orig")!
+        let listed = URL(string: path + "?format=png&name=small")!
+        let candidate = MediaCandidate(url: listed, title: "Photo", kind: .image,
+            sourcePageURL: URL(string: "https://x.com/fixture/status/123456789"), mimeType: "image/png")
+        let sizes = [CGSize(width: 64, height: 64), CGSize(width: 8, height: 8)]
+        let bytes = try sizes.map { size in
+            try XCTUnwrap(UIGraphicsImageRenderer(size: size).image { context in
+                UIColor.red.setFill()
+                context.cgContext.fill(CGRect(origin: .zero, size: size))
+            }.pngData())
+        }
+        defer { ShareRecoveryURLProtocol.remove(original); ShareRecoveryURLProtocol.remove(listed) }
+        for status in [200, 404, 403] {
+            ShareRecoveryURLProtocol.register([.photo(bytes[0], status: status)], url: original)
+            ShareRecoveryURLProtocol.register([.photo(bytes[1], status: 200)], url: listed)
+            let done = expectation(description: "Share photo request completes once for HTTP \(status)")
+            let results = ShareTransferResults()
+            let transfer = try SafariDownloadTransfer(candidate: candidate,
+                configuration: fixture.configuration(), temporaryDirectory: fixture.directory,
+                progress: { _, _ in }, completion: { result in results.append(result); done.fulfill() })
+            defer { transfer.cleanup() }
+            transfer.start()
+            await fulfillment(of: [done], timeout: 5)
+            let result = try XCTUnwrap(results.values.first)
+            if status == 403 {
+                guard case .failure(let error) = result,
+                      case .authenticationRequired? = error as? DownloaderError else {
+                    XCTFail("X refused access to this version."); return
+                }
+            } else {
+                XCTAssertEqual(try Data(contentsOf: result.get().url), bytes[status == 200 ? 0 : 1])
+            }
+            XCTAssertEqual(ShareRecoveryURLProtocol.requests(for: original).count, 1)
+            XCTAssertEqual(ShareRecoveryURLProtocol.requests(for: listed).count, status == 404 ? 1 : 0)
+            XCTAssertEqual(results.values.count, 1)
+        }
+
+        ShareRecoveryURLProtocol.register([.photo(bytes[0], status: 410)], url: original)
+        ShareRecoveryURLProtocol.register([.photo(bytes[1], status: 200)], url: listed)
+        let queueDirectory = fixture.directory.appendingPathComponent("XPhotoQueue")
+        let store = DownloadStore.fixtureStore(directory: queueDirectory, configuration: fixture.configuration())
+        defer { store.fixtureClose() }
+        store.enqueue(candidate)
+        try await waitUntil { store.items.first?.status == .completed || store.items.first?.status == .failed }
+        let item = try XCTUnwrap(store.items.first)
+        XCTAssertEqual(item.status, .completed, item.error ?? "X photo transfer did not complete")
+        XCTAssertEqual(item.candidate.url, listed)
+        XCTAssertEqual(item.useListedXPhoto, true)
+        XCTAssertEqual(item.receivedBytes, Int64(bytes[1].count))
+        XCTAssertEqual(ShareRecoveryURLProtocol.requests(for: original).count, 1)
+        XCTAssertEqual(ShareRecoveryURLProtocol.requests(for: listed).count, 1)
+        report("x-photo-original-transfer", ["originalBytesPreserved": true, "missingOriginalRetriedOnce": true,
+            "noRetryWhenAccessDenied": true, "appAndShareUseSamePolicy": true])
+    }
+
+    @MainActor
     func testClosingTheShareControllerCancelsItsTransferAndKeepsTheClosedState() async throws {
         let started = expectation(description: "Fixture transfer started")
         let stopped = expectation(description: "Closing the extension stopped its active request")
@@ -436,7 +496,7 @@ private final class ShareTransferFixture: @unchecked Sendable {
 }
 
 private final class ShareRecoveryURLProtocol: URLProtocol {
-    enum Response { case reply(Int), stall(XCTestExpectation, XCTestExpectation) }
+    enum Response { case reply(Int), photo(Data, status: Int), stall(XCTestExpectation, XCTestExpectation) }
     private static let lock = NSLock()
     private static var routes: [URL: [Response]] = [:]
     private static var recorded: [URL: [URLRequest]] = [:]
@@ -473,6 +533,12 @@ private final class ShareRecoveryURLProtocol: URLProtocol {
             let headers = ["Content-Type": "image/gif", "Content-Length": String(bytes.count),
                            "Content-Disposition": "attachment; filename=\"original.gif\""]
             let value = HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: headers)!
+            client?.urlProtocol(self, didReceive: value, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: bytes)
+            client?.urlProtocolDidFinishLoading(self)
+        case .photo(let bytes, let status):
+            let headers = ["Content-Type": "image/png", "Content-Length": String(bytes.count)]
+            let value = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
             client?.urlProtocol(self, didReceive: value, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: bytes)
             client?.urlProtocolDidFinishLoading(self)

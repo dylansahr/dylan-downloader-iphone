@@ -73,6 +73,7 @@ enum MediaDiscovery {
         if ["mp4", "m4v", "mov", "webm", "mkv", "avi", "mpeg", "mpg", "3gp"].contains(ext) { return .video }
         if ["mp3", "m4a", "m4b", "aac", "wav", "flac", "ogg", "opus", "aiff"].contains(ext) { return .audio }
         if ["gif", "jpg", "jpeg", "png", "webp", "avif", "heic", "heif", "tiff", "tif", "bmp", "svg"].contains(ext) { return .image }
+        if XPostDiscovery.photoVariantURL(for: url, size: "orig") != nil { return .image }
         return .file
     }
 

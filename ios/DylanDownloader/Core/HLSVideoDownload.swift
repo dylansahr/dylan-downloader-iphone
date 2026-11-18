@@ -64,17 +64,16 @@ enum HLSVideoDownload {
         let workspace = directory.appendingPathComponent("HLS-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         let output = directory.appendingPathComponent("X-video-" + UUID().uuidString + ".mp4")
-        let client = HLSHTTPClient(configuration: configuration)
-        let secondClient = HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration)
+        let workers = (0..<3).map { _ in
+            HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration)
+        }
         defer {
-            client.close()
-            secondClient.close()
+            for worker in workers { worker.close() }
             try? FileManager.default.removeItem(at: workspace)
         }
         do {
             return try await withTaskCancellationHandler(operation: {
-                let coordinator = HLSAssemblyCoordinator(client: client, secondClient: secondClient, workspace: workspace,
-                                                          progress: progress)
+                let coordinator = HLSAssemblyCoordinator(workers: workers, workspace: workspace, progress: progress)
                 let selection = try await coordinator.select(candidate.url)
                 guard selection.video.initialization != nil,
                       selection.audio.map({ $0.initialization != nil }) ?? true else {
@@ -89,7 +88,7 @@ enum HLSVideoDownload {
                 try await mux(video: video, audio: audio, selection: selection, output: output)
                 try Task.checkCancellation()
                 return output
-            }, onCancel: { client.cancel(); secondClient.cancel() })
+            }, onCancel: { for worker in workers { worker.cancel() } })
         } catch {
             try? FileManager.default.removeItem(at: output)
             throw error
@@ -104,18 +103,16 @@ enum HLSVideoDownload {
     }
 
     private final class HLSAssemblyCoordinator {
-        let client: HLSHTTPClient
-        let secondClient: HLSHTTPClient
+        let workers: [HLSHTTPClient]
         let workspace: URL
         let progress: @Sendable (Int64, Int64) -> Void
         var totalBytes: Int64 = 0
         var manifestCount = 0
         var visited: Set<URL> = []
 
-        init(client: HLSHTTPClient, secondClient: HLSHTTPClient, workspace: URL,
+        init(workers: [HLSHTTPClient], workspace: URL,
              progress: @escaping @Sendable (Int64, Int64) -> Void) {
-            self.client = client
-            self.secondClient = secondClient
+            self.workers = workers
             self.workspace = workspace
             self.progress = progress
         }
@@ -127,8 +124,8 @@ enum HLSVideoDownload {
             }
             manifestCount += 1
             let path = workspace.appendingPathComponent("manifest-\(manifestCount).m3u8")
-            let fetched = try await client.fetch(HLSResource(url: url, byteRange: nil), to: path,
-                                                maximumBytes: maximumManifestBytes) { _ in }
+            let fetched = try await workers[0].fetch(HLSResource(url: url, byteRange: nil), to: path,
+                                                    maximumBytes: maximumManifestBytes) { _ in }
             defer { try? FileManager.default.removeItem(at: path) }
             // Relative URLs are resolved against the actual final response URL.
             return try HLSPlaylist.parse(Data(contentsOf: path), url: fetched.responseURL)
@@ -193,9 +190,10 @@ enum HLSVideoDownload {
                 try Task.checkCancellation()
                 let remaining = maximumTotalBytes - totalBytes
                 guard remaining > 0 else { throw HLSVideoDownloadError.tooLarge }
-                // Initialization is validated first. Limit concurrency to two
-                // disk-backed pieces, and reserve each piece's complete bound.
-                let count = next > 0 && remaining >= maximumFragmentBytes * 2 ? min(2, resources.count - next) : 1
+                // Validate initialization first. Reserve each parallel piece's
+                // maximum length under the existing total transfer limit.
+                let slotsWithinBudget = max(1, Int(remaining / maximumFragmentBytes))
+                let count = next == 0 ? 1 : min(workers.count, slotsWithinBudget, resources.count - next)
                 let start = next
                 let prior = totalBytes
                 let paths = (0..<count).map { _ in workspace.appendingPathComponent("piece-" + UUID().uuidString) }
@@ -204,7 +202,7 @@ enum HLSVideoDownload {
                 let fetched = try await withThrowingTaskGroup(of: (Int, Int64).self) { group in
                     for lane in 0..<count {
                         let resource = resources[start + lane]
-                        let worker = lane == 0 ? client : secondClient
+                        let worker = workers[lane]
                         let path = paths[lane]
                         group.addTask {
                             let result = try await worker.fetch(resource, to: path,
@@ -216,11 +214,9 @@ enum HLSVideoDownload {
                     do {
                         for try await (lane, size) in group { sizes[lane] = size }
                     } catch {
-                        // Capture the failed request before cancelling its peer,
-                        // so the peer's cancellation cannot hide the real error.
+                        // Capture the failed request before cancelling its peers.
                         group.cancelAll()
-                        client.cancel()
-                        secondClient.cancel()
+                        for worker in workers { worker.cancel() }
                         throw error
                     }
                     return sizes

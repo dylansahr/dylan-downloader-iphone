@@ -273,7 +273,7 @@ enum XPostDiscovery {
                       let url = try? MediaDiscovery.validatedURL(raw), let parts = secureParts(url),
                       parts.host?.lowercased() == "pbs.twimg.com", parts.path.hasPrefix("/media/"),
                       !isProfileImageURL(url), seen.insert(url.absoluteString).inserted else { continue }
-                // Preserve the supplied URL, including any signed query.
+                // Keep the listed URL for selection and as a transfer fallback.
                 output.append(MediaCandidate(url: url, title: "X photo · " + requestedID + suffix, kind: .image, sourcePageURL: sourcePage))
             }
         }
@@ -289,6 +289,46 @@ enum XPostDiscovery {
               parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
               parts.port == nil || parts.port == 443 else { return nil }
         return parts
+    }
+
+    private static let photoFormats = ["jpg": "jpg", "jpeg": "jpg", "png": "png", "webp": "webp"]
+    private static let photoSizes: Set<String> = ["orig", "4096x4096", "2048x2048", "900x900", "360x360", "240x240",
+                                                  "120x120", "large", "medium", "small", "thumb"]
+
+    /// Only rewrite ordinary size variants of the same X photo and format.
+    /// Leave signed URLs, other CDN paths, and unfamiliar parameters verbatim.
+    static func photoVariantURL(for url: URL, size: String) -> URL? {
+        guard url.host?.lowercased() == "pbs.twimg.com", var parts = secureParts(url),
+              parts.fragment == nil, parts.percentEncodedPath.hasPrefix("/media/"),
+              parts.percentEncodedQuery?.contains("%") != true else { return nil }
+        let path = parts.percentEncodedPath.dropFirst("/media/".count)
+        let legacy = path.split(separator: ":", omittingEmptySubsequences: false)
+        guard (1...2).contains(legacy.count) else { return nil }
+        let filename = legacy[0].split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...2).contains(filename.count) else { return nil }
+        let identifier = filename[0]
+        guard (1...128).contains(identifier.utf8.count),
+              identifier.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) ||
+                                          (97...122).contains($0) || $0 == 45 || $0 == 95 }) else { return nil }
+        let items = parts.queryItems ?? []
+        guard items.count <= 2,
+              items.allSatisfy({ ($0.name == "format" || $0.name == "name") && $0.value?.isEmpty == false }),
+              Set(items.map(\.name)).count == items.count else { return nil }
+        let extensionFormat = filename.count == 2 ? photoFormats[String(filename[1]).lowercased()] : nil
+        let queryFormat = items.first(where: { $0.name == "format" })?.value
+        let format = queryFormat.flatMap { photoFormats[$0] }
+        guard filename.count == 1 || extensionFormat != nil,
+              queryFormat == nil || format != nil,
+              extensionFormat == nil || format == nil || extensionFormat == format,
+              let chosenFormat = format ?? extensionFormat else { return nil }
+        let querySize = items.first(where: { $0.name == "name" })?.value
+        guard legacy.count == 1 || querySize == nil else { return nil }
+        let listedSize = legacy.count == 2 ? String(legacy[1]) : querySize
+        guard listedSize.map(photoSizes.contains) ?? true else { return nil }
+        if listedSize == size { return url }
+        parts.path = "/media/" + String(identifier)
+        parts.queryItems = [URLQueryItem(name: "format", value: chosenFormat), URLQueryItem(name: "name", value: size)]
+        return parts.url
     }
 
     private static func trustedVideoURL(_ raw: String) -> URL? {

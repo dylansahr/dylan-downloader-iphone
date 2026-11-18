@@ -1,6 +1,25 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 extension MediaCandidate {
+    var xOriginalPhotoURL: URL? {
+        guard kind == .image, isCover != true, !isAnimation else { return nil }
+        return XPostDiscovery.photoVariantURL(for: url, size: "orig")
+    }
+    var previewImageURL: URL? {
+        if let previewURL { return previewURL }
+        guard kind == .image else { return nil }
+        if isCover != true, !isAnimation,
+           let thumbnail = XPostDiscovery.photoVariantURL(for: url, size: "small") { return thumbnail }
+        return url
+    }
+    func isMissingXPhotoOriginal(_ response: URLResponse?) -> Bool {
+        guard let http = response as? HTTPURLResponse, http.statusCode == 404 || http.statusCode == 410,
+              let original = xOriginalPhotoURL, original != url else { return false }
+        return http.url == original
+    }
     var isDownloadable: Bool { kind != .stream || HLSDownloadPolicy.canDownload(self) }
     var isAnimation: Bool {
         animated == true || XPostDiscovery.isGIFVideoURL(url) ||
@@ -24,6 +43,7 @@ extension MediaCandidate {
     var combinedGIFSaveTitle: String { isVideoAnimation ? "Save \(animationFileFormat) + GIF" : "Save video + GIF" }
     var choiceSubtitle: String {
         if let animation = pixivAnimation { return "\(animation.frames.count) frames · GIF conversion" }
+        if xOriginalPhotoURL != nil { return "Highest available quality" }
         if sourcePageURL.flatMap({ JoyReactorPostDiscovery.postID(for: $0) }) != nil {
             return quality?.compactLabel ?? "Source file from this post"
         }

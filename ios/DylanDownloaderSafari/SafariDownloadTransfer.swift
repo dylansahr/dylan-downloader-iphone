@@ -9,7 +9,7 @@ struct SafariDownloadedFile: Sendable {
 }
 
 /// One foreground transfer owned by an open Safari action. It has no browser
-/// cookies, credential store, retry loop, background task or shared container.
+/// cookies, credential store, background task or shared container.
 /// Direct files are copied unchanged. Supported X HLS uses the native
 /// passthrough assembler; compressed video/audio are never re-encoded.
 final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
@@ -105,7 +105,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
         queue.name = "DylanSafariDownload"
         queue.maxConcurrentOperationCount = 1
         let newSession = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
-        var request = URLRequest(url: candidate.url, cachePolicy: .reloadIgnoringLocalCacheData)
+        var request = URLRequest(url: candidate.xOriginalPhotoURL ?? candidate.url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpShouldHandleCookies = false
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         // An origin is enough for ordinary CDN requests. Never forward the
@@ -291,6 +291,21 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     didCompleteWithError error: Error?) {
         lock.lock()
+        // A missing original can fall back to this photo's observed CDN URL.
+        // The new request's URL differs, so this branch can run only once.
+        if !finished, self.task === task, var request = task.originalRequest,
+           request.url == candidate.xOriginalPhotoURL, candidate.isMissingXPhotoOriginal(task.response) {
+            request.url = candidate.url
+            let fallback = session.downloadTask(with: request)
+            self.task = fallback
+            pendingError = nil
+            checkedResponse = false
+            redirects = 0
+            progressGate = DownloadProgressGate()
+            lock.unlock()
+            fallback.resume()
+            return
+        }
         let failure = pendingError ?? error
         let file = downloadedFile
         lock.unlock()

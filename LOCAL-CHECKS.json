@@ -1,12 +1,12 @@
 {
-  "version": "0.1.40",
-  "build": "41",
+  "version": "0.1.41",
+  "build": "42",
   "localConfigurationValidation": "passed",
   "javascriptSyntax": "passed",
   "pythonShellJSONAndPlistSyntax": "passed",
-  "expectedPortableTests": 214,
-  "expectedNativeTests": 153,
+  "linuxCoreTestsPassed": 214,
+  "expectedAppleCoreTests": 215,
+  "expectedNativeTests": 154,
   "appleGate": "pending",
-  "livePixivAndJoyReactorDownloadsTested": false,
   "physicalDeviceTesting": false
 }

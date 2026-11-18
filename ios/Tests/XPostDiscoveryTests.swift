@@ -1,5 +1,8 @@
 import XCTest
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import DylanDownloaderCore
 
 /// Synthetic syndication responses exercise post/media association without
@@ -252,6 +255,45 @@ final class XPostDiscoveryTests: XCTestCase {
         XCTAssertEqual(found.count, 1)
         XCTAssertEqual(found.first?.url.absoluteString, photo)
         XCTAssertEqual(found.first?.kind, .image)
+        XCTAssertEqual(found.first?.xOriginalPhotoURL?.absoluteString, photo)
+    }
+
+    func testOnlyOrdinaryXPhotoURLsRequestTheOriginal() throws {
+        let host = "https://pbs.twimg.com"
+        let original = URL(string: host + "/media/Photo_1?format=png&name=orig")!
+        let preview = URL(string: host + "/media/Photo_1?format=png&name=small")!
+        for source in [preview.absoluteString, host + "/media/Photo_1.png:large", host + "/media/Photo_1.png"] {
+            let listed = URL(string: source)!
+            let candidate = MediaCandidate(url: listed, title: "Photo", kind: MediaDiscovery.kind(for: listed))
+            XCTAssertEqual(candidate.kind, .image)
+            XCTAssertEqual(candidate.url, listed)
+            XCTAssertEqual(candidate.xOriginalPhotoURL, original)
+            XCTAssertEqual(candidate.previewImageURL, preview)
+            for status in [200, 403, 404, 410, 429, 500] {
+                let response = try XCTUnwrap(HTTPURLResponse(url: original, statusCode: status, httpVersion: nil, headerFields: nil))
+                XCTAssertEqual(candidate.isMissingXPhotoOriginal(response), [404, 410].contains(status))
+            }
+            let other = try XCTUnwrap(HTTPURLResponse(url: preview, statusCode: 404, httpVersion: nil, headerFields: nil))
+            XCTAssertFalse(candidate.isMissingXPhotoOriginal(other))
+        }
+        let ineligible = [
+            host + "/media/Photo_1.png?name=small&sig=fixture%2Bsecret",
+            host + "/media/Photo_1.png?name=small&name=large",
+            host + "/media/Photo_1.png?format=jpg&name=small",
+            host + "/media/Photo_1.png?name=unknown",
+            host + "/media/Photo_1%2Fother.png?name=small",
+            host + "/media/Photo_1.gif?name=small",
+            host + "/profile_images/123/Avatar.png",
+            "https://pbs.twimg.com.example.test/media/Photo_1.png",
+            "https://pbs.twimg.com:8443/media/Photo_1.png"
+        ]
+        for source in ineligible {
+            let url = URL(string: source)!
+            let candidate = MediaCandidate(url: url, title: "Image", kind: .image)
+            XCTAssertNil(candidate.xOriginalPhotoURL, source)
+            XCTAssertEqual(candidate.previewImageURL, url)
+        }
+        XCTAssertNil(MediaCandidate(url: preview, title: "Cover", kind: .image, isCover: true).xOriginalPhotoURL)
     }
 
     func testAvatarsPostersQuotedPostsAndRepliesCannotStandInForRequestedMedia() throws {

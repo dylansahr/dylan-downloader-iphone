@@ -8,6 +8,14 @@ import UniformTypeIdentifiers
 /// and LZW image block are appended to the animation; decoded past frames are
 /// never retained by a multi-image ImageIO destination until finalization.
 final class GIFFrameWriter {
+    private struct EncodedFrame {
+        let descriptor: [UInt8]
+        let palette: Range<Int>
+        let imageData: Range<Int>
+        let transparencyFlag: UInt8
+        let transparentIndex: UInt8
+    }
+
     private let handle: FileHandle
     private let width: Int
     private let height: Int
@@ -60,15 +68,17 @@ final class GIFFrameWriter {
             CGImageDestinationAddImage(destination, image, nil)
             guard CGImageDestinationFinalize(destination) else { throw XGIFConverter.ConversionError.encodeFailed }
             let encoded = data as Data
-            let frame = try Self.frameBlock(encoded, width: width, height: height)
-            let delay = delayCentiseconds
+            let frame = try Self.parseFrame(encoded, width: width, height: height)
             // Video pictures cover the screen (disposal 1). Independent
             // Ugoira frames clear the previous frame (disposal 2), so their
             // transparent pixels cannot reveal a stale earlier picture.
-            var control = Data([0x21, 0xf9, 4, (restoreBackground ? 0x08 : 0x04) | frame.transparencyFlag])
-            control.append(contentsOf: Self.word(delay) + [frame.transparentIndex, 0])
-            try append(control)
-            try append(frame.block)
+            var header = Data([0x21, 0xf9, 4, (restoreBackground ? 0x08 : 0x04) | frame.transparencyFlag])
+            header.append(contentsOf: Self.word(delayCentiseconds) + [frame.transparentIndex, 0])
+            header.append(contentsOf: frame.descriptor)
+            header.append(encoded[frame.palette])
+            // Write the LZW block from ImageIO's byte buffer without copying
+            // it into a second frame-sized buffer.
+            try append(header, imageData: encoded[frame.imageData])
         }
         frames += 1
     }
@@ -81,15 +91,17 @@ final class GIFFrameWriter {
         finished = true
     }
 
-    private func append(_ data: Data) throws {
-        if bytesSinceCapacityCheck >= 1_024 * 1_024 {
-            if let free = try availableBytes(outputDirectory), free < Int64(data.count) + 16 * 1_024 * 1_024 {
+    private func append(_ data: Data, imageData: Data? = nil) throws {
+        let count = data.count + (imageData?.count ?? 0)
+        if bytesSinceCapacityCheck + count >= 1_024 * 1_024 {
+            if let free = try availableBytes(outputDirectory), free < Int64(count) + 16 * 1_024 * 1_024 {
                 throw XGIFConverter.ConversionError.insufficientSpace
             }
             bytesSinceCapacityCheck = 0
         }
         try handle.write(contentsOf: data)
-        bytesSinceCapacityCheck += data.count
+        if let imageData { try handle.write(contentsOf: imageData) }
+        bytesSinceCapacityCheck += count
     }
 
     private static func freeBytes(_ directory: URL) throws -> Int64? {
@@ -99,8 +111,7 @@ final class GIFFrameWriter {
 
     private static func word(_ value: Int) -> [UInt8] { [UInt8(value & 255), UInt8((value >> 8) & 255)] }
 
-    private static func frameBlock(_ data: Data, width: Int, height: Int) throws
-        -> (block: Data, transparencyFlag: UInt8, transparentIndex: UInt8) {
+    private static func parseFrame(_ data: Data, width: Int, height: Int) throws -> EncodedFrame {
         // Parse only the single-frame GIF produced by Apple's encoder. Reject
         // unknown/truncated blocks rather than emitting a partially valid GIF.
         // Borrow ImageIO's encoded bytes. Copying the entire frame into a
@@ -165,10 +176,8 @@ final class GIFFrameWriter {
                         if count == 0 { break }
                     }
                     guard position + 1 == input.count, input[position] == 0x3b else { throw invalid() }
-                    var block = Data(descriptor)
-                    block.append(contentsOf: input[palette])
-                    block.append(contentsOf: input[imageStart..<position])
-                    return (block, transparencyFlag, transparentIndex)
+                    return EncodedFrame(descriptor: descriptor, palette: palette, imageData: imageStart..<position,
+                                        transparencyFlag: transparencyFlag, transparentIndex: transparentIndex)
                 } else { throw invalid() }
             }
             throw invalid()

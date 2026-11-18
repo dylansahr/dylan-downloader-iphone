@@ -40,8 +40,7 @@ enum XGIFConverter {
             let duration = try await asset.load(.duration)
             guard duration.isNumeric, duration.seconds.isFinite, duration.seconds > 0 else { throw ConversionError.noVideo }
             guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ConversionError.noVideo }
-            let size = try await track.load(.naturalSize)
-            let transform = try await track.load(.preferredTransform)
+            let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
             let bounds = CGRect(origin: .zero, size: size).applying(transform).standardized
             guard bounds.width.isFinite, bounds.height.isFinite, bounds.width > 0, bounds.height > 0,
                   bounds.width <= 4096, bounds.height <= 4096 else { throw ConversionError.tooLarge }
@@ -82,6 +81,7 @@ enum XGIFConverter {
                 if !succeeded { try? FileManager.default.removeItem(at: gif) }
             }
             let writer = try GIFFrameWriter(url: gif, width: width, height: height)
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
             guard reader.startReading() else { throw ConversionError.decodeFailed }
             var written = 0
             var progressGate = DownloadProgressGate()
@@ -120,7 +120,7 @@ enum XGIFConverter {
                     let ticks = endTicks - startTicks
                     guard start >= first, end > start, ticks.isFinite,
                           ticks >= 1, ticks <= 65_535 else { throw ConversionError.unsupportedTiming }
-                    let image = try frameImage(buffer, transform: transform, bounds: bounds)
+                    let image = try frameImage(buffer, transform: transform, bounds: bounds, colorSpace: colorSpace)
                     try writer.add(image, delayCentiseconds: Int(ticks))
                     written += 1
                     if !throttleProgress || progressGate.shouldReport(received: Int64(written), expected: Int64(expectedFrames)) {
@@ -143,19 +143,20 @@ enum XGIFConverter {
         } onCancel: { conversion.cancel() }
     }
 
-    private static func frameImage(_ buffer: CVPixelBuffer, transform: CGAffineTransform, bounds: CGRect) throws -> CGImage {
+    private static func frameImage(_ buffer: CVPixelBuffer, transform: CGAffineTransform,
+                                   bounds: CGRect, colorSpace: CGColorSpace) throws -> CGImage {
         guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { throw ConversionError.decodeFailed }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         guard let context = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height,
                 bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info), let image = context.makeImage() else {
+                space: colorSpace, bitmapInfo: info), let image = context.makeImage() else {
             throw ConversionError.decodeFailed
         }
         if transform.isIdentity { return image }
         guard let oriented = CGContext(data: nil, width: Int(bounds.width.rounded()), height: Int(bounds.height.rounded()),
-                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info) else {
+                bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace, bitmapInfo: info) else {
             throw ConversionError.decodeFailed
         }
         oriented.translateBy(x: -bounds.minX, y: -bounds.minY)

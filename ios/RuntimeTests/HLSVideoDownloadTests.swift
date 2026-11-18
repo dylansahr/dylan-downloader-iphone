@@ -349,12 +349,12 @@ final class HLSVideoDownloadTests: XCTestCase {
         print("BROWSER_RUNTIME_REPORT hls-variable-frame-timing " + String(decoding: data, as: UTF8.self))
     }
 
-    func testTwoStreamPiecesCanBeInFlightAndCancelTogether() async throws {
+    func testThreeStreamPiecesCanBeInFlightAndCancelTogether() async throws {
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }
-        let started = expectation(description: "Both disk-backed segment requests start")
-        started.expectedFulfillmentCount = 2
-        for name in ["video-0.m4s", "video-1.m4s"] {
+        let started = expectation(description: "All three disk-backed segment requests start")
+        started.expectedFulfillmentCount = 3
+        for name in ["audio-0.m4s", "audio-1.m4s", "audio-2.m4s"] {
             HLSFixtureURLProtocol.register(.stall(started), for: fixture.url(name))
         }
         let task = Task { try await fixture.download() }
@@ -363,7 +363,7 @@ final class HLSVideoDownloadTests: XCTestCase {
         do { _ = try await task.value; XCTFail("Cancelled parallel transfer must not publish media.") }
         catch { XCTAssertTrue(error is CancellationError) }
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: fixture.directory.path).isEmpty)
-        print("BROWSER_RUNTIME_REPORT hls-parallel-cancel {\"fixtureOnly\":true,\"concurrentPieces\":2,\"cancelledTogether\":true,\"partialFilesRemoved\":true}")
+        print("BROWSER_RUNTIME_REPORT hls-parallel-cancel {\"fixtureOnly\":true,\"concurrentPieces\":3,\"cancelledTogether\":true,\"partialFilesRemoved\":true}")
     }
 
     func testCompleteFragmentBoxesCannotHideMissingTailMedia() async throws {

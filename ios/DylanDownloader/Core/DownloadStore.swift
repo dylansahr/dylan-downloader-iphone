@@ -180,6 +180,7 @@ final class DownloadStore: ObservableObject {
         items[index].filename = nil
         items[index].error = nil
         items[index].taskIdentifier = nil
+        items[index].useListedXPhoto = nil
         guard persist() else {
             items[index].status = .failed
             items[index].error = DownloaderError.storageUnavailable.localizedDescription
@@ -358,7 +359,8 @@ final class DownloadStore: ObservableObject {
                 startStream(item)
                 continue
             }
-            var request = URLRequest(url: item.candidate.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+            let original = item.useListedXPhoto == true ? nil : item.candidate.xOriginalPhotoURL
+            var request = URLRequest(url: original ?? item.candidate.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
             request.httpShouldHandleCookies = true
             request.setValue("DylanDownloader/0.1", forHTTPHeaderField: "User-Agent")
             request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
@@ -473,6 +475,21 @@ final class DownloadStore: ObservableObject {
             bridge.register([items[index]])
             _ = persist()
             pump()
+        case .retryListedXPhoto:
+            running.removeValue(forKey: id)
+            items[index].taskIdentifier = nil
+            if items[index].status == .downloading || items[index].status == .queued {
+                items[index].useListedXPhoto = true
+                items[index].status = .queued
+                items[index].receivedBytes = 0
+                items[index].expectedBytes = -1
+            }
+            if !persist(), items[index].status == .queued {
+                items[index].status = .failed
+                items[index].error = DownloaderError.storageUnavailable.localizedDescription
+            }
+            bridge.register([items[index]])
+            pump()
         case .drained: break
         }
     }
@@ -490,17 +507,18 @@ private enum DownloadEvent: Sendable {
     case progress(UUID, Int, Int64, Int64)
     case completed(UUID, Int, SavedDownload)
     case failed(UUID, Int, String, Bool)
+    case retryListedXPhoto(UUID, Int)
     case drained
 
     var id: UUID {
         switch self {
-        case .progress(let id, _, _, _), .completed(let id, _, _), .failed(let id, _, _, _): return id
+        case .progress(let id, _, _, _), .completed(let id, _, _), .failed(let id, _, _, _), .retryListedXPhoto(let id, _): return id
         case .drained: preconditionFailure("A drain event has no download identifier")
         }
     }
     var taskIdentifier: Int {
         switch self {
-        case .progress(_, let task, _, _), .completed(_, let task, _), .failed(_, let task, _, _): return task
+        case .progress(_, let task, _, _), .completed(_, let task, _), .failed(_, let task, _, _), .retryListedXPhoto(_, let task): return task
         case .drained: preconditionFailure("A drain event has no task identifier")
         }
     }
@@ -569,6 +587,7 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
             deliver?(.failed(item.id, downloadTask.taskIdentifier, "", true))
             return
         }
+        if retryListedXPhoto(for: item, task: downloadTask) { return }
         if let failure = failures[downloadTask.taskIdentifier] {
             deliver?(.failed(item.id, downloadTask.taskIdentifier, failure, false))
             return
@@ -591,6 +610,7 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
             lastProgress.removeValue(forKey: task.taskIdentifier)
         }
         guard !finished.contains(task.taskIdentifier), let item = context(task) else { return }
+        if retryListedXPhoto(for: item, task: task) { return }
         if let failure = failures[task.taskIdentifier] {
             deliver?(.failed(item.id, task.taskIdentifier, failure, false))
         } else if let error = error {
@@ -603,6 +623,14 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) { deliver?(.drained) }
+
+    private func retryListedXPhoto(for item: DownloadItem, task: URLSessionTask) -> Bool {
+        guard item.status == .downloading, item.useListedXPhoto != true,
+              task.originalRequest?.url == item.candidate.xOriginalPhotoURL,
+              item.candidate.isMissingXPhotoOriginal(task.response) else { return false }
+        deliver?(.retryListedXPhoto(item.id, task.taskIdentifier))
+        return true
+    }
 
     // Background URLSession follows redirects itself; it does not call a
     // willPerformHTTPRedirection delegate. ATS stays enabled, and this code
