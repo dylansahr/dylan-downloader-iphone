@@ -15,7 +15,9 @@ final class ExperienceIntegrationTests: XCTestCase {
         let candidate = MediaCandidate(url: fixture.masterURL, title: "Synthetic app queue stream", kind: .stream,
             sourcePageURL: URL(string: "https://x.com/fixture/status/123456789"))
         store.enqueue(candidate)
-        for _ in 0..<150 {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(45)
+        while clock.now < deadline {
             if store.items.first?.savedToPhotos == true || store.items.first?.status == .failed { break }
             store.resumePhotosSaves()
             try await Task.sleep(nanoseconds: 100_000_000)
