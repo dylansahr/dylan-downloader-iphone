@@ -1,14 +1,16 @@
-# Kimiko’s Downloader 0.1.39 (40)
+# Kimiko’s Downloader 0.1.40 (41)
 
-Prepared fix for downloading and converting multiple selected animations.
+Fixes Pixiv and JoyReactor artwork discovery and the Google/Chrome Share flow.
 
-- Video, GIF, and Video + GIF apply to all selected compatible items in the Share screen and main app. The three video actions stay vertically stacked.
-- MP4 animations are converted individually. Existing GIFs retain their original animated bytes. Static covers are not converted into pretend GIF animations.
-- Video + GIF creates two separate Photos assets for every selected video. The menu closes after all requested saves succeed.
-- Retrying a partial batch skips completed items and reuses a retained original video when its GIF conversion failed. The remaining pairs continue in combined mode. Cancellation stops further work without repeating completed saves.
+- Pixiv artwork URLs use exact-artwork metadata for original images and complete image sets. Ugoira animation archives and their frame timings are converted to an actual animated GIF before Photos saving.
+- JoyReactor discovery is limited to the selected post’s media. Explicit full/original links take precedence over thumbnails; comments, avatars and other posts are excluded.
+- Google/Chrome URL and bounded text sharing recognize individual artwork links and Google wrapper URLs. Wrappers follow real HTTPS redirects; query parameters are not decoded into guessed destinations.
+- When public artwork lookup needs a session, **Open page in Kimiko** opens a visible browser. Sign in there if needed, return to the shared artwork, then tap **Find media**. Google/Chrome account cookies are not imported. A visible website check must be completed by the user.
+- The same bounded Pixiv reader is used by the main app’s browser. GIF conversion processes frames sequentially; the main download queue runs one Ugoira conversion at a time.
+- Existing video, GIF, Video + GIF, batch retry, Instagram/Facebook, Paste and navigation behavior is retained.
 
-The existing Instagram Reel, Facebook, PNG compatibility, system Paste, and Add Link navigation fixes are retained. GIF palette/timing limits remain format constraints.
+The source is prepared for the complete Apple release gate. A successful current-run build record must accompany the IPA before calling it verified. Local source/JavaScript checks do not replace compilation, native tests, or phone testing.
 
-The Mac release gate requires 189 portable core tests and 126 native simulator tests, plus separate Photos permission preparation and IPA inspection. Local configuration/source checks do not replace Apple compilation or executed native tests. This update is prepared; those new Mac checks are pending. Physical iPhone host-app invocation is not verified.
+Pixiv/JoyReactor tests use offline synthetic fixtures. The three reported live links, actual account sign-in, and Google/Chrome Share invocation on the user’s physical iPhone are not verified here.
 
-Build branch: `build/kimiko-0.1.39`. Install the finished unsigned IPA through the existing AltStore setup and keep both embedded extensions.
+Build branch: `build/kimiko-0.1.40`. Build instructions are in `ios/BUILDING.md`. Install the finished unsigned IPA through the existing AltStore setup, update the installed app, and keep both embedded extensions.

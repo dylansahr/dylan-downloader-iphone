@@ -45,7 +45,7 @@ final class GIFFrameWriter {
 
     deinit { try? handle.close() }
 
-    func add(_ image: CGImage, delayCentiseconds: Int) throws {
+    func add(_ image: CGImage, delayCentiseconds: Int, restoreBackground: Bool = false) throws {
         guard !finished, image.width == width, image.height == height else {
             throw XGIFConverter.ConversionError.encodeFailed
         }
@@ -62,9 +62,10 @@ final class GIFFrameWriter {
             let encoded = data as Data
             let frame = try Self.frameBlock(encoded, width: width, height: height)
             let delay = delayCentiseconds
-            // Keep a frame's transparency flag/index; use disposal 1 because
-            // every video picture covers the entire logical screen.
-            var control = Data([0x21, 0xf9, 4, 0x04 | frame.transparencyFlag])
+            // Video pictures cover the screen (disposal 1). Independent
+            // Ugoira frames clear the previous frame (disposal 2), so their
+            // transparent pixels cannot reveal a stale earlier picture.
+            var control = Data([0x21, 0xf9, 4, (restoreBackground ? 0x08 : 0x04) | frame.transparencyFlag])
             control.append(contentsOf: Self.word(delay) + [frame.transparentIndex, 0])
             try append(control)
             try append(frame.block)

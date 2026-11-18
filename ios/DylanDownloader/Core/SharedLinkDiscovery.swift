@@ -47,7 +47,8 @@ enum SharedLinkDiscovery {
             return try await YouTubeDiscovery.inspect(requested)
         }
         let candidates = try await MediaDiscovery.inspect(requested, videosOnly: InstagramPostDiscovery.postID(for: requested) == nil
-            && !FacebookPostDiscovery.isMediaPostURL(requested))
+            && !FacebookPostDiscovery.isMediaPostURL(requested)
+            && PixivPostDiscovery.postID(for: requested) == nil && JoyReactorPostDiscovery.postID(for: requested) == nil)
         try Task.checkCancellation()
         return try result(from: candidates, requestedURL: requested)
     }
@@ -65,6 +66,8 @@ enum SharedLinkDiscovery {
         let requestedPhotoID = InstagramPostDiscovery.postID(for: requested)
         let requestedReelID = MediaDiscovery.instagramReelID(for: requested)
         let requestedYouTubeID = YouTubeDiscovery.videoID(for: requested)
+        let requestedPixivID = PixivPostDiscovery.postID(for: requested)
+        let requestedJoyID = JoyReactorPostDiscovery.postID(for: requested)
         var seen: Set<String> = []
         let accepted: [MediaCandidate] = candidates.compactMap { original in
             guard let fileURL = try? sharedURL(from: original.url.absoluteString), fileURL == original.url else { return nil }
@@ -75,7 +78,13 @@ enum SharedLinkDiscovery {
                 guard let checked = try? sharedURL(from: source.absoluteString), checked == source,
                       (try? validatePage(source)) != nil else { return nil }
             }
-            if let requestedPostID {
+            if let requestedPixivID {
+                guard let source = candidate.sourcePageURL, PixivPostDiscovery.postID(for: source) == requestedPixivID,
+                      isArtworkAttachment(candidate) else { return nil }
+            } else if requestedJoyID != nil {
+                guard let source = candidate.sourcePageURL, JoyReactorPostDiscovery.isSamePost(source, requested),
+                      isArtworkAttachment(candidate) else { return nil }
+            } else if let requestedPostID {
                 guard let source = candidate.sourcePageURL,
                       XPostDiscovery.postID(for: source) == requestedPostID,
                       let attachment = xAttachment(candidate) else { return nil }
@@ -103,7 +112,9 @@ enum SharedLinkDiscovery {
                       let video = MediaDiscovery.reelCandidates(in: [candidate], pageURL: requested).first else { return nil }
                 candidate = video
             } else if let source = candidate.sourcePageURL {
-                if XPostDiscovery.isPostURL(source) {
+                if PixivPostDiscovery.postID(for: source) != nil || JoyReactorPostDiscovery.postID(for: source) != nil {
+                    guard isArtworkAttachment(candidate) else { return nil }
+                } else if XPostDiscovery.isPostURL(source) {
                     // A public short link can resolve to an exact X post.
                     guard let attachment = xAttachment(candidate) else { return nil }
                     candidate = attachment
@@ -140,7 +151,13 @@ enum SharedLinkDiscovery {
         let mode: PageMediaMode = XPostDiscovery.isPostURL(page) ? .xPost :
             (MediaDiscovery.isInstagramReelURL(page) ? .instagramReel : .generic)
         let explanation: String
-        if accepted.allSatisfy({ $0.kind == .stream }), accepted.contains(where: HLSDownloadPolicy.canDownload) {
+        if accepted.contains(where: { $0.pixivAnimation != nil }) {
+            explanation = "Found this Pixiv animation’s frames and timing. Choose GIF to create an animated GIF and save it to Photos. Keep this screen open until saving finishes."
+        } else if PixivPostDiscovery.postID(for: page) != nil {
+            explanation = "Found this Pixiv artwork’s original images. Choose what to save."
+        } else if JoyReactorPostDiscovery.postID(for: page) != nil {
+            explanation = "Found the media exposed by this JoyReactor post. Comments and recommendations were excluded. Choose what to save."
+        } else if accepted.allSatisfy({ $0.kind == .stream }), accepted.contains(where: HLSDownloadPolicy.canDownload) {
             explanation = "Found this post’s public video stream. Choose it to check and assemble its exposed video and audio into an MP4 from this Share screen. Keep the screen open until saving finishes."
         } else if accepted.allSatisfy({ $0.kind == .stream }) {
             explanation = "This link exposes a playback stream rather than a complete video file. This version cannot save this stream."
@@ -161,6 +178,8 @@ enum SharedLinkDiscovery {
     }
 
     static func message(for error: Error) -> String {
+        if let error = error as? ArtworkLookupFailure { return message(for: error.underlying) }
+        if let error = error as? PixivPostDiscovery.LookupError { return error.localizedDescription }
         if let error = error as? SharedLinkDiscoveryError { return error.localizedDescription }
         if let error = error as? FacebookVideoDiscoveryError { return error.localizedDescription }
         if let error = error as? FxEmbedLookupError { return error.localizedDescription }
@@ -229,8 +248,28 @@ enum SharedLinkDiscovery {
         return video
     }
 
+    private static func isArtworkAttachment(_ candidate: MediaCandidate) -> Bool {
+        guard let source = candidate.sourcePageURL else { return false }
+        if PixivPostDiscovery.postID(for: source) != nil {
+            guard candidate.kind == .image, PixivPostDiscovery.isMediaURL(candidate.url, for: source) else { return false }
+            if let animation = candidate.pixivAnimation {
+                return animation.zipURL == candidate.url && animation.frames.count >= 2 && animation.frames.count <= PixivPostDiscovery.maximumFrames
+            }
+            return MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) == .image
+        }
+        return JoyReactorPostDiscovery.postID(for: source) != nil &&
+            (candidate.kind == .image || candidate.kind == .video) &&
+            JoyReactorPostDiscovery.trustedMediaURL(candidate.url.absoluteString) != nil
+    }
+
     private static func commonSocialPage(in candidates: [MediaCandidate]) -> URL? {
         guard let source = candidates.first?.sourcePageURL else { return nil }
+        if let id = PixivPostDiscovery.postID(for: source), candidates.allSatisfy({
+            $0.sourcePageURL.flatMap { PixivPostDiscovery.postID(for: $0) } == id
+        }) { return source }
+        if JoyReactorPostDiscovery.postID(for: source) != nil, candidates.allSatisfy({
+            $0.sourcePageURL.map { JoyReactorPostDiscovery.isSamePost(source, $0) } == true
+        }) { return source }
         if let postID = XPostDiscovery.postID(for: source), candidates.allSatisfy({
             $0.sourcePageURL.flatMap { XPostDiscovery.postID(for: $0) } == postID
         }) { return source }

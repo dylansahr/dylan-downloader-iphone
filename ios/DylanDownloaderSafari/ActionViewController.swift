@@ -6,8 +6,8 @@ import ImageIO
 #endif
 
 /// Browsers can share an exposed page payload; native apps can share a URL or
-/// a supported link in text. After an unsuccessful X lookup, the user can
-/// explicitly open the original post in an extension-owned X session.
+/// a supported link in text. After an unsuccessful supported-post lookup, the
+/// user can explicitly open the original page in Kimiko's own website session.
 /// Browser dismissal is not a save result; only a validated page can add sources.
 @MainActor
 final class ActionViewController: UIViewController, UIAdaptivePresentationControllerDelegate {
@@ -39,11 +39,15 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var receivedLocalFileDirectory: URL?
     private var choiceButtons: [UIButton] = []
     private var sharedPostURL: URL?
+    private var sharedArtworkURL: URL?
     private var inputURL: URL?
     private var lastSaveError: String?
     private var postBrowser: SharePostBrowserViewController?
     private var postBrowserID: UUID?
     private var pendingPostBrowser = false
+    private var artworkBrowser: ShareArtworkBrowserViewController?
+    private var artworkBrowserID: UUID?
+    private var pendingArtworkBrowser = false
     private var hasAppeared = false
 
     #if DYLAN_SHARE_RUNTIME_TESTS
@@ -56,6 +60,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     var fixtureSharedLinkLookup: ((URL) async throws -> PageMediaResult)?
     // Configure offline HTML before presenting the real production controller.
     var fixturePreparePostBrowser: ((SharePostBrowserViewController) -> Void)?
+    var fixturePrepareArtworkBrowser: ((ShareArtworkBrowserViewController) -> Void)?
     var fixtureSavedPhotoIdentifier: String?
     var fixtureSavedPhotoIdentifiers: [String] = []
     var fixtureSaveOriginal: ((URL) async throws -> String)?
@@ -107,6 +112,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         hasAppeared = true
         if presentationController?.delegate == nil { presentationController?.delegate = self }
         presentPendingPostBrowser()
+        presentPendingArtworkBrowser()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -121,6 +127,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         if let browser = presentationController.presentedViewController as? SharePostBrowserViewController,
            postBrowser === browser, let operationID = postBrowserID {
             returnFromPostBrowser(operationID: operationID, dismiss: false)
+        } else if let browser = presentationController.presentedViewController as? ShareArtworkBrowserViewController,
+                  artworkBrowser === browser, let operationID = artworkBrowserID {
+            returnFromArtworkBrowser(operationID: operationID, dismiss: false)
         } else if presentationController.presentedViewController === self {
             finishExtension()
         }
@@ -268,7 +277,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private func readSharedPage() {
         guard !hasFinished else { return }
         dismissPostBrowser(animated: false)
+        dismissArtworkBrowser(animated: false)
         sharedPostURL = nil
+        sharedArtworkURL = nil
         inputURL = nil
         previewURL = nil
         previewTask?.cancel()
@@ -318,6 +329,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     self?.needsSafariFinalization = true
                     self?.inputURL = page.pageURL
                     self?.sharedPostURL = XPostDiscovery.isPostURL(page.pageURL) ? page.pageURL : nil
+                    self?.sharedArtworkURL = ShareArtworkBrowserViewController.recognizedPost(page.pageURL) ? page.pageURL : nil
                     self?.receivedLink = false
                     self?.inputLabel.text = "Open page scanned"
                     self?.inputLabel.isHidden = false
@@ -350,10 +362,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     self?.inputURL = url
                     self?.receivedLink = true
                     self?.sharedPostURL = XPostDiscovery.isPostURL(url) ? url : nil
+                    self?.sharedArtworkURL = ShareArtworkBrowserViewController.recognizedPost(url) ? url : nil
                     self?.inputLabel.text = "Link shared"
                     self?.inputLabel.isHidden = false
                     self?.sourceLabel.text = "From " + (url.host ?? "your shared link")
-                    self?.show(.loading, message: "Looking for a downloadable video at this link…")
+                    self?.show(.loading, message: "Looking for downloadable media at this link…")
                     let page: PageMediaResult
                     #if DYLAN_SHARE_RUNTIME_TESTS
                     if let inspect = self?.fixtureSharedLinkLookup { page = try await inspect(url) }
@@ -367,6 +380,15 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 }
             } catch {
                 guard self?.hasFinished == false, self?.lookupID == operationID, !Task.isCancelled else { return }
+                if let failure = error as? ArtworkLookupFailure, let original = self?.inputURL,
+                   let observed = try? SharedLinkDiscovery.sharedURL(from: failure.pageURL.absoluteString),
+                   observed == failure.pageURL, ShareArtworkBrowserViewController.recognizedPost(observed),
+                   ShareArtworkBrowserViewController.samePost(original, observed) || SharedBrowserInput.isGoogleShareURL(original) {
+                    // Only the bounded loader's actual final URL can recover a
+                    // Google wrapper. Never decode a query into a guessed post.
+                    self?.sharedArtworkURL = observed
+                    self?.sourceLabel.text = "From " + (observed.host ?? "your shared page")
+                }
                 let message = (error as? SharedBrowserInput.InputError)?.localizedDescription
                     ?? (error as? PageMediaDiscoveryError)?.localizedDescription
                     ?? SharedLinkDiscovery.message(for: error)
@@ -444,7 +466,79 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         browser?.dismiss(animated: animated)
     }
 
+    /// A failed anonymous lookup never starts this browser automatically. Its
+    /// only entry point is the visible Open page in Kimiko recovery action.
+    private func presentPendingArtworkBrowser() {
+        guard pendingArtworkBrowser, !hasFinished, stage == .empty,
+              let postURL = sharedArtworkURL, artworkBrowser == nil, postBrowser == nil,
+              presentedViewController == nil, hasAppeared, isViewLoaded, view.window != nil else { return }
+        pendingArtworkBrowser = false
+        recoveryAttempts += 1
+        let operationID = UUID()
+        artworkBrowserID = operationID
+        do {
+            let browser = try ShareArtworkBrowserViewController(postURL: postURL,
+                onResult: { [weak self] page in
+                    self?.receiveArtworkBrowserResult(page, operationID: operationID)
+                }, onCancel: { [weak self] in
+                    self?.returnFromArtworkBrowser(operationID: operationID, dismiss: true)
+                })
+            #if DYLAN_SHARE_RUNTIME_TESTS
+            fixturePrepareArtworkBrowser?(browser)
+            #endif
+            artworkBrowser = browser
+            show(.browsing, message: "Sign in or complete the website’s check here if needed, return to the shared page, then tap Find media.")
+            present(browser, animated: true) { [weak self, weak browser] in
+                guard let self, let browser, !self.hasFinished,
+                      self.artworkBrowserID == operationID, self.artworkBrowser === browser else { return }
+                browser.presentationController?.delegate = self
+            }
+            browser.presentationController?.delegate = self
+        } catch {
+            artworkBrowserID = nil
+            show(.empty, message: "This link could not be opened in Kimiko. Share one complete Pixiv artwork or JoyReactor post link and try again.")
+        }
+    }
+
+    private func receiveArtworkBrowserResult(_ page: PageMediaResult, operationID: UUID) {
+        guard !hasFinished, stage == .browsing, artworkBrowserID == operationID,
+              artworkBrowser != nil, let original = sharedArtworkURL, page.mode == .generic,
+              ShareArtworkBrowserViewController.samePost(page.pageURL, original), !page.candidates.isEmpty,
+              page.candidates.allSatisfy({ candidate in
+                  candidate.sourcePageURL.map { ShareArtworkBrowserViewController.samePost($0, original) } == true
+              }) else { return }
+        dismissArtworkBrowser(animated: true)
+        inputURL = page.pageURL
+        inputLabel.text = "Kimiko page scanned"
+        inputLabel.isHidden = false
+        receive(page)
+    }
+
+    private func returnFromArtworkBrowser(operationID: UUID, dismiss: Bool) {
+        guard !hasFinished, artworkBrowserID == operationID, let browser = artworkBrowser else { return }
+        pendingArtworkBrowser = false
+        artworkBrowserID = nil
+        artworkBrowser = nil
+        browser.stop()
+        browser.presentationController?.delegate = nil
+        show(.empty, message: "The page view is closed. You can reopen the same shared page. Kimiko keeps its own sign-in until you clear it or the website expires it; closing the view does not save media.")
+        if dismiss { browser.dismiss(animated: true) }
+    }
+
+    private func dismissArtworkBrowser(animated: Bool) {
+        pendingArtworkBrowser = false
+        artworkBrowserID = nil
+        let browser = artworkBrowser
+        artworkBrowser = nil
+        browser?.stop()
+        browser?.presentationController?.delegate = nil
+        browser?.dismiss(animated: animated)
+    }
+
     private func receive(_ original: PageMediaResult) {
+        if ShareArtworkBrowserViewController.recognizedPost(original.pageURL) {
+            sharedArtworkURL = original.pageURL
+        }
         sizeTask?.cancel()
         sizes = [:]
         checkedSizes = []
@@ -582,6 +676,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         case .failed: messageLabel.text = "Couldn’t finish saving. Your original has not been replaced."
         case .empty: messageLabel.text = sharedPostURL != nil
             ? "This post needs another lookup. Open X in Kimiko to use its separate sign-in and find the media."
+            : sharedArtworkURL != nil
+            ? "This post needs another lookup. Open page in Kimiko, then tap Find media."
             : (result?.xVideoCount ?? 0) > 0
             ? "Video player found; no downloadable source was available."
             : "No downloadable source was available for this shared link."
@@ -613,9 +709,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         batchButton.isEnabled = !working && !remaining.isEmpty
         batchButton.configuration?.title = "Save all \(remaining.count) remaining originals to Photos"
         choices.isHidden = !(stage == .choices || stage == .empty || stage == .failed)
-        recoveryLabel.isHidden = (!receivedLink && sharedPostURL == nil) || (stage != .empty && stage != .failed)
+        recoveryLabel.isHidden = (!receivedLink && sharedPostURL == nil && sharedArtworkURL == nil) || (stage != .empty && stage != .failed)
         if sharedPostURL != nil {
             recoveryLabel.text = "Open the post in Kimiko. Sign in if needed, play the video, then tap Find media."
+        } else if sharedArtworkURL != nil {
+            recoveryLabel.text = "Open the page in Kimiko. Sign in or complete the website’s check if needed, return to the shared page, then tap Find media. This view keeps its own sign-in; Google and Chrome do not share theirs."
         } else {
             recoveryLabel.text = "Open the page in Safari, play the media, then share the page again."
         }
@@ -649,12 +747,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         bothButton.isEnabled = gifButton.isEnabled && (choosing ? allVideos : selectedCandidate?.canConvertToGIF == true)
         extraActions.isHidden = ((choosing && hasGIFChoice && stage != .failed) || readyGIF) && lastSaveError == nil
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
-            stage == .empty ? (sharedPostURL == nil ? "Check shared link again" : "Open X in Kimiko") : stage == .failed ? "Try download again" :
+            stage == .empty ? (sharedPostURL != nil ? "Open X in Kimiko" : sharedArtworkURL != nil ? "Open page in Kimiko" : "Check shared link again") : stage == .failed ? "Try download again" :
             stage == .ready ? "Save original to Photos" : selected.count > 1 ? "Save selected to Photos" : (selected.first?.originalSaveTitle ?? "Save to Photos")
         if (choosing && allVideos || stage == .ready && selectedCandidate?.canConvertToGIF == true) {
             primary.configuration?.title = "Video"
         }
-        primary.configuration?.image = UIImage(systemName: stage == .empty && sharedPostURL != nil ? "person.crop.circle" : stage == .empty || stage == .failed ? "arrow.clockwise" : "arrow.down.to.line")
+        primary.configuration?.image = UIImage(systemName: stage == .empty && sharedPostURL != nil ? "person.crop.circle" : stage == .empty && sharedArtworkURL != nil ? "globe" : stage == .empty || stage == .failed ? "arrow.clockwise" : "arrow.down.to.line")
         primary.configuration?.imagePadding = 10
         closeButton.configuration?.title = stage == .convertingGIF ? "Cancel GIF conversion" : stage == .downloading ? "Cancel download" :
             (stage == .ready && !originalVideoSavedForGIF ? "Discard and close" : stage == .savedPhotos ? "Done" : "Close")
@@ -689,6 +787,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             if sharedPostURL != nil {
                 pendingPostBrowser = true
                 presentPendingPostBrowser()
+            } else if sharedArtworkURL != nil {
+                pendingArtworkBrowser = true
+                presentPendingArtworkBrowser()
             } else { readSharedPage() }
             return
         }
@@ -707,7 +808,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             // A GIF retry after the paired video was saved keeps combined
             // mode for later items. Otherwise this button chooses GIF-only.
             if !originalVideoSavedForGIF { batchFormat = .gif }
-            if selectedCandidate?.isOriginalGIF == true { saveToPhotos() }
+            if selectedCandidate?.isOriginalGIF == true || selectedCandidate?.pixivAnimation != nil { saveToPhotos() }
             else { saveAsGIFToPhotos(saveOriginalToo: batchFormat == .both) }
         }
         else if stage == .choices || stage == .failed {
@@ -728,6 +829,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         UIPasteboard.general.string = DownloadDiagnostics.report(candidate: selectedCandidate, sourceURL: inputURL, stage: String(describing: stage),
                                                                bytes: file?.byteCount ?? lastReceivedBytes, error: detailMessage, page: result)
             + "\nX sign-in route: \(sharedPostURL == nil ? "not applicable" : "available"); opened=\(recoveryAttempts)"
+            + "\nArtwork page route: \(sharedArtworkURL == nil ? "not applicable" : "available"); opened=\(recoveryAttempts)"
             + "\nItems: found=\(result?.candidates.count ?? 0); saved=\(savedCandidateIndices.count); batch-active=\(batchActive)"
         diagnosticsButton.setTitle("Diagnostics copied", for: .normal)
     }
@@ -847,7 +949,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         progressView.progress = 0
         progressLabel.text = "Starting…"
         let isHLS = HLSDownloadPolicy.canDownload(page.candidates[index])
-        show(.downloading, message: isHLS
+        show(.downloading, message: page.candidates[index].pixivAnimation != nil
+             ? "Downloading the animation frames and creating a GIF. Keep this screen open until it is ready to save."
+             : isHLS
              ? "Downloading and assembling the video without reducing its quality. Keep this screen open until it is ready to save."
              : "Downloading the source file. Keep this screen open until it is ready to save.")
         do {
@@ -895,7 +999,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             progressLabel.text = saved.url.lastPathComponent + " · " + ByteCountFormatter.string(fromByteCount: saved.byteCount, countStyle: .file)
             let supportsPhotos = PhotoLibrarySaver.canSave(saved.url)
             show(.ready, message: supportsPhotos
-                 ? "Ready for Photos. X GIFs can stay as their original MP4 or be converted to animated GIF."
+                 ? (selectedCandidate?.pixivAnimation != nil ? "Animated GIF created and ready for Photos." : "Ready for Photos. Videos can be saved as video or converted to animated GIF.")
                  : "Photos cannot import this format. No copy was written to Files.")
             var shouldSave = saveToPhotosWhenReady && supportsPhotos
             #if DYLAN_SHARE_RUNTIME_TESTS
@@ -918,10 +1022,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         guard stage == .ready, !hasSavedToPhotos, photoSave == nil,
               let file, FileManager.default.fileExists(atPath: file.url.path) else { return }
         lastSaveError = nil
-        show(.savingPhotos, message: "Saving the original file to Photos…")
+        show(.savingPhotos, message: selectedCandidate?.pixivAnimation != nil ? "Saving the animated GIF to Photos…" : "Saving the original file to Photos…")
         photoSave = Task { @MainActor [weak self] in
             do {
-                if self?.batchFormat == .gif, self?.selectedCandidate?.isOriginalGIF == true {
+                if self?.selectedCandidate?.pixivAnimation != nil || (self?.batchFormat == .gif && self?.selectedCandidate?.isOriginalGIF == true) {
                     guard let source = CGImageSourceCreateWithURL(file.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
                           CGImageSourceGetType(source) as String? == UTType.gif.identifier else { throw PhotoLibrarySaveError.unsupportedFormat }
                 }
@@ -1030,6 +1134,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         hasFinished = true
         previewTask?.cancel()
         dismissPostBrowser(animated: false)
+        dismissArtworkBrowser(animated: false)
         lookupID = nil
         transferID = nil
         lookup?.cancel()
@@ -1063,6 +1168,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     static func message(for error: Error) -> String {
+        if let failure = error as? UgoiraGIFConverter.ConversionError { return failure.localizedDescription }
+        if let failure = error as? PixivPostDiscovery.LookupError { return failure.localizedDescription }
         if let failure = error as? HLSPlaylistError { return failure.localizedDescription }
         if let failure = error as? HLSVideoDownloadError { return failure.localizedDescription }
         if let failure = error as? DownloaderError {

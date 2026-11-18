@@ -121,8 +121,9 @@ final class DownloadStore: ObservableObject {
         normalized = MediaCandidate(url: url, title: DownloadPolicy.cleanTitle(candidate.title, fallback: MediaDiscovery.title(for: url)),
                                     kind: candidate.kind, sourcePageURL: candidate.sourcePageURL, mimeType: candidate.mimeType,
                                     quality: candidate.quality, animated: candidate.animated, previewURL: candidate.previewURL,
-                                    isCover: candidate.isCover, byteCount: candidate.byteCount)
-        let selectedCookies = DownloadPolicy.eligibleCookies(cookies, for: url)
+                                    isCover: candidate.isCover, byteCount: candidate.byteCount,
+                                    pixivAnimation: candidate.pixivAnimation)
+        let selectedCookies = candidate.pixivAnimation == nil ? DownloadPolicy.eligibleCookies(cookies, for: url) : []
         var item = DownloadItem(candidate: normalized, requiresBrowserSession: !selectedCookies.isEmpty)
         item.autoSaveToPhotos = true
         item.convertToGIF = asGIF && candidate.canConvertToGIF
@@ -247,8 +248,8 @@ final class DownloadStore: ObservableObject {
         DownloadPolicy.eligibleCookies(HTTPCookieStorage.shared.cookies(for: url) ?? [], for: url)
     }
 
-    /// Streams use the exact same checked HLS engine as the Share extension.
-    /// The queue retains its job on interruption; stream assembly requires the app open.
+    /// Foreground assembly shares the Share extension's checked engines.
+    /// The queue retains its job on interruption; assembly requires the app open.
     private func startStream(_ item: DownloadItem) {
         guard let disk, let position = index(item.id) else { return }
         items[position].status = .downloading
@@ -258,13 +259,21 @@ final class DownloadStore: ObservableObject {
         streamTasks[item.id] = Task { @MainActor [weak self] in
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let file = try await HLSVideoDownload.download(candidate: item.candidate, directory: directory, progress: { bytes, expected in
+                let progress: @Sendable (Int64, Int64) -> Void = { bytes, expected in
                     Task { @MainActor [weak self] in
                         guard let self, let index = self.index(item.id), self.items[index].status == .downloading else { return }
                         self.items[index].receivedBytes = max(self.items[index].receivedBytes, bytes)
                         self.items[index].expectedBytes = expected
                     }
-                }, configuration: self?.streamConfiguration ?? .ephemeral)
+                }
+                let file: URL
+                if item.candidate.pixivAnimation != nil {
+                    file = try await PixivAnimationDownload.download(candidate: item.candidate, directory: directory,
+                        progress: progress, configuration: self?.streamConfiguration ?? .ephemeral).fileURL
+                } else {
+                    file = try await HLSVideoDownload.download(candidate: item.candidate, directory: directory,
+                        progress: progress, configuration: self?.streamConfiguration ?? .ephemeral)
+                }
                 try Task.checkCancellation()
                 guard let self, let index = self.index(item.id), self.items[index].status == .downloading else {
                     try? FileManager.default.removeItem(at: file); return
@@ -330,7 +339,7 @@ final class DownloadStore: ObservableObject {
     private func pump() {
         guard !isReconciling, disk != nil else { return }
         while running.count + streamTasks.count < DownloadPolicy.maximumConcurrentDownloads,
-              let index = items.indices.reversed().first(where: { items[$0].status == .queued && running[items[$0].id] == nil && streamTasks[items[$0].id] == nil }) {
+              let index = items.indices.reversed().first(where: { items[$0].status == .queued && running[items[$0].id] == nil && streamTasks[items[$0].id] == nil && canStartAnimation(items[$0]) }) {
             let item = items[index]
             do { _ = try MediaDiscovery.validatedURL(item.candidate.url.absoluteString) }
             catch {
@@ -345,7 +354,7 @@ final class DownloadStore: ObservableObject {
                 _ = persist()
                 continue
             }
-            if HLSDownloadPolicy.canDownload(item.candidate) {
+            if item.candidate.pixivAnimation != nil || HLSDownloadPolicy.canDownload(item.candidate) {
                 startStream(item)
                 continue
             }
@@ -377,6 +386,13 @@ final class DownloadStore: ObservableObject {
             running[item.id] = task
             task.resume()
         }
+    }
+
+    /// One frame decoder at a time keeps a batch of large animations from
+    /// multiplying its working memory. Ordinary downloads keep their slots.
+    private func canStartAnimation(_ item: DownloadItem) -> Bool {
+        guard item.candidate.pixivAnimation != nil else { return true }
+        return !items.contains { streamTasks[$0.id] != nil && $0.candidate.pixivAnimation != nil }
     }
 
     private func reconcile(_ tasks: [URLSessionTask]) {

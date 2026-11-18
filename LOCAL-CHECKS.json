@@ -1,48 +1,12 @@
 {
-  "version": "0.1.32",
-  "build": "33",
+  "version": "0.1.40",
+  "build": "41",
   "localConfigurationValidation": "passed",
-  "nativeCopyFilesVerified": 106,
-  "appleGate": {
-    "version": "0.1.32",
-    "build": "33",
-    "status": "apple-verified-unsigned-ipa",
-    "githubRunID": 42534605078,
-    "githubCommit": "84ba1d8a921b79bc1eed50c3a9b47f21a62c07a9",
-    "githubBranch": "build/kimiko-0.1.32-facebook",
-    "ipaSHA256": "8e8a49bc06687e8454b91d7b65809529cc3394ae6f65169fb189e5f5c715bb10",
-    "verificationSHA256": "c6b047678ace27f9cccbca84a87f71289a2c2a1220f52ccda1d7b1dd26e1c5fd",
-    "nativeTests": {
-      "expected": 114,
-      "executed": 114,
-      "skipped": 0,
-      "failures": 0,
-      "unexpectedFailures": 0
-    },
-    "portableTests": {
-      "expected": 165,
-      "executed": 165,
-      "skipped": 0,
-      "failures": 0,
-      "unexpectedFailures": 0
-    },
-    "buildInputTreeSHA256": "2db21a16e5cd10afa0de862a1c69ab6ef718d21451ecec6e4b54e09d7d7754e4",
-    "explicitAnimationFormatChoicesVerified": true,
-    "facebookPublicEmbedPhotoKitFixtureVerified": true,
-    "publicFacebookProbe": {
-      "completeMP4": true,
-      "width": 720,
-      "height": 1280,
-      "videoCodec": "h264",
-      "audioCodec": "aac",
-      "frameRate": "25/1",
-      "durationSeconds": 6.96458,
-      "bytes": 318239,
-      "sha256": "366284bb1d443417b335d49a5afb3e39840c23e81e6d1f686b4a6fe548825461",
-      "authenticated": false,
-      "physicalAppDownloadTested": false
-    },
-    "physicalHostAppInvocationTested": false
-  },
-  "note": "Apple compilation and test execution occurred on GitHub Actions."
+  "javascriptSyntax": "passed",
+  "pythonShellJSONAndPlistSyntax": "passed",
+  "expectedPortableTests": 214,
+  "expectedNativeTests": 153,
+  "appleGate": "pending",
+  "livePixivAndJoyReactorDownloadsTested": false,
+  "physicalDeviceTesting": false
 }

@@ -412,7 +412,7 @@ private struct EmbeddedMediaWebView: UIViewRepresentable {
 }
 
 /// Owns the browser's isolated WebKit session. No Safari data or external
-/// downloader service is used. The only evaluated script is the literal below.
+/// downloader service is used. Only the app's bundled, bounded scanners run.
 @MainActor
 final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     let webView: WKWebView
@@ -434,6 +434,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     private var observations: [NSKeyValueObservation] = []
     private var scanGeneration = UUID()
     private var scanTask: Task<Void, Never>?
+    private var artworkScanGeneration: UUID?
     private var navigationSourceURL: URL?
     private var pendingPageURL: URL?
 
@@ -519,6 +520,16 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
 
     func findMedia() {
         guard let pageURL = currentURL, !isScanning else { return }
+        if ["pixiv.net", "www.pixiv.net", "accounts.pixiv.net"].contains(pageURL.host?.lowercased() ?? ""),
+           PixivPostDiscovery.postID(for: pageURL) == nil {
+            candidates = []
+            scanDescription = ""
+            showCandidates = false
+            isXScan = false
+            isReelScan = false
+            errorMessage = "Finish Pixiv’s sign-in or website check here, open the individual artwork, then tap Find media."
+            return
+        }
         if PageMediaDiscovery.isInstagramSignInURL(pageURL) {
             candidates = []
             scanDescription = ""
@@ -545,6 +556,10 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         isScanning = true
         let generation = UUID()
         scanGeneration = generation
+        if PixivPostDiscovery.postID(for: pageURL) != nil {
+            inspectPixivPage(pageURL, generation: generation)
+            return
+        }
         if isXScan {
             scanTask = Task { @MainActor [weak self] in
                 do {
@@ -568,6 +583,66 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
             return
         }
         inspectPage(pageURL, generation: generation, xPost: false)
+    }
+
+    /// Pixiv's original gallery pages and ugoira timing are exposed through
+    /// its own artwork endpoints, not generic thumbnail elements. This runs
+    /// only after Find media in the visible browser and uses its own session.
+    private func inspectPixivPage(_ pageURL: URL, generation: UUID) {
+        guard let artworkID = PixivPostDiscovery.postID(for: pageURL),
+              webView.url == pageURL, !webView.isLoading, let committedURL,
+              PixivPostDiscovery.postID(for: committedURL) == artworkID else {
+            isScanning = false
+            showCandidates = false
+            errorMessage = "Let the Pixiv artwork finish loading here, then tap Find media."
+            return
+        }
+        artworkScanGeneration = generation
+        webView.callAsyncJavaScript(ArtworkPageScanner.pixivScanScript, arguments: [
+            "artworkID": artworkID, "expectedURL": pageURL.absoluteString,
+            "scanToken": generation.uuidString, "maximumBytes": DownloadPolicy.maximumHTMLBytes
+        ], in: nil, in: .defaultClient) { [weak self] outcome in
+            Task { @MainActor [weak self] in
+                guard let self, self.scanGeneration == generation else { return }
+                self.artworkScanGeneration = nil
+                self.isScanning = false
+                guard self.currentURL == pageURL, self.webView.url == pageURL, !self.webView.isLoading,
+                      self.committedURL.flatMap({ PixivPostDiscovery.postID(for: $0) }) == artworkID else {
+                    self.showCandidates = false
+                    return
+                }
+                do {
+                    guard let payload = try outcome.get() as? [String: Any], payload["version"] as? Int == 1,
+                          payload["pageURL"] as? String == pageURL.absoluteString,
+                          let state = payload["state"] as? String else { throw PageMediaDiscoveryError.invalidPayload }
+                    guard state == "ready" else {
+                        self.showCandidates = false
+                        switch state {
+                        case "signIn": self.errorMessage = "Sign in to Pixiv here, return to the artwork, then tap Find media."
+                        case "challenge": self.errorMessage = "Complete Pixiv’s visible website check here, then tap Find media again."
+                        case "rateLimited": self.errorMessage = "Pixiv is limiting requests. Wait before tapping Find media again."
+                        case "tooLarge": self.errorMessage = "This artwork’s media information exceeds the safe scan limit. No file was selected."
+                        case "timedOut": self.errorMessage = "Pixiv’s media check took too long. Let the artwork finish loading, then retry."
+                        default: self.errorMessage = "Pixiv did not expose this artwork’s original media. Return to the artwork, finish any sign-in steps, then try Find media again."
+                        }
+                        return
+                    }
+                    guard let media = payload["pixiv"] as? [String: Any] else { throw PageMediaDiscoveryError.invalidPayload }
+                    let normalized = try MediaDiscovery.validatedURL(pageURL.absoluteString)
+                    let found = try PixivPostDiscovery.snapshotCandidates(in: media, for: normalized)
+                    guard !found.isEmpty, found.count <= DownloadPolicy.maximumCandidates,
+                          found.allSatisfy({ $0.sourcePageURL.flatMap { PixivPostDiscovery.postID(for: $0) } == artworkID }) else {
+                        throw PageMediaDiscoveryError.invalidPayload
+                    }
+                    self.receivePageSnapshot(PageMediaResult(pageURL: normalized,
+                        candidates: MediaQuality.orderedCandidates(found), mode: .generic,
+                        explanation: "Found this Pixiv artwork’s original media. Choose what to save to Photos.", capped: false))
+                } catch {
+                    self.showCandidates = false
+                    self.errorMessage = "Pixiv did not return verified original media for this artwork. Return to the artwork and try Find media again."
+                }
+            }
+        }
     }
 
     private func inspectPage(_ pageURL: URL, generation: UUID, xPost: Bool, publicDiscoveryError: Error? = nil) {
@@ -636,6 +711,11 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     private func cancelScan() {
         scanTask?.cancel()
         scanTask = nil
+        if let generation = artworkScanGeneration {
+            webView.callAsyncJavaScript("const key = Symbol.for('app.kimiko.artwork-scan.v1'); const scan = globalThis[key]; if (scan && scan.token === token) scan.abort.abort();",
+                arguments: ["token": generation.uuidString], in: nil, in: .defaultClient, completionHandler: nil)
+        }
+        artworkScanGeneration = nil
         scanGeneration = UUID()
         isScanning = false
     }

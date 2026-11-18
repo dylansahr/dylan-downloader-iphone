@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "DylanDownloader"
 EXTENSION = ROOT / "DylanDownloaderSafari"
 PROJECT = ROOT / "DylanDownloader.xcodeproj"
-VERSION = "0.1.39"
-BUILD = "40"
+VERSION = "0.1.40"
+BUILD = "41"
 SHARED_SCRIPT = "DylanDownloader/Resources/SafariMedia.js"
 CAPTURE_SCRIPT = "KimikoCapture/Resources/KimikoCapture.js"
 CAPTURE_SOURCES = ["KimikoCapture/SafariWebExtensionHandler.swift"]
@@ -29,6 +29,12 @@ CAPTURE_RESOURCES = [CAPTURE_SCRIPT, "KimikoCapture/Resources/manifest.json", "K
 RUNTIME_SUPPORT_SOURCES = ["RuntimeSupport/PhotosPermissionFixture.swift"]
 PERMISSION_UI_SOURCES = ["PermissionUITests/PhotosPermissionUITests.swift"]
 EXTENSION_CORE_SOURCES = [
+    "DylanDownloader/Core/ArtworkPageScanner.swift",
+    "DylanDownloader/Core/PixivPostDiscovery.swift",
+    "DylanDownloader/Core/JoyReactorPostDiscovery.swift",
+    "DylanDownloader/Core/PixivAnimationDownload.swift",
+    "DylanDownloader/Core/UgoiraGIFConverter.swift",
+    "DylanDownloader/Core/UgoiraZIPArchive.swift",
     "DylanDownloader/Core/FacebookPostDiscovery.swift",
     "DylanDownloader/Core/InstagramPostDiscovery.swift",
     "DylanDownloader/Core/GIFFrameWriter.swift",
@@ -117,9 +123,10 @@ def project_contents():
     extension_own_sources = sorted(p.relative_to(ROOT).as_posix() for p in EXTENSION.glob("*.swift"))
     required_extension_sources = {"DylanDownloaderSafari/ActionViewController.swift",
                                   "DylanDownloaderSafari/SafariDownloadTransfer.swift",
-                                  "DylanDownloaderSafari/SharePostBrowserViewController.swift"}
+                                  "DylanDownloaderSafari/SharePostBrowserViewController.swift",
+                                  "DylanDownloaderSafari/ShareArtworkBrowserViewController.swift"}
     if set(extension_own_sources) != required_extension_sources:
-        raise ValueError("The Safari Action extension must contain its three reviewed Swift sources.")
+        raise ValueError("The Safari Action extension must contain its four reviewed Swift sources.")
     extension_sources = EXTENSION_CORE_SOURCES + extension_own_sources
     # Exercise the actual Share controller/transfer in the hosted simulator
     # tests. The conditional import applies only to the runtime test target.

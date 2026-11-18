@@ -72,6 +72,31 @@ def share_browser_live_evidence(directory):
 def release_fixture_evidence(directory):
     """Keep executed fixture evidence beside the exact IPA, without device claims."""
     expected = {
+        'artwork-google-redirect-recovery': {'cases': 7, 'observedGoogleDestinationUsed': True, 'originalPostIdentityPreserved': True, 'lookalikeAndArbitraryOriginsRejected': True, 'automaticBrowserPresentation': False},
+        'pixiv-animation-download': {'frames': 2, 'width': 6, 'height': 4, 'sourceArchiveRemoved': True, 'realAnimatedGIF': True, 'credentialFree': True, 'originRefererOnly': True, 'photosLibraryContacted': False},
+        'pixiv-animation-transfer-policy': {'deniedResponseRejected': True, 'htmlRejected': True, 'invalidArchiveRejected': True, 'advertisedArchiveLimitBytes': 134217728, 'failedConversionArchiveRemoved': True, 'temporaryFilesRemoved': True},
+        'pixiv-animation-redirects': {'trustedRedirectSucceeded': True, 'credentialHeadersStripped': True, 'untrustedHostRejected': True, 'differentArtworkRejected': True, 'maximumRedirects': 5},
+        'pixiv-animation-transfer-cancel': {'cancelledBeforeRequest': True, 'activeRequestStopped': True, 'unknownLengthLimitEnforced': True, 'maximumArchiveBytes': 134217728, 'temporaryFilesRemoved': True},
+        'artwork-google-text-input': {'signedQueriesPreserved': True, 'wrapperNotDecoded': True, 'duplicatesCollapsed': True},
+        'artwork-text-input-rejection': {'unsafeSchemesRejected': True, 'ambiguousInputRejected': True},
+        'artwork-browser-policy': {'persistentStoresConfigured': True, 'pixivOwnLoginAllowed': True, 'externalOAuthBlocked': True, 'joyHostFamiliesSeparated': True},
+        'artwork-pixiv-gallery': {'calls': 2, 'explicitFindRequired': True, 'exactOriginalPages': 2, 'formAndAccountDataExcluded': True},
+        'artwork-pixiv-ugoira': {'originalArchiveSelected': True, 'frameTimingsPreserved': True, 'previewNotSelectedAsAnimation': True, 'frames': 3},
+        'artwork-pixiv-scan-rejection': {'wrongArtworkRejected': True, 'authAndRateLimitsRespected': True, 'oversizedResponseRejected': True},
+        'artwork-login-challenge-guard': {'cases': 2, 'endpointCalls': 0, 'formValuesNotRead': True, 'websiteCheckNotBypassed': True},
+        'artwork-browser-exact-page': {'cases': 2, 'otherArtworkNotScanned': True, 'loginPageNotScanned': True, 'blockedNavigationRetainsPage': True},
+        'artwork-joy-scoped-scan': {'originalGIFSelected': True, 'commentsAndRecommendationsExcluded': True, 'avatarAndPreviewExcluded': True},
+        'artwork-browser-cancellation': {'staleScanIgnored': True, 'originalPageRetained': True, 'cancellationCount': 1},
+        'artwork-browser-session': {'localSessionReused': True, 'leftWebsiteBeforeClearing': True, 'localCookieRemoved': True, 'originalPageReloaded': True},
+        'artwork-share-recovery': {'sites': 2, 'explicitButtonRequired': True, 'originalPageRetainedOnClose': True, 'staleDismissalIgnored': True, 'dismissalDoesNotSave': True},
+        'artwork-share-result': {'verifiedSourceReturnedToChoices': True, 'browserStoppedAfterResult': True, 'automaticDownloadOrSave': False},
+        'artwork-main-browser-scanner': {'explicitFindRequired': True, 'sameBoundedPixivScanner': True, 'originalSelected': True, 'pagePreviewsIgnored': True},
+        'artwork-main-browser-cancellation': {'pendingRequestCancelled': True, 'lateResultIgnored': True, 'newPageDoesNotReceiveOldMedia': True},
+        'pixiv-ugoira-gif': {'frames': 3, 'width': 6, 'height': 4, 'loopCount': 0, 'frameDelaysMilliseconds': [20, 10, 20], 'metadataOrderKept': True, 'storedAndRawDeflate': True, 'signedAndUnsignedDescriptors': True, 'originalBytesPreserved': True},
+        'pixiv-ugoira-transparency': {'binaryAlphaPreserved': True, 'previousFrameCleared': True, 'fractionalAlphaRejectedWithoutFlattening': True},
+        'pixiv-ugoira-invalid-archives': {'crcAndSizeChecked': True, 'traversalAndLinksRejected': True, 'localAndCentralHeadersCrossChecked': True, 'trailingDeflateBytesRejected': True, 'partialOutputAbsent': True, 'originalBytesPreserved': True},
+        'pixiv-ugoira-resource-policy': {'invalidDelaysRejectedWithoutClamping': True, 'missingAndDuplicateFramesRejected': True, 'frameCountBounded': True, 'compressedAndInflatedBytesBounded': True, 'pixelDimensionsCheckedBeforeDecode': True, 'differentFrameDimensionsRejected': True},
+        'pixiv-ugoira-cancellation': {'cancelledBeforeDecode': True, 'cancelledAfterOneEncodedFrame': True, 'partialOutputAbsent': True, 'originalBytesPreserved': True},
         "facebook-public-embed-photos": {"exactPostOnly": True, "HDSelected": True, "originalBytesPreserved": True, "audioTrackPreserved": True, "photosAssetVerified": True, "hostLoginImported": False, "physicalFacebookAppShareTested": False},
         "x-fxembed-share-photos": {"fallbackUsed": True, "exactPostPreserved": True, "originalBytesPreserved": True, "photosAssetVerified": True, "noHostLoginImported": True, "physicalXShareInvocationTested": False},
         "facebook-reel-cover-policy": {"coverRejected": True, "exposedVideoRetained": True, "sourceQueryPreserved": True, "optionalCoverPreserved": True, "physicalFacebookDownloadTested": False},
@@ -287,7 +312,7 @@ def local_evidence(run_directory, root):
     driver = json.loads((runtime / "driver-summary.json").read_text())
     native_log_path = runtime / "xcodebuild-browser-runtime.log"
     native_text = native_log_path.read_text(errors="replace")
-    native_summary = source_manifest.xctest_summary(native_text, 126, "native runtime")
+    native_summary = source_manifest.xctest_summary(native_text, 153, "native runtime")
     require_fields(driver, {
         "runID": manifest["runID"], "sourceTreeSHA256": manifest["sourceTreeSHA256"],
         "logSHA256": file_digest(native_log_path), "testSummary": native_summary,
@@ -317,7 +342,7 @@ def local_evidence(run_directory, root):
 
     verify_log = run_directory / "verify.log"
     verify_text = verify_log.read_text(errors="replace")
-    portable_summary = source_manifest.xctest_summary(verify_text, 189, "portable core")
+    portable_summary = source_manifest.xctest_summary(verify_text, 214, "portable core")
     if verify_text.count("** BUILD SUCCEEDED **") != 2:
         raise ValueError("Both the simulator and device compilation results are required in the current verification log.")
     return manifest, native_summary, portable_summary
@@ -366,7 +391,7 @@ def main():
         "photosPermissionPreparation": verify_photos_permission.validate(runtime),
         "simulator": json.loads((runtime / "runtime-selection.json").read_text()),
         "checksPassed": ["project metadata", "portable core tests", "iOS simulator app and Share extension compile", "unsigned iOS device app and Share extension compile", "IPA structural validation", "embedded Share extension and matching shared JavaScript/privacy resources", "compiled primary app icon and catalog metadata", "iOS simulator browser runtime tests", "native shared-item input, cancellation and video-selection fixture tests", "native system-browser recovery lifecycle and fresh-page handoff fixtures"],
-        "checksNotPerformed": ["physical iPhone runtime behavior", "physical iPhone Home Screen Automatic dark-mode switching and Clear appearance", "personal signing and installation with the extension retained", "Chrome and Safari Share-menu activation on the user's iPhone", "Chrome and Safari media download, Photos saving and Files export on the user's iPhone", "Chrome delivery of webpage preprocessing results", "X account sign-in success in the embedded browser", "X account sign-in success in the system browser", "reuse of an existing Safari sign-in session", "production-binary browser Share invocation on a physical iPhone", "download of reported X post 2116279269261500626 through the system-browser recovery flow", "live Instagram Reel download"],
+        "checksNotPerformed": ["live Pixiv/JoyReactor artwork downloads", "actual Pixiv account sign-in in the new artwork browser", "physical iPhone runtime behavior", "physical iPhone Home Screen Automatic dark-mode switching and Clear appearance", "personal signing and installation with the extension retained", "Chrome and Safari Share-menu activation on the user's iPhone", "Chrome and Safari media download, Photos saving and Files export on the user's iPhone", "Chrome delivery of webpage preprocessing results", "X account sign-in success in the embedded browser", "X account sign-in success in the system browser", "reuse of an existing Safari sign-in session", "production-binary browser Share invocation on a physical iPhone", "download of reported X post 2116279269261500626 through the system-browser recovery flow", "live Instagram Reel download"],
         "sourceSHA256": {p.relative_to(root).as_posix(): file_digest(p) for p in production_sources},
         "iconSHA256": {p.relative_to(root).as_posix(): file_digest(p) for p in icon_assets},
         "evidenceSHA256": {name: file_digest(run_directory / name) for name in (

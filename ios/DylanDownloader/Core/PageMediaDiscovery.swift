@@ -196,6 +196,14 @@ enum PageMediaDiscovery {
             // A missing/ambiguous article is an honest empty result. Rows from
             // such a snapshot are never allowed to fall back to generic media.
             candidates = matchedPost ? parseXRows(rows, pageURL: pageURL, postID: postID) : []
+        } else if PixivPostDiscovery.postID(for: pageURL) != nil {
+            if let snapshot = payload["pixiv"] as? [String: Any] {
+                candidates = try PixivPostDiscovery.snapshotCandidates(in: snapshot, for: pageURL)
+            } else { candidates = [] }
+        } else if JoyReactorPostDiscovery.postID(for: pageURL) != nil {
+            if let snapshot = payload["joyReactor"] as? [String: Any] {
+                candidates = JoyReactorPostDiscovery.snapshotCandidates(in: snapshot, for: pageURL)
+            } else { candidates = [] }
         } else if InstagramPostDiscovery.postID(for: pageURL) != nil {
             let nodes = payload["instagramMedia"] as? [[String: Any]] ?? []
             guard nodes.count <= 40 else { throw PageMediaDiscoveryError.invalidPayload }
@@ -224,7 +232,18 @@ enum PageMediaDiscovery {
                 ? "Instagram did not expose this post’s full-frame media. Its square sharing preview was ignored. Open the post in Safari and share it again after it loads."
                 : "Found this Instagram post’s full-frame media. Cropped sharing previews were ignored."
         }
-        if capped, mode != .xPost { explanation += " Showing the first 250 sources." }
+        if PixivPostDiscovery.postID(for: pageURL) != nil {
+            explanation = candidates.isEmpty
+                ? "Pixiv artwork needs its original-media metadata. Open this page in Kimiko and tap Find media. Sign in there if Pixiv requires it; a shared link does not include your Google or Chrome login."
+                : candidates.contains(where: { $0.pixivAnimation != nil })
+                    ? "Found the Pixiv animation’s frames and timing. Choose GIF to create an animated GIF and save it to Photos."
+                    : "Found this Pixiv artwork’s original images. Choose what to save."
+        } else if JoyReactorPostDiscovery.postID(for: pageURL) != nil {
+            explanation = candidates.isEmpty
+                ? "This JoyReactor post has not exposed a supported image or video yet. Let the post finish loading and tap Find media again."
+                : "Found media in this JoyReactor post. Comments and recommendations were excluded."
+        }
+        if capped, mode != .xPost { explanation += " The source limit was reached." }
         return PageMediaResult(pageURL: pageURL, candidates: candidates, mode: mode,
                                explanation: explanation, capped: capped,
                                xVideoState: xVideoState, xVideoCount: xVideoCount, xDiscovery: xDiscovery)

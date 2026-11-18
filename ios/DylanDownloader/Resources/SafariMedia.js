@@ -458,6 +458,92 @@ var ExtensionPreprocessingJS = new (function () {
     return {instagramMedia: nodes, items: [], capped: false};
   };
 
+  const scanJoyReactor = (page, postID) => {
+    const items = [], seen = new Set(), roots = new Set();
+    let capped = false;
+    const family = host => host.toLowerCase().replace(/^www\./, '');
+    const excluded = node => {
+      if (!node || /^(HEAD|SCRIPT|STYLE|TEMPLATE|NOSCRIPT|IFRAME|ASIDE|NAV)$/.test(node.tagName)) return true;
+      return ((node.className || '') + ' ' + (node.id || '')).toLowerCase().split(/\s+/).some(token =>
+        token === 'sidebar' || token === 'related' || /^(recommend|comment|post_comment|post-comment|related[-_])/.test(token));
+    };
+    const identity = node => {
+      for (const key of ['data-post-id', 'data-postid']) {
+        const value = node.getAttribute(key) || '';
+        if (/^[1-9][0-9]{0,19}$/.test(value)) return value;
+      }
+      const match = (node.id || '').match(/^(?:postContainer|post[-_]?)([1-9][0-9]{0,19})$/);
+      return match ? match[1] : null;
+    };
+    const isRoot = node => node.tagName === 'ARTICLE' || identity(node) !== null ||
+      ['postcontainer', 'post', 'content'].some(c => node.classList?.contains(c) ||
+        String(node.className || '').toLowerCase().split(/\s+/).includes(c));
+    const mediaURL = raw => {
+      if (typeof raw !== 'string' || !raw || raw.length > 8192) return null;
+      try {
+        const url = new URL(raw, page.href);
+        if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) return null;
+        const host = url.hostname.toLowerCase();
+        if (!['joyreactor.com', 'joyreactor.cc'].some(h => host === h || host.endsWith('.' + h))) return null;
+        if (!url.pathname.startsWith('/pics/post/') || /%(?:2f|5c)/i.test(url.pathname) ||
+            !/\.(?:gif|jpe?g|png|webp|mp4|webm)$/i.test(url.pathname) ||
+            url.pathname.toLowerCase().split('/').some(p => ['avatar','comment','comments','thumb','thumbs','thumbnail','preview'].includes(p))) return null;
+        return url.href;
+      } catch (_) { return null; }
+    };
+    const all = Array.from(document.querySelectorAll('article,.postContainer,.postcontainer,.post,.content,[data-post-id],[data-postid],[id^="post"]')).slice(0, 2000);
+    for (const root of all) {
+      if (excluded(root)) continue;
+      const explicit = identity(root);
+      if (explicit) { if (explicit === postID) roots.add(root); continue; }
+      const ids = new Set();
+      for (const link of Array.from(root.querySelectorAll('a[href]')).slice(0, 500)) {
+        let owner = link.parentElement;
+        while (owner && owner !== root && !isRoot(owner) && !excluded(owner)) owner = owner.parentElement;
+        if (owner !== root) continue;
+        try {
+          const url = new URL(link.getAttribute('href'), page.href);
+          const match = url.pathname.match(/^\/post\/([1-9][0-9]{0,19})\/?$/);
+          if (url.protocol === 'https:' && !url.port && !url.username && !url.password &&
+              family(url.hostname) === family(page.hostname) && match) ids.add(match[1]);
+        } catch (_) {}
+      }
+      if (ids.size === 1 && ids.has(postID)) roots.add(root);
+    }
+    if (!roots.size || roots.size > 40) return {joyReactor: {postID, items}, capped};
+    const belongs = node => {
+      let content = false;
+      for (let current = node; current; current = current.parentElement) {
+        if (excluded(current)) return false;
+        const id = identity(current);
+        if (id && id !== postID) return false;
+        if (current.classList?.contains('post-content') || current.classList?.contains('post_content')) content = true;
+        if (roots.has(current)) return content;
+        if (current !== node && isRoot(current)) return false;
+      }
+      return false;
+    };
+    for (const node of Array.from(document.querySelectorAll('.post-content a,.post-content img,.post-content video,.post-content source,.post_content a,.post_content img,.post_content video,.post_content source')).slice(0, 4000)) {
+      if (!belongs(node)) continue;
+      if (node.tagName === 'IMG') {
+        const link = node.closest('a');
+        if (link && belongs(link) && ['data-original','data-full','href'].some(key => mediaURL(link.getAttribute(key)))) continue;
+      }
+      const keys = node.tagName === 'A' ? ['data-original','data-full','href'] : ['data-original','data-full','data-src','src'];
+      const url = keys.map(key => mediaURL(node.getAttribute(key))).find(Boolean) ||
+        (node.tagName === 'VIDEO' ? mediaURL(node.currentSrc) : null);
+      if (!url || seen.has(url)) continue;
+      if (items.length >= 150) { capped = true; break; }
+      seen.add(url);
+      const row = {url, title: String(node.getAttribute('alt') || node.getAttribute('title') || '').slice(0, 300)};
+      const width = Number(node.getAttribute('width')), height = Number(node.getAttribute('height'));
+      if (Number.isInteger(width) && width > 0 && width <= 32768) row.width = width;
+      if (Number.isInteger(height) && height > 0 && height <= 32768) row.height = height;
+      items.push(row);
+    }
+    return {joyReactor: {postID, items}, capped};
+  };
+
   this.scan = function () {
     const pageURL = String(document.location.href || '');
     const title = String(document.title || '').trim().slice(0, 300);
@@ -466,6 +552,15 @@ var ExtensionPreprocessingJS = new (function () {
     try { page = new URL(pageURL); } catch (_) { return base; }
     if (page.protocol !== 'https:' || page.username || page.password || pageURL.length > 8192) return base;
     const host = page.hostname.toLowerCase();
+    if (['pixiv.net', 'www.pixiv.net'].includes(host)) {
+      // Pixiv originals require their artwork metadata. The visible in-app
+      // browser has a separate user-invoked asynchronous metadata reader.
+      return base;
+    }
+    if (['joyreactor.com','www.joyreactor.com','joyreactor.cc','www.joyreactor.cc'].includes(host) && !page.port) {
+      const post = page.pathname.match(/^\/post\/([1-9][0-9]{0,19})\/?$/);
+      return post ? Object.assign(base, scanJoyReactor(page, post[1])) : base;
+    }
     if (xHosts.includes(host)) {
       return Object.assign(base, {mode: 'xPost'}, scanX());
     }

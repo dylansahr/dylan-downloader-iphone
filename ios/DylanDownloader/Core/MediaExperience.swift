@@ -13,15 +13,20 @@ extension MediaCandidate {
         return url.pathExtension.lowercased() == "gif" && (mime.isEmpty || mime == "image/gif")
             || url.pathExtension.isEmpty && mime == "image/gif"
     }
-    var canSaveAsGIF: Bool { canConvertToGIF || isOriginalGIF }
+    var canSaveAsGIF: Bool { canConvertToGIF || isOriginalGIF || pixivAnimation != nil }
     var isVideoAnimation: Bool { isAnimation && canConvertToGIF }
     var animationFileFormat: String { HLSDownloadPolicy.canDownload(self) ? "MP4" : formatLabel }
     var originalSaveTitle: String {
-        isVideoAnimation ? "Save original animation (\(animationFileFormat))" : "Save to Photos"
+        if pixivAnimation != nil { return "Create GIF and save to Photos" }
+        return isVideoAnimation ? "Save original animation (\(animationFileFormat))" : "Save to Photos"
     }
-    var gifSaveTitle: String { isVideoAnimation ? "Save as GIF" : "Convert video to GIF · no audio" }
+    var gifSaveTitle: String { pixivAnimation != nil ? "Create GIF" : (isVideoAnimation ? "Save as GIF" : "Convert video to GIF · no audio") }
     var combinedGIFSaveTitle: String { isVideoAnimation ? "Save \(animationFileFormat) + GIF" : "Save video + GIF" }
     var choiceSubtitle: String {
+        if let animation = pixivAnimation { return "\(animation.frames.count) frames · GIF conversion" }
+        if sourcePageURL.flatMap({ JoyReactorPostDiscovery.postID(for: $0) }) != nil {
+            return quality?.compactLabel ?? "Source file from this post"
+        }
         let qualityText = quality?.compactLabel ?? "Original quality"
         return isVideoAnimation ? "\(animationFileFormat) animation · \(qualityText)" : qualityText
     }
@@ -89,7 +94,7 @@ enum DownloadDiagnostics {
             "Source host: \(candidate?.url.host ?? sourceURL?.host ?? "not available")\n" +
             "Format: \(candidate?.formatLabel ?? "unknown")\n" +
             "Animation: \(candidate.map { $0.isAnimation ? "yes" : "no" } ?? "unknown")\n" +
-            "Transfer: \(candidate.map { HLSDownloadPolicy.canDownload($0) ? "HLS passthrough" : "original file" } ?? "lookup")\n" +
+            "Transfer: \(candidate.map { $0.pixivAnimation != nil ? "Ugoira frames → GIF" : (HLSDownloadPolicy.canDownload($0) ? "HLS passthrough" : "original file") } ?? "lookup")\n" +
             observed + "Bytes received: \(max(0, bytes))\nError: \(String(cleanError.prefix(1500)))\n" +
             "Full URLs, cookies, credentials and page content are not included."
     }
@@ -115,7 +120,11 @@ actor MediaPreviewLoader {
         guard url.scheme == "https", url.user == nil, url.password == nil else { return nil }
         if let image = images[url] { return image }
         do {
-            let (file, response) = try await session.download(for: URLRequest(url: url))
+            var request = URLRequest(url: url)
+            if PixivPostDiscovery.trustedMediaURL(url.absoluteString) != nil {
+                request.setValue("https://www.pixiv.net/", forHTTPHeaderField: "Referer")
+            }
+            let (file, response) = try await session.download(for: request)
             defer { try? FileManager.default.removeItem(at: file) }
             try Task.checkCancellation()
             guard response.url?.scheme == "https", let http = response as? HTTPURLResponse,

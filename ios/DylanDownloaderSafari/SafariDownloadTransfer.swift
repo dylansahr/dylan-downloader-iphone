@@ -54,6 +54,21 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
         lock.lock()
         guard !finished, !started else { lock.unlock(); return }
         started = true
+        if candidate.pixivAnimation != nil {
+            streamTask = Task { [self] in
+                do {
+                    let converted = try await PixivAnimationDownload.download(candidate: candidate, directory: directory,
+                        progress: { [weak self] received, expected in
+                            self?.reportProgress(received: received, expected: expected)
+                        }, configuration: self.configuration ?? .ephemeral)
+                    try Task.checkCancellation()
+                    guard let size = DownloadDiskStore.fileSize(converted.fileURL), size > 0 else { throw DownloaderError.emptyFile }
+                    finish(.success(SafariDownloadedFile(url: converted.fileURL, byteCount: size)))
+                } catch { finish(.failure(error)) }
+            }
+            lock.unlock()
+            return
+        }
         if HLSDownloadPolicy.canDownload(candidate) {
             streamTask = Task { [self] in
                 do {

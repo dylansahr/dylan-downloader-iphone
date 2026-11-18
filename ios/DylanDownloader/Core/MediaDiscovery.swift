@@ -282,6 +282,25 @@ enum MediaDiscovery {
         return reelCandidate(candidate)
     }
 
+    private static func inspectPixiv(_ pageURL: URL) async throws -> [MediaCandidate] {
+        do {
+            try Task.checkCancellation()
+            let request = try PixivPostDiscovery.metadataRequest(for: pageURL)
+            let metadata = try await BoundedPageLoader.fetchJSON(request).data
+            try Task.checkCancellation()
+            let extra = try PixivPostDiscovery.supplementalRequest(for: pageURL, metadata: metadata)
+            let data: Data?
+            if let extra { data = try await BoundedPageLoader.fetchJSON(extra).data }
+            else { data = nil }
+            try Task.checkCancellation()
+            return try PixivPostDiscovery.candidates(metadata: metadata,
+                pages: extra?.url?.path.hasSuffix("/pages") == true ? data : nil,
+                ugoira: extra?.url?.path.hasSuffix("/ugoira_meta") == true ? data : nil, for: pageURL)
+        } catch {
+            throw ArtworkLookupFailure.wrapping(error, for: pageURL)
+        }
+    }
+
     static func inspect(_ url: URL, videosOnly: Bool = false) async throws -> [MediaCandidate] {
         let safeURL = try validatedURL(url.absoluteString)
         let requestedReelURL = isInstagramReelURL(safeURL) ? safeURL : nil
@@ -301,6 +320,9 @@ enum MediaDiscovery {
         if YouTubeDiscovery.isWebsiteURL(safeURL) {
             return try await YouTubeDiscovery.inspect(safeURL).candidates
         }
+        if PixivPostDiscovery.postID(for: safeURL) != nil {
+            return try await inspectPixiv(safeURL)
+        }
         let directKind = kind(for: safeURL)
         if directKind == .stream { throw DownloaderError.unsupportedStream }
         let fileExtensions = ["pdf", "zip", "gz", "7z", "rar", "txt", "csv", "json", "epub", "doc", "docx", "xlsx", "pptx"]
@@ -319,6 +341,16 @@ enum MediaDiscovery {
             return try await inspectFacebookEmbed(safeURL, coverHTML: "")
         }
         guard let finalURL = fetched.response.url else { throw DownloaderError.invalidResponse }
+        if JoyReactorPostDiscovery.postID(for: safeURL) != nil,
+           !JoyReactorPostDiscovery.isSamePost(safeURL, finalURL) {
+            throw ArtworkLookupFailure.wrapping(DownloaderError.noMedia, for: safeURL)
+        }
+        if PixivPostDiscovery.postID(for: finalURL) != nil {
+            guard requestedFacebookURL == nil, requestedSnapchatURL == nil, requestedReelURL == nil else {
+                throw DownloaderError.noMedia
+            }
+            return try await inspectPixiv(finalURL)
+        }
         if videosOnly, PageMediaDiscovery.isInstagramSignInURL(finalURL) {
             throw DownloaderError.authenticationRequired
         }
@@ -337,6 +369,11 @@ enum MediaDiscovery {
             return try YouTubeDiscovery.result(in: fetched.data, for: finalURL).candidates
         }
         if fetched.isDirectFile {
+            // An artwork page itself returning binary data cannot establish
+            // ownership of an original. Keep its page available for recovery.
+            if JoyReactorPostDiscovery.postID(for: finalURL) != nil {
+                throw ArtworkLookupFailure.wrapping(DownloaderError.noMedia, for: finalURL)
+            }
             let detectedKind = kind(for: finalURL, mimeType: fetched.response.mimeType)
             let resolvedKind = detectedKind == .file ? (DownloadDiskStore.sniffKind(fetched.data) ?? .file) : detectedKind
             let reelPageURL = requestedReelURL ?? requestedSnapchatURL ?? requestedFacebookURL
@@ -386,7 +423,7 @@ enum MediaDiscovery {
             }
             if InstagramPostDiscovery.postID(for: safeURL) != nil { throw InstagramPostDiscovery.LookupError.fullFrameUnavailable }
             if requestedReelURL != nil || isInstagramReelURL(finalURL) { throw InstagramReelDiscoveryError.noVideo }
-            throw DownloaderError.noMedia
+            throw ArtworkLookupFailure.wrapping(DownloaderError.noMedia, for: finalURL)
         }
         return found
     }
@@ -414,6 +451,16 @@ enum MediaDiscovery {
                            videosOnly: Bool = false) -> [MediaCandidate] {
         guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes,
               let safePageURL = try? validatedURL(pageURL.absoluteString) else { return [] }
+        if let requestedURL, let id = PixivPostDiscovery.postID(for: requestedURL),
+           PixivPostDiscovery.postID(for: safePageURL) != id { return [] }
+        if let requestedURL, JoyReactorPostDiscovery.postID(for: requestedURL) != nil,
+           !JoyReactorPostDiscovery.isSamePost(requestedURL, safePageURL) { return [] }
+        if JoyReactorPostDiscovery.postID(for: safePageURL) != nil {
+            return JoyReactorPostDiscovery.candidates(in: html, for: safePageURL)
+        }
+        // Pixiv thumbnails and recommendations are never substitutes for its
+        // exact-artwork JSON response or its animation archive and timings.
+        if PixivPostDiscovery.postID(for: safePageURL) != nil { return [] }
         if let requestedURL, let id = FacebookPostDiscovery.photoID(for: requestedURL),
            FacebookPostDiscovery.photoID(for: safePageURL) != id { return [] }
         if let requestedURL, let id = FacebookPostDiscovery.postID(for: requestedURL),
@@ -725,15 +772,28 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
     private var response: HTTPURLResponse?
     private var data = Data()
     private var redirects = 0
+    private var requiredJSONRequest: URLRequest?
+    private var artworkContext = ArtworkLookupFailure.Context()
 
     static func fetch(_ url: URL) async throws -> PageFetchResult {
         let loader = BoundedPageLoader()
+        try loader.observeArtworkURL(url)
+        var request = URLRequest(url: url)
+        request.setValue("text/html,application/xhtml+xml,video/*,audio/*,image/*;q=0.9,*/*;q=0.5", forHTTPHeaderField: "Accept")
         return try await withTaskCancellationHandler(operation: {
-            try await withCheckedThrowingContinuation { loader.start(url, continuation: $0) }
+            try await withCheckedThrowingContinuation { loader.start(request, continuation: $0) }
         }, onCancel: { loader.cancel() })
     }
 
-    private func start(_ url: URL, continuation: CheckedContinuation<PageFetchResult, Error>) {
+    static func fetchJSON(_ request: URLRequest) async throws -> PageFetchResult {
+        let loader = BoundedPageLoader()
+        loader.requiredJSONRequest = request
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { loader.start(request, continuation: $0) }
+        }, onCancel: { loader.cancel() })
+    }
+
+    private func start(_ supplied: URLRequest, continuation: CheckedContinuation<PageFetchResult, Error>) {
         lock.lock()
         if cancelled { lock.unlock(); continuation.resume(throwing: CancellationError()); return }
         self.continuation = continuation
@@ -748,9 +808,8 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         queue.maxConcurrentOperationCount = 1
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
         self.session = session
-        var request = URLRequest(url: url)
+        var request = supplied
         request.setValue("DylanDownloader/0.1", forHTTPHeaderField: "User-Agent")
-        request.setValue("text/html,application/xhtml+xml,video/*,audio/*,image/*;q=0.9,*/*;q=0.5", forHTTPHeaderField: "Accept")
         self.task = session.dataTask(with: request)
         self.task?.resume()
         lock.unlock()
@@ -770,17 +829,31 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         let session = self.session
         self.session = nil
         self.task = nil
+        let artworkURL = artworkContext.pageURL
         lock.unlock()
-        continuation?.resume(with: result)
+        continuation?.resume(with: result.mapError { ArtworkLookupFailure.wrapping($0, for: artworkURL) })
         session?.invalidateAndCancel()
+    }
+
+    private func observeArtworkURL(_ url: URL) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try artworkContext.observe(url)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         guard let response = response as? HTTPURLResponse, let url = response.url else {
             completionHandler(.cancel); finish(.failure(DownloaderError.invalidResponse)); return
         }
-        do { _ = try MediaDiscovery.validatedURL(url.absoluteString) }
+        do {
+            _ = try MediaDiscovery.validatedURL(url.absoluteString)
+            if requiredJSONRequest == nil { try observeArtworkURL(url) }
+        }
         catch { completionHandler(.cancel); finish(.failure(error)); return }
+        if let requiredJSONRequest {
+            do { try PixivPostDiscovery.validateResponse(response, for: requiredJSONRequest) }
+            catch { completionHandler(.cancel); finish(.failure(error)); return }
+        }
         if response.statusCode == 401 || response.statusCode == 403 {
             completionHandler(.cancel); finish(.failure(DownloaderError.authenticationRequired)); return
         }
@@ -804,7 +877,7 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive incoming: Data) {
-        if let response = response, data.isEmpty, DownloadDiskStore.sniffKind(incoming) != nil {
+        if requiredJSONRequest == nil, let response = response, data.isEmpty, DownloadDiskStore.sniffKind(incoming) != nil {
             finish(.success(PageFetchResult(response: response, data: incoming.prefix(24), isDirectFile: true)))
             return
         }
@@ -820,9 +893,21 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        if requiredJSONRequest != nil {
+            let signIn = request.url?.host?.lowercased() == "accounts.pixiv.net" ||
+                (["pixiv.net", "www.pixiv.net"].contains(request.url?.host?.lowercased() ?? "") && request.url?.path == "/login.php")
+            let error: Error = signIn ? DownloaderError.authenticationRequired : PixivPostDiscovery.LookupError.unavailable
+            completionHandler(nil); finish(.failure(error)); return
+        }
         redirects += 1
-        guard redirects <= 10, let url = request.url, (try? MediaDiscovery.validatedURL(url.absoluteString)) != nil else {
-            completionHandler(nil); finish(.failure(DownloaderError.insecureURL)); return
+        do {
+            if let observed = response.url { try observeArtworkURL(observed) }
+            guard let url = request.url else { throw DownloaderError.invalidResponse }
+            _ = try MediaDiscovery.validatedURL(url.absoluteString)
+            try observeArtworkURL(url)
+            guard redirects <= 10 else { throw DownloaderError.invalidResponse }
+        } catch {
+            completionHandler(nil); finish(.failure(error)); return
         }
         var safe = request
         safe.setValue(nil, forHTTPHeaderField: "Cookie")

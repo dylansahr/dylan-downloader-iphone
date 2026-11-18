@@ -309,6 +309,31 @@ for match in re.finditer(r'BROWSER_RUNTIME_REPORT ([A-Za-z0-9_-]+) (?=\{)', text
                     'outcome': report.get('outcome', 'fixture-recorded' if report.get('fixtureOnly') is True else None),
                     'mode': report.get('mode'), 'fixtureOnly': report.get('fixtureOnly') is True})
 expected = {
+    'artwork-google-redirect-recovery',
+    'pixiv-animation-download',
+    'pixiv-animation-transfer-policy',
+    'pixiv-animation-redirects',
+    'pixiv-animation-transfer-cancel',
+    'artwork-google-text-input',
+    'artwork-text-input-rejection',
+    'artwork-browser-policy',
+    'artwork-pixiv-gallery',
+    'artwork-pixiv-ugoira',
+    'artwork-pixiv-scan-rejection',
+    'artwork-login-challenge-guard',
+    'artwork-browser-exact-page',
+    'artwork-joy-scoped-scan',
+    'artwork-browser-cancellation',
+    'artwork-browser-session',
+    'artwork-share-recovery',
+    'artwork-share-result',
+    'artwork-main-browser-scanner',
+    'artwork-main-browser-cancellation',
+    'pixiv-ugoira-gif',
+    'pixiv-ugoira-transparency',
+    'pixiv-ugoira-invalid-archives',
+    'pixiv-ugoira-resource-policy',
+    'pixiv-ugoira-cancellation',
     'facebook-public-embed-photos',
     'x-fxembed-share-photos', 'facebook-reel-cover-policy', 'share-video-and-cover',
     'production-layout', 'deterministic-cancel-preserves-document',
@@ -344,7 +369,7 @@ driver_status = status if status else (1 if missing else 0)
 test_summary = None
 summary_error = None
 try:
-    test_summary = source_manifest.xctest_summary(text, 126 if scheme == 'BrowserRuntimeDiagnostics' else 122, 'native runtime')
+    test_summary = source_manifest.xctest_summary(text, 153 if scheme == 'BrowserRuntimeDiagnostics' else 149, 'native runtime')
 except ValueError as error:
     summary_error = str(error)
     driver_status = driver_status or 1

@@ -2,7 +2,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// Reads only content explicitly handed to this share extension. A browser
-/// page payload takes precedence, then typed URLs, then bounded social-link
+/// page payload takes precedence, then typed URLs, then bounded post-link
 /// text. None of these representations includes the source app's login.
 @MainActor
 enum SharedBrowserInput {
@@ -62,8 +62,10 @@ enum SharedBrowserInput {
 
     private static let maximumTextBytes = 32_768
 
-    /// Only explicit HTTPS social video/post addresses are extracted from
-    /// prose. A typed URL can still deliberately share another webpage/file.
+    /// Extract one distinct, explicit HTTPS post or known Google sharing URL
+    /// from bounded text. Google/Chrome often supplies only this representation.
+    /// A typed URL can still deliberately share another webpage/file. A Google
+    /// wrapper is kept intact; only its actual HTTP redirect may select a post.
     static func link(inSharedText text: String, allowGeneralWebLinks: Bool = false) throws -> URL? {
         guard text.utf8.prefix(maximumTextBytes + 1).count <= maximumTextBytes else {
             throw InputError.textTooLarge
@@ -78,13 +80,25 @@ enum SharedBrowserInput {
                   let url = try? SharedLinkDiscovery.sharedURL(from: String(text[range])),
                   allowGeneralWebLinks || XPostDiscovery.isPostURL(url) || YouTubeDiscovery.videoID(for: url) != nil
                     || MediaDiscovery.isFacebookVideoURL(url) || FacebookPostDiscovery.isMediaPostURL(url)
-                    || InstagramPostDiscovery.postID(for: url) != nil else {
+                    || InstagramPostDiscovery.postID(for: url) != nil
+                    || PixivPostDiscovery.postID(for: url) != nil
+                    || JoyReactorPostDiscovery.postID(for: url) != nil
+                    || isGoogleShareURL(url) else {
                 throw InputError.noLink
             }
             if let previous = selected, previous != url { throw InputError.tooManyItems }
             selected = url
         }
         return selected
+    }
+
+    static func isGoogleShareURL(_ url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443,
+              let host = parts.host?.lowercased(), ["share.google", "search.app"].contains(host),
+              !parts.path.isEmpty, parts.path != "/" else { return false }
+        return true
     }
 
     private static func plainTextType(for provider: NSItemProvider) -> String? {

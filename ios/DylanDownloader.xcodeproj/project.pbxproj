@@ -6,6 +6,10 @@
 	objectVersion = 56;
 	objects = {
 		/* Begin PBXBuildFile section */
+		D6FF847FD4784973FD9C41DF /* ArtworkPageScanner.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 648AA2547C24B3DAA0DC2F15 /* ArtworkPageScanner.swift */;
+		};
 		AEFF14CC2C4E16818B175F0C /* DownloadStorage.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = C543071C0ABE71261C601717 /* DownloadStorage.swift */;
@@ -33,6 +37,10 @@
 		1633D30F37D22509BCCDFB47 /* InstagramPostDiscovery.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = E6794A1B416C31FD64091CD7 /* InstagramPostDiscovery.swift */;
+		};
+		BF484D0E1D5DBF09F68FBF72 /* JoyReactorPostDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 28A38B1C13D505456D11C5C2 /* JoyReactorPostDiscovery.swift */;
 		};
 		41FB3783E4689B26C68A68A7 /* MediaDiscovery.swift */ = {
 			isa = PBXBuildFile;
@@ -62,6 +70,14 @@
 			isa = PBXBuildFile;
 			fileRef = C0243217CFB26610EC6220E7 /* PhotoLibrarySaver.swift */;
 		};
+		E6B4410508B4975169820EBC /* PixivAnimationDownload.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = A2C4F2AAA04CC7BD273DEAA5 /* PixivAnimationDownload.swift */;
+		};
+		03D3A7C3D779C048D8F4F544 /* PixivPostDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 9FF2506352D535CC6ADE02B6 /* PixivPostDiscovery.swift */;
+		};
 		0FE7724FBB18DD3CA4946ED1 /* SafariPageRecovery.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */;
@@ -73,6 +89,14 @@
 		A9B8CF0A26562C43C10011E0 /* SharedLinkDiscovery.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 57BEE9DCF6E06B1B5DA62B0B /* SharedLinkDiscovery.swift */;
+		};
+		7EA717262EC88E2A5CF1D976 /* UgoiraGIFConverter.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 9034E7C3F12E82D75FCFDD4D /* UgoiraGIFConverter.swift */;
+		};
+		E59C6C9B5607440D2CAB110A /* UgoiraZIPArchive.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 8AD09A1427BAB6F2A137974E /* UgoiraZIPArchive.swift */;
 		};
 		36372F746385274A51E48DA5 /* VideoMetadata.swift */ = {
 			isa = PBXBuildFile;
@@ -141,6 +165,30 @@
 		AD47B2D137FEB076F7B15C92 /* PrivacyInfo.xcprivacy */ = {
 			isa = PBXBuildFile;
 			fileRef = 86DDABDB39F2BF1C893E280A /* PrivacyInfo.xcprivacy */;
+		};
+		A585C746B8B1E922C40BC0DC /* ArtworkPageScanner.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 648AA2547C24B3DAA0DC2F15 /* ArtworkPageScanner.swift */;
+		};
+		C07E14768B6941A2DFC64FF7 /* PixivPostDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 9FF2506352D535CC6ADE02B6 /* PixivPostDiscovery.swift */;
+		};
+		D61E0C736DC59F68D726BEA8 /* JoyReactorPostDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 28A38B1C13D505456D11C5C2 /* JoyReactorPostDiscovery.swift */;
+		};
+		CB32B1D2748F3861EF466B54 /* PixivAnimationDownload.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = A2C4F2AAA04CC7BD273DEAA5 /* PixivAnimationDownload.swift */;
+		};
+		F732F934020C6E0AB064B194 /* UgoiraGIFConverter.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 9034E7C3F12E82D75FCFDD4D /* UgoiraGIFConverter.swift */;
+		};
+		801FFD7F5384A8B4034C15AE /* UgoiraZIPArchive.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 8AD09A1427BAB6F2A137974E /* UgoiraZIPArchive.swift */;
 		};
 		F5D78297126E2445DE1E9933 /* FacebookPostDiscovery.swift */ = {
 			isa = PBXBuildFile;
@@ -230,6 +278,10 @@
 			isa = PBXBuildFile;
 			fileRef = 45C8E56F18B5F6E68B05DC38 /* SafariDownloadTransfer.swift */;
 		};
+		4F7C4F9615DB3A5A49AA2874 /* ShareArtworkBrowserViewController.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 4F8CFCF59DEA7B05F6828A96 /* ShareArtworkBrowserViewController.swift */;
+		};
 		8BA614B6CB784D2BD6280E29 /* SharePostBrowserViewController.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = E238C6A803C901FEB13CA8FD /* SharePostBrowserViewController.swift */;
@@ -294,9 +346,21 @@
 			isa = PBXBuildFile;
 			fileRef = 45C8E56F18B5F6E68B05DC38 /* SafariDownloadTransfer.swift */;
 		};
+		D4EF44E9CA4B21BFCE877023 /* ShareArtworkBrowserViewController.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 4F8CFCF59DEA7B05F6828A96 /* ShareArtworkBrowserViewController.swift */;
+		};
 		B649B4950DBECF7A97C868CE /* SharePostBrowserViewController.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = E238C6A803C901FEB13CA8FD /* SharePostBrowserViewController.swift */;
+		};
+		65977A06BB7A248CBE563027 /* ArtworkShareBrowserTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 9EBC2737A52ED60199788053 /* ArtworkShareBrowserTests.swift */;
+		};
+		8BDE023FE451514400ACB497 /* ArtworkTransferTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = DAC42F658011384EC6BCFADB /* ArtworkTransferTests.swift */;
 		};
 		B7AD79256C8B70C790020CB5 /* BrowserRuntimeTests.swift */ = {
 			isa = PBXBuildFile;
@@ -345,6 +409,10 @@
 		F33AECE5FA9EB70349562FB1 /* ShareTransferRecoveryTests.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 27DC71E0516E1D09A182F4EF /* ShareTransferRecoveryTests.swift */;
+		};
+		5A114C0C51E58B222F5C6C53 /* UgoiraGIFConverterTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 6D09BF7F7D2C9038A190F1E6 /* UgoiraGIFConverterTests.swift */;
 		};
 		FD475659B5155F8D0DBE45B5 /* XGIFConverterTests.swift */ = {
 			isa = PBXBuildFile;
@@ -418,6 +486,13 @@
 			path = "DylanDownloader/Assets.xcassets";
 			sourceTree = SOURCE_ROOT;
 		};
+		648AA2547C24B3DAA0DC2F15 /* ArtworkPageScanner.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "ArtworkPageScanner.swift";
+			path = "DylanDownloader/Core/ArtworkPageScanner.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		C543071C0ABE71261C601717 /* DownloadStorage.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -465,6 +540,13 @@
 			lastKnownFileType = "sourcecode.swift";
 			name = "InstagramPostDiscovery.swift";
 			path = "DylanDownloader/Core/InstagramPostDiscovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		28A38B1C13D505456D11C5C2 /* JoyReactorPostDiscovery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "JoyReactorPostDiscovery.swift";
+			path = "DylanDownloader/Core/JoyReactorPostDiscovery.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		3EC80E05CF4921DF892B770B /* MediaDiscovery.swift */ = {
@@ -516,6 +598,20 @@
 			path = "DylanDownloader/Core/PhotoLibrarySaver.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		A2C4F2AAA04CC7BD273DEAA5 /* PixivAnimationDownload.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "PixivAnimationDownload.swift";
+			path = "DylanDownloader/Core/PixivAnimationDownload.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		9FF2506352D535CC6ADE02B6 /* PixivPostDiscovery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "PixivPostDiscovery.swift";
+			path = "DylanDownloader/Core/PixivPostDiscovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -535,6 +631,20 @@
 			lastKnownFileType = "sourcecode.swift";
 			name = "SharedLinkDiscovery.swift";
 			path = "DylanDownloader/Core/SharedLinkDiscovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		9034E7C3F12E82D75FCFDD4D /* UgoiraGIFConverter.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "UgoiraGIFConverter.swift";
+			path = "DylanDownloader/Core/UgoiraGIFConverter.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		8AD09A1427BAB6F2A137974E /* UgoiraZIPArchive.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "UgoiraZIPArchive.swift";
+			path = "DylanDownloader/Core/UgoiraZIPArchive.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		13EF488BE4DAE515FBE82BED /* VideoMetadata.swift */ = {
@@ -656,6 +766,13 @@
 			path = "DylanDownloaderSafari/SafariDownloadTransfer.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		4F8CFCF59DEA7B05F6828A96 /* ShareArtworkBrowserViewController.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "ShareArtworkBrowserViewController.swift";
+			path = "DylanDownloaderSafari/ShareArtworkBrowserViewController.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		E238C6A803C901FEB13CA8FD /* SharePostBrowserViewController.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -710,6 +827,20 @@
 			lastKnownFileType = "sourcecode.swift";
 			name = "PhotosPermissionFixture.swift";
 			path = "RuntimeSupport/PhotosPermissionFixture.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		9EBC2737A52ED60199788053 /* ArtworkShareBrowserTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "ArtworkShareBrowserTests.swift";
+			path = "RuntimeTests/ArtworkShareBrowserTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		DAC42F658011384EC6BCFADB /* ArtworkTransferTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "ArtworkTransferTests.swift";
+			path = "RuntimeTests/ArtworkTransferTests.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		268556FBD6E377103FACC17F /* BrowserRuntimeTests.swift */ = {
@@ -794,6 +925,13 @@
 			lastKnownFileType = "sourcecode.swift";
 			name = "ShareTransferRecoveryTests.swift";
 			path = "RuntimeTests/ShareTransferRecoveryTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		6D09BF7F7D2C9038A190F1E6 /* UgoiraGIFConverterTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "UgoiraGIFConverterTests.swift";
+			path = "RuntimeTests/UgoiraGIFConverterTests.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		1C6B4E16FEDB8991DE68291F /* XGIFConverterTests.swift */ = {
@@ -882,6 +1020,7 @@
 		D827E9BD39F5D345D611938A /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				648AA2547C24B3DAA0DC2F15 /* ArtworkPageScanner.swift */,
 				C543071C0ABE71261C601717 /* DownloadStorage.swift */,
 				7A7AD1F67E86D5A996FDFD51 /* DownloadStore.swift */,
 				3328D4395D341521B8E25D53 /* FacebookPostDiscovery.swift */,
@@ -889,6 +1028,7 @@
 				52453B51D0AEB19F3C9E53FA /* HLSPlaylist.swift */,
 				5DDB4B8239F3FAE1D34928A0 /* HLSVideoDownload.swift */,
 				E6794A1B416C31FD64091CD7 /* InstagramPostDiscovery.swift */,
+				28A38B1C13D505456D11C5C2 /* JoyReactorPostDiscovery.swift */,
 				3EC80E05CF4921DF892B770B /* MediaDiscovery.swift */,
 				DC216B3042073C4984E2DABE /* MediaExperience.swift */,
 				3068785495E009FDAD0110EF /* MediaFileSize.swift */,
@@ -896,9 +1036,13 @@
 				02B106EC21F1D9C0A659E500 /* Models.swift */,
 				6AB91433A9ACAECE62B251A3 /* PageMediaDiscovery.swift */,
 				C0243217CFB26610EC6220E7 /* PhotoLibrarySaver.swift */,
+				A2C4F2AAA04CC7BD273DEAA5 /* PixivAnimationDownload.swift */,
+				9FF2506352D535CC6ADE02B6 /* PixivPostDiscovery.swift */,
 				67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */,
 				6D32DD78BA89668DEBBDD794 /* SharedBrowserInput.swift */,
 				57BEE9DCF6E06B1B5DA62B0B /* SharedLinkDiscovery.swift */,
+				9034E7C3F12E82D75FCFDD4D /* UgoiraGIFConverter.swift */,
+				8AD09A1427BAB6F2A137974E /* UgoiraZIPArchive.swift */,
 				13EF488BE4DAE515FBE82BED /* VideoMetadata.swift */,
 				A45CB0F13BAE447E8859DD3A /* XGIFConverter.swift */,
 				FBE49544A63B25BE9CB029D1 /* XPostDiscovery.swift */,
@@ -949,6 +1093,7 @@
 				E668DA3BD4689446018A4A06 /* ActionViewController.swift */,
 				3FB8308F776538973D3B0306 /* Info.plist */,
 				45C8E56F18B5F6E68B05DC38 /* SafariDownloadTransfer.swift */,
+				4F8CFCF59DEA7B05F6828A96 /* ShareArtworkBrowserViewController.swift */,
 				E238C6A803C901FEB13CA8FD /* SharePostBrowserViewController.swift */,
 			);
 			name = DylanDownloaderSafari;
@@ -977,6 +1122,8 @@
 		5ADC6A17DAC69D056C52A285 /* RuntimeTests */ = {
 			isa = PBXGroup;
 			children = (
+				9EBC2737A52ED60199788053 /* ArtworkShareBrowserTests.swift */,
+				DAC42F658011384EC6BCFADB /* ArtworkTransferTests.swift */,
 				268556FBD6E377103FACC17F /* BrowserRuntimeTests.swift */,
 				99A29B64BA474B1FDC1472CB /* ExperienceIntegrationTests.swift */,
 				BE3E0BFFED254F0C94775491 /* ExtensionActivationTests.swift */,
@@ -989,6 +1136,7 @@
 				C6ADC22612BED75990409273 /* SharePostRecoveryTests.swift */,
 				28BAC01404F53CDC52550684 /* ShareRequestEndingContext.swift */,
 				27DC71E0516E1D09A182F4EF /* ShareTransferRecoveryTests.swift */,
+				6D09BF7F7D2C9038A190F1E6 /* UgoiraGIFConverterTests.swift */,
 				1C6B4E16FEDB8991DE68291F /* XGIFConverterTests.swift */,
 				38C3EF072E3613DD438A76F2 /* XPageScannerTests.swift */,
 			);
@@ -1222,6 +1370,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D6FF847FD4784973FD9C41DF /* ArtworkPageScanner.swift */,
 				AEFF14CC2C4E16818B175F0C /* DownloadStorage.swift */,
 				36CB9D7D2C6B98B4AA44E033 /* DownloadStore.swift */,
 				F687EC77498A57ED1B8F427C /* FacebookPostDiscovery.swift */,
@@ -1229,6 +1378,7 @@
 				4FF2B8FB95163BE9A860ABE3 /* HLSPlaylist.swift */,
 				25D080B5C3E602A6F195D746 /* HLSVideoDownload.swift */,
 				1633D30F37D22509BCCDFB47 /* InstagramPostDiscovery.swift */,
+				BF484D0E1D5DBF09F68FBF72 /* JoyReactorPostDiscovery.swift */,
 				41FB3783E4689B26C68A68A7 /* MediaDiscovery.swift */,
 				002129CC053D8AC5DA46437D /* MediaExperience.swift */,
 				5109370332B60FDD02E9A257 /* MediaFileSize.swift */,
@@ -1236,9 +1386,13 @@
 				B8088BD3AA9475A7CD753779 /* Models.swift */,
 				2B6128DB37CE0E5918F5A75B /* PageMediaDiscovery.swift */,
 				5EF529F9486717A958D562C1 /* PhotoLibrarySaver.swift */,
+				E6B4410508B4975169820EBC /* PixivAnimationDownload.swift */,
+				03D3A7C3D779C048D8F4F544 /* PixivPostDiscovery.swift */,
 				0FE7724FBB18DD3CA4946ED1 /* SafariPageRecovery.swift */,
 				2E5ABB8CD7E4FB3706AB7AA7 /* SharedBrowserInput.swift */,
 				A9B8CF0A26562C43C10011E0 /* SharedLinkDiscovery.swift */,
+				7EA717262EC88E2A5CF1D976 /* UgoiraGIFConverter.swift */,
+				E59C6C9B5607440D2CAB110A /* UgoiraZIPArchive.swift */,
 				36372F746385274A51E48DA5 /* VideoMetadata.swift */,
 				CFBA2B79DAAB75DEA4B6B5A2 /* XGIFConverter.swift */,
 				A3F81EF6CD0E8734ECE41D94 /* XPostDiscovery.swift */,
@@ -1257,6 +1411,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A585C746B8B1E922C40BC0DC /* ArtworkPageScanner.swift */,
+				C07E14768B6941A2DFC64FF7 /* PixivPostDiscovery.swift */,
+				D61E0C736DC59F68D726BEA8 /* JoyReactorPostDiscovery.swift */,
+				CB32B1D2748F3861EF466B54 /* PixivAnimationDownload.swift */,
+				F732F934020C6E0AB064B194 /* UgoiraGIFConverter.swift */,
+				801FFD7F5384A8B4034C15AE /* UgoiraZIPArchive.swift */,
 				F5D78297126E2445DE1E9933 /* FacebookPostDiscovery.swift */,
 				70D5242A9B79DB80BBCBBA13 /* InstagramPostDiscovery.swift */,
 				AA2FA6937CA53B42F6702174 /* GIFFrameWriter.swift */,
@@ -1279,6 +1439,7 @@
 				DC0E282A8501F2CA337D895E /* HLSVideoDownload.swift */,
 				C1A3162DDE586F0F61A29BD3 /* ActionViewController.swift */,
 				39631C42CFE4A1ACA265BF34 /* SafariDownloadTransfer.swift */,
+				4F7C4F9615DB3A5A49AA2874 /* ShareArtworkBrowserViewController.swift */,
 				8BA614B6CB784D2BD6280E29 /* SharePostBrowserViewController.swift */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1297,7 +1458,10 @@
 			files = (
 				6152A5039B1632F34E6D5C06 /* ActionViewController.swift */,
 				B414278542CDFF9BFDB61413 /* SafariDownloadTransfer.swift */,
+				D4EF44E9CA4B21BFCE877023 /* ShareArtworkBrowserViewController.swift */,
 				B649B4950DBECF7A97C868CE /* SharePostBrowserViewController.swift */,
+				65977A06BB7A248CBE563027 /* ArtworkShareBrowserTests.swift */,
+				8BDE023FE451514400ACB497 /* ArtworkTransferTests.swift */,
 				B7AD79256C8B70C790020CB5 /* BrowserRuntimeTests.swift */,
 				EB081EE8B33B2A6384D00CB0 /* ExperienceIntegrationTests.swift */,
 				F81EDE83C89003FD50B832BA /* ExtensionActivationTests.swift */,
@@ -1310,6 +1474,7 @@
 				252F84E0FC56C385521D5228 /* SharePostRecoveryTests.swift */,
 				7060483FB9C90C069207FE6F /* ShareRequestEndingContext.swift */,
 				F33AECE5FA9EB70349562FB1 /* ShareTransferRecoveryTests.swift */,
+				5A114C0C51E58B222F5C6C53 /* UgoiraGIFConverterTests.swift */,
 				FD475659B5155F8D0DBE45B5 /* XGIFConverterTests.swift */,
 				787386DFFED0E50BFFFE0A51 /* XPageScannerTests.swift */,
 			);
@@ -1377,7 +1542,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "40";
+				CURRENT_PROJECT_VERSION = "41";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloader/Info.plist";
@@ -1385,7 +1550,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "0.1.39";
+				MARKETING_VERSION = "0.1.40";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -1402,8 +1567,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "40";
-				MARKETING_VERSION = "0.1.39";
+				CURRENT_PROJECT_VERSION = "41";
+				MARKETING_VERSION = "0.1.40";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloaderSafari/Info.plist";
@@ -1429,8 +1594,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "40";
-				MARKETING_VERSION = "0.1.39";
+				CURRENT_PROJECT_VERSION = "41";
+				MARKETING_VERSION = "0.1.40";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "KimikoCapture/Info.plist";
@@ -1528,7 +1693,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "40";
+				CURRENT_PROJECT_VERSION = "41";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloader/Info.plist";
@@ -1536,7 +1701,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "0.1.39";
+				MARKETING_VERSION = "0.1.40";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -1553,8 +1718,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "40";
-				MARKETING_VERSION = "0.1.39";
+				CURRENT_PROJECT_VERSION = "41";
+				MARKETING_VERSION = "0.1.40";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloaderSafari/Info.plist";
@@ -1580,8 +1745,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "40";
-				MARKETING_VERSION = "0.1.39";
+				CURRENT_PROJECT_VERSION = "41";
+				MARKETING_VERSION = "0.1.40";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "KimikoCapture/Info.plist";

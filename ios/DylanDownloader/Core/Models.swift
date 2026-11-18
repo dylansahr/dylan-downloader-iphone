@@ -19,8 +19,12 @@ struct MediaCandidate: Identifiable, Hashable, Codable, Sendable {
     var previewURL: URL? = nil
     var isCover: Bool? = nil
     var byteCount: Int64? = nil
+    // Optional preserves existing saved download records. The archive is
+    // rendered into an actual GIF before any Photos save is offered.
+    var pixivAnimation: PixivAnimation? = nil
 
     var formatLabel: String {
+        if pixivAnimation != nil { return "UGOIRA → GIF" }
         let mimeLabels = ["video/mp4": "MP4", "video/quicktime": "MOV", "video/webm": "WEBM",
                           "image/gif": "GIF", "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP",
                           "image/avif": "AVIF", "image/heic": "HEIC", "audio/mpeg": "MP3", "audio/mp4": "M4A"]

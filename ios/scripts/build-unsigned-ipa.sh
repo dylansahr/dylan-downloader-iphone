@@ -49,9 +49,9 @@ python3 scripts/source_manifest.py create "$manifest"
 # Fresh directories and a checked source snapshot replace external success
 # flags. All stages below must actually finish during this same attempt.
 python3 scripts/render_icon_previews.py --output-dir "$run_dir/icon-previews" 2>&1 | tee "$run_dir/icon-renders.log"
-bash scripts/test-browser-runtime.sh --live --run-directory "$run_dir" 2>&1 | tee "$run_dir/native-stage.log"
-python3 scripts/source_manifest.py check "$manifest"
 bash scripts/verify.sh 2>&1 | tee "$run_dir/verify.log"
+python3 scripts/source_manifest.py check "$manifest"
+bash scripts/test-browser-runtime.sh --live --run-directory "$run_dir" 2>&1 | tee "$run_dir/native-stage.log"
 python3 scripts/source_manifest.py check "$manifest"
 
 app_path="$project_root/build/DerivedData-device/Build/Products/Release-iphoneos/DylanDownloader.app"
@@ -77,7 +77,7 @@ if [[ -e "$run_dir/Payload/DylanDownloader.app/embedded.mobileprovision" || -e "
   exit 1
 fi
 
-ipa_name='KimikosDownloader-0.1.39-unsigned.ipa'
+ipa_name='KimikosDownloader-0.1.40-unsigned.ipa'
 COPYFILE_DISABLE=1 /usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$run_dir/Payload" "$package_dir/$ipa_name"
 python3 scripts/inspect_ipa.py "$package_dir/$ipa_name"
 python3 scripts/write_build_record.py "$package_dir/$ipa_name" --run-directory "$run_dir"
@@ -86,7 +86,7 @@ python3 scripts/source_manifest.py check "$manifest"
 # Rename a complete directory on the same filesystem. A failed record or
 # checksum check leaves its staged files in the diagnostic directory, not dist.
 run_token="${run_dir##*.}"
-release_dir="$project_root/dist/KimikosDownloader-0.1.39-local-$(date -u +%Y%m%dT%H%M%SZ)-$run_token"
+release_dir="$project_root/dist/KimikosDownloader-0.1.40-local-$(date -u +%Y%m%dT%H%M%SZ)-$run_token"
 python3 - "$package_dir" "$release_dir" <<'PY'
 import os
 from pathlib import Path
