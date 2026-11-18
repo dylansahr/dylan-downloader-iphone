@@ -503,7 +503,7 @@ final class ArtworkShareBrowserTests: XCTestCase {
     @MainActor
     private func findView(_ identifier: String, in view: UIView) -> UIView? {
         if view.accessibilityIdentifier == identifier { return view }
-        return view.subviews.lazy.compactMap { findView(identifier, in: $0) }.first
+        return view.subviews.lazy.compactMap { self.findView(identifier, in: $0) }.first
     }
 
     @MainActor
@@ -630,7 +630,7 @@ private final class ArtworkBrowserFixture {
     }
     private func findView(_ identifier: String, in view: UIView) -> UIView? {
         if view.accessibilityIdentifier == identifier { return view }
-        return view.subviews.lazy.compactMap { findView(identifier, in: $0) }.first
+        return view.subviews.lazy.compactMap { self.findView(identifier, in: $0) }.first
     }
     func waitUntilReady() async throws {
         let find = try button("Find")

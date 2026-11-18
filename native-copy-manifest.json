@@ -90,7 +90,7 @@
     "PermissionUITests/PhotosPermissionUITests.swift": "5bb47b2a3a9e9b8032970b22f87154f7654edae2554de060a28e8a7b7e15e524",
     "README.md": "035b6b8b33ecb87eaeed10de0b70436bc9168a7b62da4520412e4d3bd981ab54",
     "RuntimeSupport/PhotosPermissionFixture.swift": "2724351bef60f53a88600f03702078146e759527700dd26139d99c0019bc7331",
-    "RuntimeTests/ArtworkShareBrowserTests.swift": "0e194caeb7ddae3e695ecb9a3809916815a47d4a6a57afda1dafbe6fc28a814a",
+    "RuntimeTests/ArtworkShareBrowserTests.swift": "456e611031da6e9c1d8b3636e82a92643c7812e37fd1915c0c3a0f93c2147a69",
     "RuntimeTests/ArtworkTransferTests.swift": "8b8c2ba48bee5e802b9f87552b77193e2e4cad7963d5149880ddded0e1c6b1e8",
     "RuntimeTests/BrowserRuntimeTests.swift": "9b7e1e7db1e362dc70027388d2bb471fd2c657d7a2a207e135739a0401911302",
     "RuntimeTests/ExperienceIntegrationTests.swift": "6434af2509cd1348699aa3d7baf825608f064df42a99d9db9e0923781379dd24",
@@ -107,7 +107,7 @@
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "0933fe99e7591bd2507141e6bea76e25cf9202a1d2c929eba809074f2eea0863",
-    "SOURCE-SHA256SUMS.txt": "279926ff02eee199bddeb9ee7e6bb292d6351d755729945808d0b474db975785",
+    "SOURCE-SHA256SUMS.txt": "cc64bd730ffe1c2c2c513b0b247ced188102015b29abee004ce11301b823534f",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "1942290e84a60f5a21530bae8e1ff5827e63c780fb55b19d24ead896264b9d1b",
     "Tests/ExperienceTests.swift": "25ead8db9851e47d030666c5a18ca3b3f5d08b3a056c08181724a90455d474fe",
@@ -138,5 +138,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "828d7c800aeaffeee020a6a01ed19819230c1c9ed96fb8ba2d6b46a95a33c9a1"
   },
-  "sourceTreeSHA256": "a332106321b4ca999dff7b1404d5fef359becc062dedfe7d5e10e2f24e8e8491"
+  "sourceTreeSHA256": "d774db21d1b677e51cff59c6feeff99e53f9121fc3671b7e626255a677c0e0f9"
 }
