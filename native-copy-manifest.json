@@ -99,7 +99,7 @@
     "RuntimeSupport/PhotosPermissionFixture.swift": "2724351bef60f53a88600f03702078146e759527700dd26139d99c0019bc7331",
     "RuntimeTests/ArtworkShareBrowserTests.swift": "456e611031da6e9c1d8b3636e82a92643c7812e37fd1915c0c3a0f93c2147a69",
     "RuntimeTests/ArtworkTransferTests.swift": "8b8c2ba48bee5e802b9f87552b77193e2e4cad7963d5149880ddded0e1c6b1e8",
-    "RuntimeTests/AudioExportTests.swift": "d42a56d960f5a59ac3791324b712c28d79e281a51f167aeec3dd4f98d3369482",
+    "RuntimeTests/AudioExportTests.swift": "bf93ee6d645cb4f1cfe7659d497eefe1c00ac276ab2474934742a025836108f1",
     "RuntimeTests/BrowserRuntimeTests.swift": "9b7e1e7db1e362dc70027388d2bb471fd2c657d7a2a207e135739a0401911302",
     "RuntimeTests/ExperienceIntegrationTests.swift": "319d09010867db4b03ecfaa7393339fa89d3f05f3e6716869ca59f897b42568f",
     "RuntimeTests/ExtensionActivationTests.swift": "4e25715411454d06a3076652e4818d267898dfafd6848dd03ca41d845cc40e81",
@@ -115,7 +115,7 @@
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "0933fe99e7591bd2507141e6bea76e25cf9202a1d2c929eba809074f2eea0863",
-    "SOURCE-SHA256SUMS.txt": "985fe8dc687f13df20c8e33afdbc8f2249b25b75073d1fca11057afef09e0a58",
+    "SOURCE-SHA256SUMS.txt": "2b405f3fd72d241631e84805741a53153c0e746d77a7263818c94c0ac8cbf289",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "1942290e84a60f5a21530bae8e1ff5827e63c780fb55b19d24ead896264b9d1b",
     "Tests/ExperienceTests.swift": "25ead8db9851e47d030666c5a18ca3b3f5d08b3a056c08181724a90455d474fe",
@@ -148,5 +148,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "39df865848ade7b432dcc4d32d68233fc0425dae2bd2ecfcd3903d4a39ada189"
   },
-  "sourceTreeSHA256": "4a08c95b4c8b09977eb03e84223ed1569cb5c22e8933d54d16180eff360e240b"
+  "sourceTreeSHA256": "b425058ab60dedd844a21f1ceb3d88516c7a6afa171fb967f4e3a7ed82382eb8"
 }

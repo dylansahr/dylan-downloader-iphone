@@ -10,6 +10,7 @@ final class AudioExportTests: XCTestCase {
         let original = folder.appendingPathComponent("tone.wav")
         try makeTone(at: original)
         let bytes = try Data(contentsOf: original)
+        var extensions: [String] = []
         for format in AudioExportFormat.allCases {
             let result = try await AudioExport.export(original, format: format, title: "Fixture tone", artist: "Kimiko fixture",
                                                       cover: nil, includeArtwork: false, temporaryDirectory: folder)
@@ -17,6 +18,7 @@ final class AudioExportTests: XCTestCase {
             XCTAssertEqual(result.files.count, 1, format.rawValue)
             let file = try XCTUnwrap(result.files.first)
             let data = try Data(contentsOf: file)
+            extensions.append(file.pathExtension)
             XCTAssertGreaterThan(data.count, 40, format.rawValue)
             XCTAssertEqual(file.pathExtension, format == .original ? "wav" : format.extensionName)
             switch format {
@@ -33,7 +35,11 @@ final class AudioExportTests: XCTestCase {
                 XCTAssertEqual(tracks.count, 1)
             }
         }
-        print("BROWSER_RUNTIME_REPORT audio-format-export {\"originalBytesUnchanged\":true,\"formats\":[\"wav\",\"mp3\",\"ogg\",\"flac\",\"m4a\",\"m4a\",\"wav\",\"aiff\"],\"allContainersVerified\":true}")
+        let evidence = try JSONSerialization.data(withJSONObject: [
+            "fixtureOnly": true, "originalBytesUnchanged": true,
+            "formats": extensions, "allContainersVerified": true
+        ], options: [.sortedKeys])
+        print("BROWSER_RUNTIME_REPORT audio-format-export " + String(decoding: evidence, as: UTF8.self))
     }
 
     private func makeTone(at file: URL) throws {
