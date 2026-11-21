@@ -115,7 +115,7 @@
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "0933fe99e7591bd2507141e6bea76e25cf9202a1d2c929eba809074f2eea0863",
-    "SOURCE-SHA256SUMS.txt": "4b34eea5b0cecc6ec61cdbce4f459b55891a52112f85a845d7036b3e40146e6e",
+    "SOURCE-SHA256SUMS.txt": "985fe8dc687f13df20c8e33afdbc8f2249b25b75073d1fca11057afef09e0a58",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "1942290e84a60f5a21530bae8e1ff5827e63c780fb55b19d24ead896264b9d1b",
     "Tests/ExperienceTests.swift": "25ead8db9851e47d030666c5a18ca3b3f5d08b3a056c08181724a90455d474fe",
@@ -139,7 +139,7 @@
     "scripts/generate_project.py": "c908614b0109b26adb7055a62d84e36e522be028f4272d566829801fbcfd380e",
     "scripts/inspect_icon_catalog.py": "628f5651a0c8d3bbedc0b74833070c3db08198f6b604cd3cf4b39d65c4d60a3b",
     "scripts/inspect_ipa.py": "0c2316554b948f21c213a1e3a7be5d592311b1ffc54ae887aa9a9d0360bfeeed",
-    "scripts/prepare-audio-codecs.sh": "177e3558121771a24a5beee91de84a2905d1c6357f66562df77b402b044e63d7",
+    "scripts/prepare-audio-codecs.sh": "43ddc6565a23a65d3d672b2357429b9e1768828780faf39e8bfc600586190b45",
     "scripts/render_icon_previews.py": "8be5e046c3b215ffc92bf9eedab0c2b745b3f9c5f5aa3bc8a56f7bd3572234d3",
     "scripts/source_manifest.py": "65993832a974f924ff93427824fd4023a07f9838f627f04660c69856e2e07dff",
     "scripts/test-browser-runtime.sh": "0f8c50266e89ee98ec40892fe8c4617feef638edd60644fef922196e44e98460",
@@ -148,5 +148,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "39df865848ade7b432dcc4d32d68233fc0425dae2bd2ecfcd3903d4a39ada189"
   },
-  "sourceTreeSHA256": "7ceea9e9f2d218a143de2f0dc853573caf574b5f7f0aa967504483f0ea022a72"
+  "sourceTreeSHA256": "4a08c95b4c8b09977eb03e84223ed1569cb5c22e8933d54d16180eff360e240b"
 }

@@ -73,7 +73,14 @@ build() {
                         chmod +x configure
                     fi
                     ;;
-                lame-*) set -- "$@" --disable-frontend --disable-decoder --disable-nasm ;;
+                lame-*)
+                    set -- "$@" --disable-frontend --disable-decoder --disable-nasm
+                    if [[ -n "$sdk" ]]; then
+                        # The iOS SDK provides standard C headers and memcpy.
+                        # A desktop runtime probe cannot test an iOS executable.
+                        export ac_cv_header_stdc=yes ac_cv_func_memcpy=yes
+                    fi
+                    ;;
             esac
             CC="$compiler" CFLAGS="$flags -O2 -fPIC" CPPFLAGS="-I$installed/include" \
                 LDFLAGS="$flags -L$installed/lib" PKG_CONFIG_PATH="$installed/lib/pkgconfig" \
@@ -83,8 +90,21 @@ build() {
                     fi
                     exit 1
                 }
-            make -j 4
-            make install
+            case "$package" in
+                libvorbis-*)
+                    make -C lib -j 4 install-libLTLIBRARIES
+                    make -C include install
+                    ;;
+                lame-*)
+                    make -C libmp3lame -j 4
+                    make -C libmp3lame install
+                    make -C include install
+                    ;;
+                *)
+                    make -j 4
+                    make install
+                    ;;
+            esac
         ) >> "$log" 2>&1
     done
     local shim="$ios_root/AudioCodecs/KimikoAudioCodecs.c"
