@@ -64,7 +64,15 @@ build() {
         (
             cd "$area/$package"
             case "$package" in
-                libvorbis-*) set -- "$@" "--with-ogg=$installed" --disable-oggtest ;;
+                libvorbis-*)
+                    set -- "$@" "--with-ogg=$installed" --disable-oggtest
+                    if [[ -n "$sdk" ]]; then
+                        # Vorbis 1.3.7 adds an obsolete Darwin linker switch.
+                        sed 's/ -force_cpusubtype_ALL//g' configure > configure.ios
+                        mv configure.ios configure
+                        chmod +x configure
+                    fi
+                    ;;
                 lame-*) set -- "$@" --disable-frontend --disable-decoder --disable-nasm ;;
             esac
             CC="$compiler" CFLAGS="$flags -O2 -fPIC" CPPFLAGS="-I$installed/include" \

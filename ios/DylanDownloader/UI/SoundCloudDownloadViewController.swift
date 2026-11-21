@@ -91,12 +91,25 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
         resolvedTrack = page
         verifiedPage = page
         webView.evaluateJavaScript("""
-            ({ title: document.querySelector('meta[property="og:title"]')?.content ?? '',
-               cover: document.querySelector('meta[property="og:image"]')?.content ?? '' })
+            (() => {
+                const metadata = name => document.querySelector('meta[property="' + name + '"]')?.content ?? '';
+                const permalink = metadata('og:url');
+                const tracks = window.__sc_hydration;
+                const track = Array.isArray(tracks) && permalink ? tracks.find(entry =>
+                    entry?.hydratable === 'sound' && entry.data?.permalink_url === permalink)?.data : null;
+                return {
+                    title: metadata('og:title'),
+                    cover: metadata('og:image'),
+                    downloadsOff: track?.downloadable === false || track?.has_downloads_left === false
+                };
+            })()
             """) { [weak self] value, _ in
-                guard let self, self.verifiedPage == page, let metadata = value as? [String: String] else { return }
-                self.details = Details(title: metadata["title"].flatMap { $0.isEmpty ? nil : DownloadPolicy.cleanTitle($0) },
-                                       cover: SoundCloudTrack.artworkURL(metadata["cover"]))
+                guard let self, self.verifiedPage == page, let metadata = value as? [String: Any] else { return }
+                let title = (metadata["title"] as? String).flatMap { $0.isEmpty ? nil : DownloadPolicy.cleanTitle($0) }
+                self.details = Details(title: title, cover: SoundCloudTrack.artworkURL(metadata["cover"] as? String))
+                if self.download == nil, metadata["downloadsOff"] as? Bool == true {
+                    self.notice.text = "Downloads are off for this track. Import the audio from Files."
+                }
             }
     }
 
