@@ -81,17 +81,24 @@ actor MediaFileSizeCache {
 /// body, so checking a large video cannot silently download that video.
 final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
+    private let exactMobileMP4URL: URL?
     private var continuation: CheckedContinuation<Int64?, Never>?
     private var session: URLSession?
     private var cancelled = false
     private var redirects = 0
 
-    static func lookup(_ candidate: MediaCandidate, configuration: URLSessionConfiguration? = nil) async -> Int64? {
+    private init(exactMobileMP4URL: URL?) {
+        self.exactMobileMP4URL = exactMobileMP4URL
+    }
+
+    static func lookup(_ candidate: MediaCandidate, configuration: URLSessionConfiguration? = nil,
+                       requireExactMobileMP4: Bool = false) async -> Int64? {
         guard !Task.isCancelled, candidate.kind != .stream,
               MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream,
               candidate.url.scheme == "https",
               (try? MediaDiscovery.validatedURL(candidate.url.absoluteString)) != nil else { return nil }
-        let probe = MediaFileSizeProbe()
+        if requireExactMobileMP4 && !YouTubeDiscovery.isMobileFile(candidate) { return nil }
+        let probe = MediaFileSizeProbe(exactMobileMP4URL: requireExactMobileMP4 ? candidate.url : nil)
         return await withTaskCancellationHandler(operation: {
             await withCheckedContinuation { probe.start(candidate, configuration: configuration, continuation: $0) }
         }, onCancel: { probe.cancel() })
@@ -106,6 +113,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.urlCache = nil
+        if exactMobileMP4URL != nil { config.httpAdditionalHeaders = nil }
         config.timeoutIntervalForRequest = 6
         config.timeoutIntervalForResource = 8
         let queue = OperationQueue()
@@ -118,6 +126,9 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         request.httpShouldHandleCookies = false
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue(MediaFileSize.refererOrigin(for: candidate), forHTTPHeaderField: "Referer")
+        if exactMobileMP4URL != nil {
+            request.setValue(YouTubeDiscovery.mobileUserAgent, forHTTPHeaderField: "User-Agent")
+        }
         let task = session.dataTask(with: request)
         lock.unlock()
         task.resume()
@@ -143,7 +154,13 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        let size = (response as? HTTPURLResponse).flatMap(MediaFileSize.bytes)
+        let size = (response as? HTTPURLResponse).flatMap { response -> Int64? in
+            if let exactMobileMP4URL {
+                guard response.url == exactMobileMP4URL, DownloadPolicy.mime(response.mimeType) == "video/mp4",
+                      response.value(forHTTPHeaderField: "Content-Range") == nil else { return nil }
+            }
+            return MediaFileSize.bytes(from: response)
+        }
         // Resolve once before cancelling the request; its completion callback
         // cannot replace a valid header result with a cancellation error.
         finish(size)
@@ -161,7 +178,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         redirects += 1
-        guard redirects <= 5, let url = request.url, url.scheme == "https",
+        guard exactMobileMP4URL == nil, redirects <= 5, let url = request.url, url.scheme == "https",
               (try? MediaDiscovery.validatedURL(url.absoluteString)) != nil,
               MediaDiscovery.kind(for: url) != .stream else {
             finish(nil)

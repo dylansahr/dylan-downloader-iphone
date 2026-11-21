@@ -31,6 +31,7 @@ struct YouTubeTrackPair: Equatable, Hashable, Codable, Sendable {
 /// Resolves complete MP4 files and MP4/AAC track pairs for an exact public video.
 enum YouTubeDiscovery {
     static let maximumResponseBytes = DownloadPolicy.maximumHTMLBytes
+    static let mobileUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1"
     private static let websiteHosts: Set<String> = [
         "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"
     ]
@@ -69,20 +70,51 @@ enum YouTubeDiscovery {
         return id
     }
 
-    static func inspect(_ url: URL) async throws -> PageMediaResult {
+    static func inspect(_ url: URL, configuration: URLSessionConfiguration? = nil) async throws -> PageMediaResult {
         try Task.checkCancellation()
         guard let id = videoID(for: url) else { throw YouTubeDiscoveryError.chooseVideo }
         // Resolve the selected video, not a playlist, related recommendation or
         // a redirect embedded in a share query. Media URLs are never rewritten.
-        var components = URLComponents(string: "https://www.youtube.com/watch")!
-        components.queryItems = [URLQueryItem(name: "v", value: id)]
-        guard let page = components.url else { throw YouTubeDiscoveryError.chooseVideo }
-        let data = try await YouTubePageLoader.fetch(page)
+        let watch = URL(string: "https://www.youtube.com/watch?v=" + id)!
+        let data = try await YouTubePageLoader.fetch(watch, configuration: configuration)
+        do {
+            try Task.checkCancellation()
+            return try result(in: data, for: url)
+        } catch let error as YouTubeDiscoveryError where error == .playerStreamOnly || error == .playerProcessingRequired {
+            return try await inspectMobile(url, id: id, originalError: error, configuration: configuration)
+        }
+    }
+
+    private static func inspectMobile(_ url: URL, id: String, originalError: YouTubeDiscoveryError,
+                                      configuration: URLSessionConfiguration?) async throws -> PageMediaResult {
+        let mobile = URL(string: "https://m.youtube.com/watch?v=" + id)!
+        let data = try await YouTubePageLoader.fetch(mobile, configuration: configuration)
         try Task.checkCancellation()
-        return try result(in: data, for: url)
+        let result: PageMediaResult
+        do {
+            result = try self.result(in: data, for: url, mobilePage: mobile)
+        } catch let error as YouTubeDiscoveryError where [.playerStreamOnly, .playerProcessingRequired, .unsupportedPlayback].contains(error) {
+            throw originalError
+        }
+
+        // Check the most useful additional file before offering it. The mobile
+        // address is sent unchanged and only a matching MP4 response qualifies.
+        guard let mobileFile = result.candidates.first(where: isMobileFile) else { return result }
+        let verifiedBytes = await MediaFileSizeProbe.lookup(mobileFile, configuration: configuration, requireExactMobileMP4: true)
+        try Task.checkCancellation()
+        let candidates = result.candidates.filter {
+            !isMobileFile($0) || ($0.id == mobileFile.id && verifiedBytes == mobileFile.byteCount)
+        }
+        guard !candidates.isEmpty else { throw YouTubeDiscoveryError.mobileFileUnavailable }
+        return PageMediaResult(pageURL: result.pageURL, candidates: candidates, mode: result.mode,
+                               explanation: result.explanation, capped: result.capped)
     }
 
     static func result(in data: Data, for pageURL: URL) throws -> PageMediaResult {
+        try result(in: data, for: pageURL, mobilePage: nil)
+    }
+
+    private static func result(in data: Data, for pageURL: URL, mobilePage: URL?) throws -> PageMediaResult {
         guard let requestedID = videoID(for: pageURL) else { throw YouTubeDiscoveryError.chooseVideo }
         guard data.count <= maximumResponseBytes else { throw YouTubeDiscoveryError.responseTooLarge }
         guard let html = String(data: data, encoding: .utf8) else { throw YouTubeDiscoveryError.unavailable }
@@ -129,14 +161,16 @@ enum YouTubeDiscovery {
                   format["type"] as? String != "FORMAT_STREAM_TYPE_OTF",
                   let mime = format["mimeType"] as? String, hasCompleteMP4Codecs(mime),
                   let raw = format["url"] as? String, let url = URL(string: raw) else { continue }
-            if hasPlayerChallenge(url) { needsPlayerProcessing = true; continue }
-            guard isDownloadURL(url), url.absoluteString == raw, seen.insert(raw).inserted else { continue }
+            let bytes = completeFileSize(format["contentLength"])
+            let mobileFile = mobilePage != nil && isSignedMobileMP4URL(url, bytes: bytes)
+            if hasPlayerChallenge(url) && !mobileFile { needsPlayerProcessing = true; continue }
+            guard isDownloadURL(url) || mobileFile, url.absoluteString == raw, seen.insert(raw).inserted else { continue }
             var metadata = format
             if metadata["quality"] == nil { metadata["quality"] = format["qualityLabel"] }
             output.append(MediaCandidate(url: url, title: videoTitle + " · Video + audio",
-                                         kind: .video, sourcePageURL: sourcePage, mimeType: "video/mp4",
+                                         kind: .video, sourcePageURL: mobileFile ? mobilePage : sourcePage, mimeType: "video/mp4",
                                          quality: MediaQuality.from(payload: metadata, url: url),
-                                         byteCount: completeFileSize(format["contentLength"])))
+                                         byteCount: bytes))
         }
         output += separatedCandidates(in: adaptive, details: details, sourcePage: sourcePage,
                                       title: videoTitle, seen: &seen)
@@ -165,6 +199,26 @@ enum YouTubeDiscovery {
               let total = pair.totalBytes, candidate.byteCount == total, pair.hasAlignedDurations,
               candidate.url != pair.audioURL else { return false }
         return isDownloadURL(candidate.url) && isDownloadURL(pair.audioURL)
+    }
+
+    static func isMobileFile(_ candidate: MediaCandidate) -> Bool {
+        guard let page = candidate.sourcePageURL, page.host == "m.youtube.com",
+              videoID(for: page) != nil, candidate.youTubeTracks == nil, candidate.kind == .video,
+              DownloadPolicy.mime(candidate.mimeType) == "video/mp4" else { return false }
+        return isSignedMobileMP4URL(candidate.url, bytes: candidate.byteCount)
+    }
+
+    private static func isSignedMobileMP4URL(_ url: URL, bytes: Int64?) -> Bool {
+        guard let bytes, bytes > 0, isMediaEndpoint(url),
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
+        func values(_ name: String) -> [String] {
+            items.filter { $0.name.lowercased() == name }.compactMap { $0.value }
+        }
+        let queryNames = Set(items.map { $0.name.lowercased() })
+        let signatures = values("sig") + values("signature")
+        return queryNames.isDisjoint(with: ["s", "cipher", "signaturecipher", "sabr", "ump"])
+            && values("c") == ["MWEB"] && values("mime") == ["video/mp4"] && values("clen") == [String(bytes)]
+            && signatures.count == 1 && signatures[0].isEmpty == false
     }
 
     private struct AdaptiveFile {
@@ -238,10 +292,14 @@ enum YouTubeDiscovery {
     /// Used only to recheck results from the exact-video resolver. A URL found
     /// in arbitrary page HTML is not enough to establish video ownership.
     static func isDownloadURL(_ url: URL) -> Bool {
+        isMediaEndpoint(url) && !hasPlayerChallenge(url)
+    }
+
+    static func isMediaEndpoint(_ url: URL) -> Bool {
         guard let parts = secureParts(url), parts.fragment == nil,
               parts.percentEncodedPath == "/videoplayback", let host = parts.host?.lowercased(),
               host == "googlevideo.com" || host.hasSuffix(".googlevideo.com"),
-              !host.hasPrefix("."), !host.contains(".."), !hasPlayerChallenge(url) else { return false }
+              !host.hasPrefix("."), !host.contains("..") else { return false }
         let partialKeys: Set<String> = ["range", "sq", "begin", "start", "end"]
         return !(parts.queryItems ?? []).contains { partialKeys.contains($0.name.lowercased()) }
     }
@@ -348,7 +406,7 @@ enum YouTubeDiscovery {
 
 enum YouTubeDiscoveryError: LocalizedError, Equatable {
     case chooseVideo, unavailable, signInRequired, verificationRequired, playerStreamOnly
-    case unsupportedPlayback, playerProcessingRequired, fileAccessDenied, responseTooLarge, rateLimited
+    case unsupportedPlayback, playerProcessingRequired, fileAccessDenied, mobileFileUnavailable, responseTooLarge, rateLimited
 
     var errorDescription: String? {
         switch self {
@@ -368,6 +426,8 @@ enum YouTubeDiscoveryError: LocalizedError, Equatable {
             return "YouTube requires its player to prepare this video’s links."
         case .fileAccessDenied:
             return "YouTube refused the video transfer. Check the link again to request a fresh file."
+        case .mobileFileUnavailable:
+            return "Kimiko couldn’t open the MP4 that YouTube provided. Check the link again to request a fresh file."
         case .responseTooLarge:
             return "YouTube returned more player information than this version can inspect. No file was saved."
         case .rateLimited:
@@ -383,36 +443,41 @@ private final class YouTubePageLoader: NSObject, URLSessionDataDelegate, @unchec
     private var continuation: CheckedContinuation<Data, Error>?
     private var session: URLSession?
     private var expectedVideoID: String?
+    private var expectedHost: String?
     private var cancelled = false
     private var data = Data()
     private var receivedResponse = false
 
-    static func fetch(_ url: URL) async throws -> Data {
+    static func fetch(_ url: URL, configuration: URLSessionConfiguration?) async throws -> Data {
         let loader = YouTubePageLoader()
         return try await withTaskCancellationHandler(operation: {
-            try await withCheckedThrowingContinuation { loader.start(url, continuation: $0) }
+            try await withCheckedThrowingContinuation { loader.start(url, configuration: configuration, continuation: $0) }
         }, onCancel: { loader.cancel() })
     }
 
-    private func start(_ url: URL, continuation: CheckedContinuation<Data, Error>) {
+    private func start(_ url: URL, configuration supplied: URLSessionConfiguration?,
+                       continuation: CheckedContinuation<Data, Error>) {
         lock.lock()
         if cancelled { lock.unlock(); continuation.resume(throwing: CancellationError()); return }
         self.continuation = continuation
         expectedVideoID = YouTubeDiscovery.videoID(for: url)
-        let configuration = URLSessionConfiguration.ephemeral
+        expectedHost = url.host
+        let configuration = (supplied?.copy() as? URLSessionConfiguration) ?? .ephemeral
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 30
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
+        configuration.httpAdditionalHeaders = nil
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
         self.session = session
         var request = URLRequest(url: url)
         request.httpShouldHandleCookies = false
-        request.setValue("DylanDownloader/0.1.11", forHTTPHeaderField: "User-Agent")
+        request.setValue(expectedHost == "m.youtube.com" ? YouTubeDiscovery.mobileUserAgent : "DylanDownloader/0.1.11",
+                         forHTTPHeaderField: "User-Agent")
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
         session.dataTask(with: request).resume()
         lock.unlock()
@@ -439,7 +504,7 @@ private final class YouTubePageLoader: NSObject, URLSessionDataDelegate, @unchec
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         guard let response = response as? HTTPURLResponse, let url = response.url,
-              url.host?.lowercased() == "www.youtube.com", expectedVideoID != nil,
+              url.host?.lowercased() == expectedHost, expectedVideoID != nil,
               YouTubeDiscovery.videoID(for: url) == expectedVideoID else {
             completionHandler(.cancel); finish(.failure(YouTubeDiscoveryError.unavailable)); return
         }

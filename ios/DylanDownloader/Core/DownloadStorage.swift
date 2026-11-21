@@ -114,7 +114,8 @@ struct DownloadDiskStore {
     }
 
     func commit(temporaryURL: URL, item: DownloadItem, response: HTTPURLResponse) throws -> SavedDownload {
-        let size = try Self.validate(temporaryURL: temporaryURL, response: response, expectedKind: item.candidate.kind)
+        let size = try Self.validate(temporaryURL: temporaryURL, response: response, expectedKind: item.candidate.kind,
+                                     expectedMP4Bytes: YouTubeDiscovery.isMobileFile(item.candidate) ? item.candidate.byteCount : nil)
         let directory = jobDirectory(item.id)
         guard !isSymbolicLink(directory) else { throw DownloaderError.storageUnavailable }
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -154,7 +155,7 @@ struct DownloadDiskStore {
         switch response.statusCode {
         case 200, 206: break
         case 401, 403:
-            if YouTubeDiscovery.isDownloadURL(finalURL) { throw YouTubeDiscoveryError.fileAccessDenied }
+            if YouTubeDiscovery.isMediaEndpoint(finalURL) { throw YouTubeDiscoveryError.fileAccessDenied }
             throw DownloaderError.authenticationRequired
         default: throw DownloaderError.httpStatus(response.statusCode)
         }
@@ -163,12 +164,20 @@ struct DownloadDiskStore {
         if MediaDiscovery.kind(for: finalURL, mimeType: mime) == .stream { throw DownloaderError.unsupportedStream }
     }
 
-    static func validate(temporaryURL: URL, response: HTTPURLResponse, expectedKind: MediaKind) throws -> Int64 {
+    static func validate(temporaryURL: URL, response: HTTPURLResponse, expectedKind: MediaKind,
+                         expectedMP4Bytes: Int64? = nil) throws -> Int64 {
         try validateHeaders(response)
         guard let size = fileSize(temporaryURL), size > 0 else { throw DownloaderError.emptyFile }
+        if let expectedMP4Bytes {
+            guard response.url.map(YouTubeDiscovery.isMediaEndpoint) == true else { throw DownloaderError.invalidResponse }
+            guard size == expectedMP4Bytes else { throw DownloaderError.incompleteFile }
+        }
         let handle = try FileHandle(forReadingFrom: temporaryURL)
         defer { try? handle.close() }
         let prefix = try handle.read(upToCount: 8_192) ?? Data()
+        if expectedMP4Bytes != nil, prefix.dropFirst(4).prefix(4) != Data("ftyp".utf8) {
+            throw DownloaderError.invalidMedia
+        }
         let text = String(decoding: prefix, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))).lowercased()
         if text.hasPrefix("<!doctype html") || text.hasPrefix("<html") || text.hasPrefix("<head") || text.hasPrefix("<body") || text.prefix(512).contains("<html") {
             throw DownloaderError.htmlInsteadOfFile

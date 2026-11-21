@@ -285,6 +285,6 @@ enum SharedLinkDiscovery {
     private static func isYouTubeFile(_ candidate: MediaCandidate) -> Bool {
         if candidate.youTubeTracks != nil { return YouTubeDiscovery.canSavePair(candidate) }
         return candidate.kind == .video && DownloadPolicy.mime(candidate.mimeType) == "video/mp4"
-            && YouTubeDiscovery.isDownloadURL(candidate.url)
+            && (YouTubeDiscovery.isDownloadURL(candidate.url) || YouTubeDiscovery.isMobileFile(candidate))
     }
 }

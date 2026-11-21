@@ -127,7 +127,7 @@ final class DownloadStore: ObservableObject {
                                     quality: candidate.quality, animated: candidate.animated, previewURL: candidate.previewURL,
                                     isCover: candidate.isCover, byteCount: candidate.byteCount,
                                     pixivAnimation: candidate.pixivAnimation, youTubeTracks: candidate.youTubeTracks)
-        let selectedCookies = candidate.pixivAnimation == nil && candidate.youTubeTracks == nil
+        let selectedCookies = candidate.pixivAnimation == nil && candidate.youTubeTracks == nil && !YouTubeDiscovery.isMobileFile(candidate)
             ? DownloadPolicy.eligibleCookies(cookies, for: url) : []
         var item = DownloadItem(candidate: normalized, requiresBrowserSession: !selectedCookies.isEmpty)
         item.autoSaveToPhotos = true
@@ -366,8 +366,9 @@ final class DownloadStore: ObservableObject {
             }
             let original = item.useListedXPhoto == true ? nil : item.candidate.xOriginalPhotoURL
             var request = URLRequest(url: original ?? item.candidate.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
-            request.httpShouldHandleCookies = true
-            request.setValue("DylanDownloader/0.1", forHTTPHeaderField: "User-Agent")
+            let mobileFile = YouTubeDiscovery.isMobileFile(item.candidate)
+            request.httpShouldHandleCookies = !mobileFile
+            request.setValue(mobileFile ? YouTubeDiscovery.mobileUserAgent : "DylanDownloader/0.1", forHTTPHeaderField: "User-Agent")
             request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
             // Send only the page's origin as a referrer, never its path/query.
             if let page = item.candidate.sourcePageURL, var origin = URLComponents(url: page, resolvingAgainstBaseURL: false),

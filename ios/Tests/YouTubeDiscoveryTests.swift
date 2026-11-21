@@ -316,6 +316,95 @@ final class YouTubeDiscoveryTests: XCTestCase {
         } catch { XCTFail("Unexpected error: \(error)") }
     }
 
+    func testPlayerOnlyWatchChecksTheOriginalPublicMobileMP4BeforeOfferingIt() async throws {
+        let signedMobile = signed + "&c=MWEB&mime=video%2Fmp4&clen=12345678&n=original%2Bvalue"
+        var desktop = player(formats: [])
+        desktop["streamingData"] = ["serverAbrStreamingUrl": signed + "&sabr=1"]
+        let desktopPage = try page(desktop)
+        var mp4 = format(signedMobile, width: 640, height: 360)
+        mp4["contentLength"] = "12345678"
+        let mobilePage = try page(player(formats: [mp4]))
+        let mobileWatch = url("https://m.youtube.com/watch?v=\(id)")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [YouTubeWatchFixtureProtocol.self]
+        let shortFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: shortFile) }
+        try Data([0, 0, 0, 24, 102, 116, 121, 112]).write(to: shortFile)
+        let expectedRequests = [
+            "GET https://www.youtube.com/watch?v=\(id)",
+            "GET \(mobileWatch.absoluteString)",
+            "HEAD \(signedMobile)",
+        ]
+        for (status, length, available) in [(200, "12345678", true), (403, "12345678", false), (200, "12345677", false)] {
+            YouTubeWatchFixtureProtocol.configure { request in
+                XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                switch (request.httpMethod, request.url?.host) {
+                case ("GET", "www.youtube.com"): return (200, ["Content-Type": "text/html"], desktopPage)
+                case ("GET", "m.youtube.com"):
+                    XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), YouTubeDiscovery.mobileUserAgent)
+                    return (200, ["Content-Type": "text/html"], mobilePage)
+                case ("HEAD", "rr1---sn-fixture.googlevideo.com"):
+                    XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://m.youtube.com/")
+                    XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), YouTubeDiscovery.mobileUserAgent)
+                    return (status, ["Content-Type": "video/mp4", "Content-Length": length], Data())
+                default:
+                    XCTFail("Unexpected request")
+                    return (404, [:], Data())
+                }
+            }
+            do {
+                let result = try await YouTubeDiscovery.inspect(post, configuration: configuration)
+                XCTAssertTrue(available)
+                let found = try XCTUnwrap(result.candidates.first)
+                XCTAssertEqual(result.candidates.count, 1)
+                XCTAssertEqual(result.pageURL, post)
+                XCTAssertEqual(found.sourcePageURL, mobileWatch)
+                XCTAssertEqual(found.url.absoluteString, signedMobile)
+                XCTAssertEqual(found.byteCount, 12_345_678)
+                XCTAssertEqual(found.quality?.height, 360)
+                XCTAssertTrue(YouTubeDiscovery.isMobileFile(found))
+                XCTAssertEqual(try SharedLinkDiscovery.result(from: [found], requestedURL: post).candidates, [found])
+                let fullResponse = try XCTUnwrap(HTTPURLResponse(url: found.url, statusCode: 200, httpVersion: nil,
+                    headerFields: ["Content-Type": "video/mp4", "Content-Length": "12345678"]))
+                XCTAssertThrowsError(try DownloadDiskStore.validate(temporaryURL: shortFile, response: fullResponse,
+                    expectedKind: found.kind, expectedMP4Bytes: found.byteCount)) { error in
+                    guard case DownloaderError.incompleteFile = error else { return XCTFail("Expected a short-file error.") }
+                }
+            } catch {
+                XCTAssertFalse(available)
+                XCTAssertEqual(error as? YouTubeDiscoveryError, .mobileFileUnavailable)
+            }
+            XCTAssertEqual(YouTubeWatchFixtureProtocol.requests, expectedRequests)
+        }
+    }
+
+    func testPublicMobileFileCannotBeReplacedByAPartialMismatchedOrUnverifiedAddress() async throws {
+        let raw = signed + "&c=MWEB&mime=video%2Fmp4&clen=12345678&n=original"
+        var desktop = player(formats: [])
+        desktop["streamingData"] = ["serverAbrStreamingUrl": signed + "&sabr=1"]
+        let desktopPage = try page(desktop)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [YouTubeWatchFixtureProtocol.self]
+        for link in [raw + "&range=0-20", raw + "&s=unprocessed",
+                     raw.replacingOccurrences(of: "clen=12345678", with: "clen=99"),
+                     raw.replacingOccurrences(of: ".googlevideo.com", with: ".example.test")] {
+            var mp4 = format(link)
+            mp4["contentLength"] = "12345678"
+            let mobilePage = try page(player(formats: [mp4]))
+            XCTAssertThrowsError(try YouTubeDiscovery.result(in: mobilePage, for: post))
+            YouTubeWatchFixtureProtocol.configure { request in
+                XCTAssertEqual(request.httpMethod, "GET")
+                return (200, ["Content-Type": "text/html"], request.url?.host == "m.youtube.com" ? mobilePage : desktopPage)
+            }
+            do {
+                _ = try await YouTubeDiscovery.inspect(post, configuration: configuration)
+                XCTFail("An unrelated or incomplete file cannot be offered.")
+            } catch { XCTAssertEqual(error as? YouTubeDiscoveryError, .playerStreamOnly) }
+            XCTAssertEqual(YouTubeWatchFixtureProtocol.requests.count, 2)
+        }
+    }
+
     private func format(_ raw: String, width: Int = 1280, height: Int = 720, fps: Int = 30) -> [String: Any] {
         ["url": raw, "mimeType": "video/mp4; codecs=\"avc1.64001F, mp4a.40.2\"",
          "width": width, "height": height, "fps": fps, "bitrate": 2_000_000,
@@ -350,4 +439,41 @@ final class YouTubeDiscoveryTests: XCTestCase {
     }
 
     private func url(_ raw: String) -> URL { URL(string: raw)! }
+}
+
+private final class YouTubeWatchFixtureProtocol: URLProtocol {
+    typealias Response = (Int, [String: String], Data)
+    private static let lock = NSLock()
+    private static var recorded: [String] = []
+    private static var handler: ((URLRequest) -> Response)?
+
+    static var requests: [String] {
+        lock.lock(); defer { lock.unlock() }
+        return recorded
+    }
+
+    static func configure(_ handler: @escaping (URLRequest) -> Response) {
+        lock.lock(); defer { lock.unlock() }
+        recorded.removeAll()
+        self.handler = handler
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url else { return }
+        Self.lock.lock()
+        Self.recorded.append((request.httpMethod ?? "") + " " + url.absoluteString)
+        let handle = Self.handler
+        Self.lock.unlock()
+        guard let (status, headers, body) = handle?(request),
+              let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.resourceUnavailable))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if !body.isEmpty { client?.urlProtocol(self, didLoad: body) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

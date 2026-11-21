@@ -2,12 +2,12 @@
   "expo": {
     "name": "Kimiko's Downloader",
     "slug": "dylan-downloader",
-    "version": "0.1.43",
+    "version": "0.1.44",
     "platforms": [
       "ios"
     ],
     "ios": {
-      "buildNumber": "44"
+      "buildNumber": "45"
     },
     "extra": {
       "eas": {

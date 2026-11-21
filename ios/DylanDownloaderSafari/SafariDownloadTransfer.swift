@@ -111,6 +111,10 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
         var request = URLRequest(url: candidate.xOriginalPhotoURL ?? candidate.url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpShouldHandleCookies = false
         request.setValue("*/*", forHTTPHeaderField: "Accept")
+        if YouTubeDiscovery.isMobileFile(candidate) {
+            request.setValue(YouTubeDiscovery.mobileUserAgent, forHTTPHeaderField: "User-Agent")
+            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        }
         // An origin is enough for ordinary CDN requests. Never forward the
         // page's query, cookies, credentials or other browsing information.
         if let page = candidate.sourcePageURL,
@@ -271,9 +275,9 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
             guard let response = downloadTask.response as? HTTPURLResponse else {
                 throw DownloaderError.invalidResponse
             }
-            let byteCount = try DownloadDiskStore.validate(temporaryURL: location,
-                                                          response: response,
-                                                          expectedKind: candidate.kind)
+            let byteCount = try DownloadDiskStore.validate(temporaryURL: location, response: response,
+                expectedKind: candidate.kind,
+                expectedMP4Bytes: YouTubeDiscovery.isMobileFile(candidate) ? candidate.byteCount : nil)
             let filename = DownloadDiskStore.sourceFilename(response: response, originalURL: candidate.url,
                                                            mimeType: candidate.mimeType, fileURL: location)
             let destination = directory.appendingPathComponent(filename, isDirectory: false)

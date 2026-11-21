@@ -356,7 +356,7 @@ def local_evidence(run_directory, root):
 
     verify_log = run_directory / "verify.log"
     verify_text = verify_log.read_text(errors="replace")
-    portable_summary = source_manifest.xctest_summary(verify_text, 221, "portable core")
+    portable_summary = source_manifest.xctest_summary(verify_text, 223, "portable core")
     if verify_text.count("** BUILD SUCCEEDED **") != 2:
         raise ValueError("Both the simulator and device compilation results are required in the current verification log.")
     return manifest, native_summary, portable_summary
