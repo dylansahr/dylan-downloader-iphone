@@ -22,6 +22,7 @@ struct MediaCandidate: Identifiable, Hashable, Codable, Sendable {
     // Optional preserves existing saved download records. The archive is
     // rendered into an actual GIF before any Photos save is offered.
     var pixivAnimation: PixivAnimation? = nil
+    var youTubeTracks: YouTubeTrackPair? = nil
 
     var formatLabel: String {
         if pixivAnimation != nil { return "UGOIRA → GIF" }

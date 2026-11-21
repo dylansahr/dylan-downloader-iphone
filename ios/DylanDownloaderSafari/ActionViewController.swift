@@ -1055,7 +1055,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private func startFollowingDownloads(after index: Int, in page: PageMediaResult) {
         let kind = page.candidates[index].kind
         func canPrefetch(_ candidate: MediaCandidate) -> Bool {
-            guard candidate.kind == kind else { return false }
+            guard candidate.kind == kind, candidate.youTubeTracks == nil else { return false }
             return kind == .image && !candidate.isAnimation && candidate.pixivAnimation == nil
                 || kind == .video && MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream
         }

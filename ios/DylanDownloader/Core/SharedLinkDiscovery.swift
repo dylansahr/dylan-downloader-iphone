@@ -168,7 +168,7 @@ enum SharedLinkDiscovery {
         } else if mode == .xPost {
             explanation = "Found this post’s public attachments. Choose the file you want to save."
         } else if YouTubeDiscovery.videoID(for: page) != nil {
-            explanation = YouTubeDiscovery.completeFileExplanation
+            explanation = YouTubeDiscovery.fileExplanation(for: accepted)
         } else {
             explanation = "Found this link’s media. Choose what to save."
         }
@@ -283,7 +283,8 @@ enum SharedLinkDiscovery {
     }
 
     private static func isYouTubeFile(_ candidate: MediaCandidate) -> Bool {
-        candidate.kind == .video && DownloadPolicy.mime(candidate.mimeType) == "video/mp4"
+        if candidate.youTubeTracks != nil { return YouTubeDiscovery.canSavePair(candidate) }
+        return candidate.kind == .video && DownloadPolicy.mime(candidate.mimeType) == "video/mp4"
             && YouTubeDiscovery.isDownloadURL(candidate.url)
     }
 }

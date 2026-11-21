@@ -97,6 +97,71 @@ final class HLSVideoDownloadTests: XCTestCase {
         print("BROWSER_RUNTIME_REPORT hls-vod-passthrough " + String(decoding: data, as: UTF8.self))
     }
 
+    func testYouTubeVideoAndAudioDownloadAsOneCompleteMP4() async throws {
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let videoFile = try fixture.originalVideo()
+        let audioFile = try fixture.originalAudio()
+        let videoData = try Data(contentsOf: videoFile)
+        let audioData = try Data(contentsOf: audioFile)
+        let base = "https://rr1---sn-fixture.googlevideo.com/videoplayback?id=" + fixture.identifier
+        let videoURL = try XCTUnwrap(URL(string: base + "&itag=137&sig=video%2Bfixture"))
+        let audioURL = try XCTUnwrap(URL(string: base + "&itag=140&sig=audio%2Bfixture"))
+        HLSFixtureURLProtocol.register(.data(videoData, status: 200, headers: ["Content-Type": "video/mp4"]), for: videoURL)
+        HLSFixtureURLProtocol.register(.data(audioData, status: 200, headers: ["Content-Type": "audio/mp4"]), for: audioURL)
+        let pair = YouTubeTrackPair(audioURL: audioURL, videoBytes: Int64(videoData.count),
+                                   audioBytes: Int64(audioData.count), videoDurationMilliseconds: 2_000,
+                                   audioDurationMilliseconds: 2_027)
+        let candidate = MediaCandidate(url: videoURL, title: "Synthetic YouTube fixture", kind: .video,
+                                       sourcePageURL: URL(string: "https://youtu.be/AbCdEfGhI_1"),
+                                       mimeType: "video/mp4", byteCount: pair.totalBytes, youTubeTracks: pair)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HLSFixtureURLProtocol.self]
+        let output = try await HLSVideoDownload.download(candidate: candidate, directory: fixture.directory,
+                                                         progress: { _, _ in }, configuration: configuration)
+        let inputVideo = try await compressedTimeline(at: videoFile, type: .video)
+        let inputAudio = try await compressedTimeline(at: audioFile, type: .audio)
+        let savedVideo = try await compressedTimeline(at: output, type: .video)
+        let savedAudio = try await compressedTimeline(at: output, type: .audio)
+        let origin = min(inputVideo.firstPresentation, inputAudio.firstPresentation)
+        let videoUnchanged = inputVideo.count > 0 && inputVideo.count == savedVideo.count && inputVideo.hash == savedVideo.hash
+        let audioUnchanged = inputAudio.count > 0 && inputAudio.count == savedAudio.count && inputAudio.hash == savedAudio.hash
+        let timingUnchanged = timelineMatches(inputVideo, savedVideo, origin: origin)
+            && timelineMatches(inputAudio, savedAudio, origin: origin)
+        XCTAssertTrue(videoUnchanged)
+        XCTAssertTrue(audioUnchanged)
+        XCTAssertTrue(timingUnchanged)
+
+        let requests = HLSFixtureURLProtocol.requests(for: fixture.identifier)
+        let signedURLsPreserved = requests.compactMap { $0.url?.absoluteString }.sorted()
+            == [videoURL.absoluteString, audioURL.absoluteString].sorted()
+        XCTAssertTrue(signedURLsPreserved)
+        for request in requests {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://www.youtube.com/")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Range"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        }
+        let originalOutput = try Data(contentsOf: output)
+        let shortAudio = Data(audioData.dropLast())
+        HLSFixtureURLProtocol.register(.data(shortAudio, status: 200, headers: ["Content-Type": "audio/mp4"]), for: audioURL)
+        do {
+            _ = try await HLSVideoDownload.download(candidate: candidate, directory: fixture.directory,
+                                                    progress: { _, _ in }, configuration: configuration)
+            XCTFail("A short audio file must fail even when its HTTP response agrees with that shorter size.")
+            return
+        } catch DownloaderError.incompleteFile {}
+        XCTAssertEqual(try Data(contentsOf: output), originalOutput)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: fixture.directory.path), [output.lastPathComponent])
+        let report: [String: Any] = [
+            "fixtureOnly": true, "videoSamplesUnchanged": videoUnchanged, "audioSamplesUnchanged": audioUnchanged,
+            "bothTimelinesPreserved": timingUnchanged, "exactSignedURLsPreserved": signedURLsPreserved,
+            "truncatedAudioRejected": true,
+        ]
+        let data = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
+        print("BROWSER_RUNTIME_REPORT youtube-paired-download " + String(decoding: data, as: UTF8.self))
+    }
+
     func testMissingLastVideoSegmentNeverReturnsPartialMovie() async throws {
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }

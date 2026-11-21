@@ -1,5 +1,6 @@
-# Kimiko’s Downloader 0.1.42 (43)
+# Kimiko’s Downloader 0.1.43 (44)
 
+- Share or paste a YouTube video link to see the downloadable qualities. Kimiko can combine separate H.264 video and AAC audio files into one MP4. When YouTube exposes playback only or refuses the transfer, Kimiko reports what happened.
 - Share or paste a SoundCloud track link. Open the track and use SoundCloud’s **Download file** action when available. Kimiko exports the original audio, MP3, Ogg Vorbis, FLAC, AAC, Apple Lossless, WAV, or AIFF to Files, with an option to include cover art. Use **Convert Audio from Files** to convert a file you already have.
 - The Paste button reads the copied link text. For a public Instagram photo, Kimiko also checks the matching post’s embed for a full-frame photo when the public page has only a preview.
 - The primary save button saves recognized animations as GIFs. The **Video** and **Video + GIF** options remain available for convertible sources. While saving a video batch as GIFs, Kimiko can download the next video during conversion.

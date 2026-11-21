@@ -40,9 +40,8 @@ enum HLSVideoDownloadError: LocalizedError {
     }
 }
 
-/// A foreground, exact-post HLS VOD transfer. The browser supplies only the
-/// selected manifest URL. Requests have no cookie or credential store, and no
-/// page script, browser session, or website response is executed here.
+/// Downloads trusted HLS streams or complete YouTube tracks and verifies the
+/// resulting MP4. Both paths use cookie-free and credential-free requests.
 enum HLSVideoDownload {
     private static let maximumTotalBytes: Int64 = 1_073_741_824
     private static let maximumFragmentBytes: Int64 = 268_435_456
@@ -59,6 +58,13 @@ enum HLSVideoDownload {
     static func download(candidate: MediaCandidate, directory: URL,
                          progress: @escaping @Sendable (Int64, Int64) -> Void,
                          configuration: URLSessionConfiguration) async throws -> URL {
+        if let pair = candidate.youTubeTracks {
+            guard YouTubeDiscovery.canSavePair(candidate), let total = pair.totalBytes else {
+                throw YouTubeDiscoveryError.unsupportedPlayback
+            }
+            return try await downloadYouTubePair(candidate, pair: pair, total: total, directory: directory,
+                                                 progress: progress, configuration: configuration)
+        }
         guard HLSDownloadPolicy.canDownload(candidate) else { throw HLSVideoDownloadError.unsupportedContainer }
         try Task.checkCancellation()
         let workspace = directory.appendingPathComponent("HLS-" + UUID().uuidString, isDirectory: true)
@@ -85,7 +91,62 @@ enum HLSVideoDownload {
                     audio = try await coordinator.assemble(playlist, name: "audio")
                 } else { audio = nil }
                 try Task.checkCancellation()
-                try await mux(video: video, audio: audio, selection: selection, output: output)
+                try await mux(video: video, audio: audio, timing: MuxTiming(videoDuration: selection.video.duration,
+                    audioDuration: selection.audio?.duration, requiresAudio: selection.requiresAudio,
+                    allowsSilentVideo: selection.allowsSilentVideo), output: output)
+                try Task.checkCancellation()
+                return output
+            }, onCancel: { for worker in workers { worker.cancel() } })
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+            throw error
+        }
+    }
+
+    private static func downloadYouTubePair(_ candidate: MediaCandidate, pair: YouTubeTrackPair, total: Int64,
+                                            directory: URL, progress: @escaping @Sendable (Int64, Int64) -> Void,
+                                            configuration: URLSessionConfiguration) async throws -> URL {
+        try Task.checkCancellation()
+        let workspace = directory.appendingPathComponent("YouTube-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        try requireStorage(at: workspace, additionalBytes: total * 2 + 1_048_576)
+        let output = directory.appendingPathComponent("YouTube-video-" + UUID().uuidString + ".mp4")
+        let video = workspace.appendingPathComponent("video.mp4")
+        let audio = workspace.appendingPathComponent("audio.mp4")
+        let tracks = [
+            (url: candidate.url, bytes: pair.videoBytes, path: video, mime: "video/mp4"),
+            (url: pair.audioURL, bytes: pair.audioBytes, path: audio, mime: "audio/mp4"),
+        ]
+        let workers = tracks.map { track in
+            HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration, youTubeMIMEType: track.mime)
+        }
+        defer { for worker in workers { worker.close() } }
+        let meter = BatchProgress(base: 0, expected: total, report: progress)
+        do {
+            return try await withTaskCancellationHandler(operation: {
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    for (lane, track) in tracks.enumerated() {
+                        let worker = workers[lane]
+                        group.addTask {
+                            let result = try await worker.fetch(HLSResource(url: track.url, byteRange: nil),
+                                to: track.path, maximumBytes: track.bytes) { bytes in meter.update(lane: lane, bytes: bytes) }
+                            guard result.byteCount == track.bytes else { throw DownloaderError.incompleteFile }
+                        }
+                    }
+                    do {
+                        for try await _ in group {}
+                    } catch {
+                        group.cancelAll()
+                        for worker in workers { worker.cancel() }
+                        throw error
+                    }
+                }
+                try Task.checkCancellation()
+                try await mux(video: video, audio: audio, timing: MuxTiming(
+                    videoDuration: Double(pair.videoDurationMilliseconds) / 1_000,
+                    audioDuration: Double(pair.audioDurationMilliseconds) / 1_000, requiresAudio: true,
+                    allowsSilentVideo: false), output: output)
                 try Task.checkCancellation()
                 return output
             }, onCancel: { for worker in workers { worker.cancel() } })
@@ -255,16 +316,21 @@ enum HLSVideoDownload {
 
     private final class BatchProgress: @unchecked Sendable {
         let base: Int64
+        let expected: Int64
         let report: @Sendable (Int64, Int64) -> Void
         private let lock = NSLock()
         private var lanes: [Int: Int64] = [:]
         private var progressGate = DownloadProgressGate()
-        init(base: Int64, report: @escaping @Sendable (Int64, Int64) -> Void) { self.base = base; self.report = report }
+        init(base: Int64, expected: Int64 = -1, report: @escaping @Sendable (Int64, Int64) -> Void) {
+            self.base = base
+            self.expected = expected
+            self.report = report
+        }
         func update(lane: Int, bytes: Int64) {
             lock.lock(); defer { lock.unlock() }
             lanes[lane] = max(lanes[lane] ?? 0, bytes)
             let received = base + lanes.values.reduce(0, +)
-            if progressGate.shouldReport(received: received, expected: -1) { report(received, -1) }
+            if progressGate.shouldReport(received: received, expected: expected) { report(received, expected) }
         }
     }
 
@@ -506,36 +572,43 @@ enum HLSVideoDownload {
         return CMTimeScale(common)
     }
 
-    private static func mux(video: URL, audio: URL?, selection: Selection, output: URL) async throws {
+    private struct MuxTiming {
+        let videoDuration: Double
+        let audioDuration: Double?
+        let requiresAudio: Bool
+        let allowsSilentVideo: Bool
+    }
+
+    private static func mux(video: URL, audio: URL?, timing: MuxTiming, output: URL) async throws {
         let options = [AVURLAssetPreferPreciseDurationAndTimingKey: true]
         let videoAsset = AVURLAsset(url: video, options: options)
-        let sourceVideoInfo = try await self.videoInfo(videoAsset, expectedDuration: selection.video.duration,
+        let sourceVideoInfo = try await self.videoInfo(videoAsset, expectedDuration: timing.videoDuration,
                                                      stage: "source video")
         let audioAsset = audio.map { AVURLAsset(url: $0, options: options) } ?? videoAsset
         let audioProtected = try await audioAsset.load(.hasProtectedContent)
         guard !audioProtected else { throw HLSPlaylistError.encrypted }
         let audioTracks = try await audioAsset.loadTracks(withMediaType: .audio)
         guard audioTracks.count <= 1 else { throw HLSVideoDownloadError.unsupportedContainer }
-        if selection.requiresAudio && audioTracks.isEmpty { throw HLSVideoDownloadError.missingAudio }
-        if audioTracks.isEmpty && !selection.allowsSilentVideo { throw HLSVideoDownloadError.audioNotExposed }
+        if timing.requiresAudio && audioTracks.isEmpty { throw HLSVideoDownloadError.missingAudio }
+        if audioTracks.isEmpty && !timing.allowsSilentVideo { throw HLSVideoDownloadError.audioNotExposed }
         let audioTrack = audioTracks.first
         let audioRange: CMTimeRange?
         let sourceAudioSamples: SampleSummary?
         if let audioTrack {
             let samples = try await sampleSummary(audioAsset, track: audioTrack, stage: "source audio")
             let range = samples.range
-            let expected = selection.audio?.duration ?? selection.video.duration
+            let expected = timing.audioDuration ?? timing.videoDuration
             let seconds = CMTimeGetSeconds(range.duration)
             guard CMTimeGetSeconds(range.start).isFinite, seconds.isFinite, seconds > 0,
                   abs(seconds - expected) <= durationTolerance(expected) else {
-                throw HLSVideoDownloadError.incompleteMediaAtStage("source audio: playlist duration")
+                throw HLSVideoDownloadError.incompleteMediaAtStage("source audio: expected duration")
             }
             audioRange = range
             sourceAudioSamples = samples
         } else { audioRange = nil; sourceAudioSamples = nil }
         if let audioRange {
             let startDifference = abs(CMTimeGetSeconds(CMTimeSubtract(audioRange.start, sourceVideoInfo.range.start)))
-            guard startDifference <= durationTolerance(selection.video.duration) else {
+            guard startDifference <= durationTolerance(timing.videoDuration) else {
                 throw HLSVideoDownloadError.incompleteMediaAtStage("source audio/video alignment")
             }
         }
@@ -589,7 +662,7 @@ enum HLSVideoDownload {
         debugMovieStructure(at: output, stage: "saved movie")
         #endif
         let finished = AVURLAsset(url: output, options: options)
-        let finalVideo = try await self.videoInfo(finished, expectedDuration: selection.video.duration,
+        let finalVideo = try await self.videoInfo(finished, expectedDuration: timing.videoDuration,
                                                 stage: "saved video")
         try verifyPreserved(sourceVideoInfo.samples, finalVideo.samples, origin: origin, stage: "saved video")
         let finalAudio = try await finished.loadTracks(withMediaType: .audio)
@@ -598,7 +671,7 @@ enum HLSVideoDownload {
             let finalSamples = try await sampleSummary(finished, track: outputAudio, stage: "saved audio")
             try verifyPreserved(sourceAudioSamples, finalSamples, origin: origin, stage: "saved audio")
         }
-        let expectedDuration = max(selection.video.duration, selection.audio?.duration ?? selection.video.duration)
+        let expectedDuration = max(timing.videoDuration, timing.audioDuration ?? timing.videoDuration)
         guard fileSize(output) > 0, finalVideo.size == sourceVideoInfo.size,
               finalAudio.count == audioTracks.count, finalDuration.isFinite,
               abs(finalDuration - CMTimeGetSeconds(composition.duration)) <= 0.1,
@@ -999,6 +1072,7 @@ private final class HLSExportOperation: @unchecked Sendable {
 /// A single sequential response writes directly to disk. The response byte
 /// bound applies while data arrives, including chunked/unknown-length replies.
 private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let youTubeMIMEType: String?
     struct Response {
         let responseURL: URL
         let byteCount: Int64
@@ -1031,7 +1105,8 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
     private var current: RequestState?
     private var cancelled = false
 
-    init(configuration: URLSessionConfiguration) {
+    init(configuration: URLSessionConfiguration, youTubeMIMEType: String? = nil) {
+        self.youTubeMIMEType = youTubeMIMEType
         super.init()
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -1040,7 +1115,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
         configuration.httpAdditionalHeaders = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 30
-        configuration.timeoutIntervalForResource = 90
+        configuration.timeoutIntervalForResource = youTubeMIMEType == nil ? 90 : 1_800
         configuration.httpMaximumConnectionsPerHost = 1
         configuration.waitsForConnectivity = false
         let queue = OperationQueue()
@@ -1049,15 +1124,21 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     }
 
+    private var referrer: String { youTubeMIMEType == nil ? "https://x.com/" : "https://www.youtube.com/" }
+
+    private func accepts(_ url: URL) -> Bool {
+        youTubeMIMEType == nil ? HLSDownloadPolicy.isTrustedResourceURL(url) : YouTubeDiscovery.isDownloadURL(url)
+    }
+
     func fetch(_ resource: HLSResource, to destination: URL, maximumBytes: Int64,
                progress: @escaping @Sendable (Int64) -> Void) async throws -> Response {
-        guard HLSDownloadPolicy.isTrustedResourceURL(resource.url) else { throw HLSPlaylistError.untrustedURL }
+        guard accepts(resource.url) else { throw HLSPlaylistError.untrustedURL }
         try Task.checkCancellation()
         return try await withCheckedThrowingContinuation { continuation in
             do {
                 var request = URLRequest(url: resource.url, cachePolicy: .reloadIgnoringLocalCacheData)
                 request.httpShouldHandleCookies = false
-                request.setValue("https://x.com/", forHTTPHeaderField: "Referer")
+                request.setValue(referrer, forHTTPHeaderField: "Referer")
                 request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
                 request.setValue("*/*", forHTTPHeaderField: "Accept")
                 if let range = resource.byteRange {
@@ -1123,8 +1204,11 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
             }
             defer { lock.unlock() }
             guard let response = response as? HTTPURLResponse, let url = response.url,
-                  HLSDownloadPolicy.isTrustedResourceURL(url) else { throw HLSVideoDownloadError.invalidResponse }
-            if response.statusCode == 401 || response.statusCode == 403 { throw DownloaderError.authenticationRequired }
+                  accepts(url) else { throw HLSVideoDownloadError.invalidResponse }
+            if response.statusCode == 401 || response.statusCode == 403 {
+                if youTubeMIMEType != nil { throw YouTubeDiscoveryError.fileAccessDenied }
+                throw DownloaderError.authenticationRequired
+            }
             guard response.statusCode == (state.range == nil ? 200 : 206) else {
                 if !(200...299).contains(response.statusCode) { throw DownloaderError.httpStatus(response.statusCode) }
                 throw HLSVideoDownloadError.invalidResponse
@@ -1132,6 +1216,12 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
             let mime = DownloadPolicy.mime(response.mimeType)
             guard mime != "text/html", mime != "application/xhtml+xml", !mime.hasPrefix("image/") else {
                 throw HLSVideoDownloadError.invalidResponse
+            }
+            if let youTubeMIMEType {
+                guard mime == youTubeMIMEType || mime == "application/octet-stream",
+                      response.value(forHTTPHeaderField: "Content-Range") == nil else {
+                    throw HLSVideoDownloadError.invalidResponse
+                }
             }
             if let range = state.range {
                 let expected = "bytes \(range.offset)-\(range.offset + range.length - 1)/"
@@ -1196,7 +1286,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
         lock.lock()
         guard let state = current, state.task === task else { lock.unlock(); completionHandler(nil); return }
         state.redirects += 1
-        let allowed = state.redirects <= 5 && request.url.map(HLSDownloadPolicy.isTrustedResourceURL) == true
+        let allowed = state.redirects <= 5 && request.url.map(accepts) == true
         let range = state.range
         lock.unlock()
         guard allowed else {
@@ -1207,7 +1297,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
         var clean = request
         clean.httpShouldHandleCookies = false
         for header in ["Cookie", "Authorization", "Proxy-Authorization"] { clean.setValue(nil, forHTTPHeaderField: header) }
-        clean.setValue("https://x.com/", forHTTPHeaderField: "Referer")
+        clean.setValue(referrer, forHTTPHeaderField: "Referer")
         clean.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         if let range {
             clean.setValue("bytes=\(range.offset)-\(range.offset + range.length - 1)", forHTTPHeaderField: "Range")

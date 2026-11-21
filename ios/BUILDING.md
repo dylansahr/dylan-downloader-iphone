@@ -1,4 +1,4 @@
-# Building Kimiko’s Downloader 0.1.42
+# Building Kimiko’s Downloader 0.1.43
 
 ## Requirements
 
@@ -20,8 +20,8 @@ All required tests must execute with no failures or skips. Native report fields,
 
 Successful outputs:
 
-- `eas-artifacts/KimikosDownloader-0.1.42-unsigned.ipa`
-- `eas-artifacts/KimikosDownloader-0.1.42-verification.zip`
+- `eas-artifacts/KimikosDownloader-0.1.43-unsigned.ipa`
+- `eas-artifacts/KimikosDownloader-0.1.43-verification.zip`
 
 The IPA is unsigned. Install/update through the user’s existing AltStore setup and retain both embedded extensions. Account sign-in and exact third-party media downloads on a physical phone remain user-device checks.
 

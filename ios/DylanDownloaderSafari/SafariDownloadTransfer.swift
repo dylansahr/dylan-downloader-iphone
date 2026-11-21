@@ -40,6 +40,9 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
         guard !isStream || HLSDownloadPolicy.canDownload(candidate) else {
             throw DownloaderError.unsupportedStream
         }
+        if candidate.youTubeTracks != nil && !YouTubeDiscovery.canSavePair(candidate) {
+            throw YouTubeDiscoveryError.unsupportedPlayback
+        }
         self.candidate = candidate
         self.configuration = configuration?.copy() as? URLSessionConfiguration
         self.progressHandler = progress
@@ -69,7 +72,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
             lock.unlock()
             return
         }
-        if HLSDownloadPolicy.canDownload(candidate) {
+        if candidate.youTubeTracks != nil || HLSDownloadPolicy.canDownload(candidate) {
             streamTask = Task { [self] in
                 do {
                     let url = try await HLSVideoDownload.download(candidate: candidate, directory: directory,

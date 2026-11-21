@@ -106,6 +106,10 @@ final class DownloadStore: ObservableObject {
         let url: URL
         do { url = try MediaDiscovery.validatedURL(candidate.url.absoluteString) }
         catch { notice = error.localizedDescription; return }
+        if candidate.youTubeTracks != nil && !YouTubeDiscovery.canSavePair(candidate) {
+            notice = YouTubeDiscoveryError.unsupportedPlayback.localizedDescription
+            return
+        }
         guard (candidate.kind != .stream && MediaDiscovery.kind(for: url, mimeType: candidate.mimeType) != .stream) || HLSDownloadPolicy.canDownload(candidate) else {
             notice = DownloaderError.unsupportedStream.localizedDescription; return
         }
@@ -122,8 +126,9 @@ final class DownloadStore: ObservableObject {
                                     kind: candidate.kind, sourcePageURL: candidate.sourcePageURL, mimeType: candidate.mimeType,
                                     quality: candidate.quality, animated: candidate.animated, previewURL: candidate.previewURL,
                                     isCover: candidate.isCover, byteCount: candidate.byteCount,
-                                    pixivAnimation: candidate.pixivAnimation)
-        let selectedCookies = candidate.pixivAnimation == nil ? DownloadPolicy.eligibleCookies(cookies, for: url) : []
+                                    pixivAnimation: candidate.pixivAnimation, youTubeTracks: candidate.youTubeTracks)
+        let selectedCookies = candidate.pixivAnimation == nil && candidate.youTubeTracks == nil
+            ? DownloadPolicy.eligibleCookies(cookies, for: url) : []
         var item = DownloadItem(candidate: normalized, requiresBrowserSession: !selectedCookies.isEmpty)
         item.autoSaveToPhotos = true
         item.convertToGIF = (asGIF ?? candidate.isVideoAnimation) && candidate.canConvertToGIF
@@ -355,7 +360,7 @@ final class DownloadStore: ObservableObject {
                 _ = persist()
                 continue
             }
-            if item.candidate.pixivAnimation != nil || HLSDownloadPolicy.canDownload(item.candidate) {
+            if item.candidate.pixivAnimation != nil || item.candidate.youTubeTracks != nil || HLSDownloadPolicy.canDownload(item.candidate) {
                 startStream(item)
                 continue
             }

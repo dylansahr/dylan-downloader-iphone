@@ -3,15 +3,42 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// A conservative public-page resolver, not a replacement YouTube player.
-/// Only an exact video's already supplied complete MP4 with audio is eligible.
-/// No player JavaScript, signature deciphering, account state or proxy is used.
+/// Two complete media files advertised by the same public player response.
+struct YouTubeTrackPair: Equatable, Hashable, Codable, Sendable {
+    static let maximumBytes: Int64 = 1_073_741_824
+    static let maximumDurationMilliseconds: Int64 = 14_400_000
+
+    let audioURL: URL
+    let videoBytes: Int64
+    let audioBytes: Int64
+    let videoDurationMilliseconds: Int64
+    let audioDurationMilliseconds: Int64
+
+    var totalBytes: Int64? {
+        guard videoBytes > 0, videoBytes < Self.maximumBytes,
+              audioBytes > 0, audioBytes <= Self.maximumBytes - videoBytes else { return nil }
+        return videoBytes + audioBytes
+    }
+
+    var hasAlignedDurations: Bool {
+        let allowed = 1...Self.maximumDurationMilliseconds
+        guard allowed.contains(videoDurationMilliseconds), allowed.contains(audioDurationMilliseconds) else { return false }
+        let tolerance = max(250, min(1_000, videoDurationMilliseconds / 100))
+        return abs(videoDurationMilliseconds - audioDurationMilliseconds) <= tolerance
+    }
+}
+
+/// Resolves complete MP4 files and MP4/AAC track pairs for an exact public video.
 enum YouTubeDiscovery {
     static let maximumResponseBytes = DownloadPolicy.maximumHTMLBytes
     private static let websiteHosts: Set<String> = [
         "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"
     ]
-    static let completeFileExplanation = "Choose a complete MP4 with video and audio. The resolution and FPS shown belong to that file. YouTube may offer higher quality as separate streams; this version does not combine those streams."
+    static func fileExplanation(for candidates: [MediaCandidate]) -> String {
+        candidates.contains { $0.youTubeTracks != nil }
+            ? "Choose a quality. Kimiko joins separate video and audio tracks into one MP4."
+            : "Choose an MP4 with video and audio."
+    }
 
     static func isWebsiteURL(_ url: URL) -> Bool {
         guard let parts = secureParts(url), let host = parts.host?.lowercased() else { return false }
@@ -67,17 +94,20 @@ enum YouTubeDiscovery {
         guard let response = matching.first else {
             if responses.count == 1,
                (responses[0]["videoDetails"] as? [String: Any])?["videoId"] as? String == nil,
-               (responses[0]["playabilityStatus"] as? [String: Any])?["status"] as? String == "LOGIN_REQUIRED" {
-                throw YouTubeDiscoveryError.signInRequired
+               let status = responses[0]["playabilityStatus"] as? [String: Any],
+               status["status"] as? String == "LOGIN_REQUIRED" {
+                throw signInError(status)
             }
             throw YouTubeDiscoveryError.unavailable
         }
-        let status = (response["playabilityStatus"] as? [String: Any])?["status"] as? String
-        if status == "LOGIN_REQUIRED" { throw YouTubeDiscoveryError.signInRequired }
-        guard status == "OK" else { throw YouTubeDiscoveryError.unavailable }
+        let status = response["playabilityStatus"] as? [String: Any] ?? [:]
+        if status["status"] as? String == "LOGIN_REQUIRED" { throw signInError(status) }
+        guard status["status"] as? String == "OK" else { throw YouTubeDiscoveryError.unavailable }
         let details = response["videoDetails"] as? [String: Any] ?? [:]
         if details["isPrivate"] as? Bool == true { throw YouTubeDiscoveryError.signInRequired }
-        guard details["isLive"] as? Bool != true else { throw YouTubeDiscoveryError.unsupportedPlayback }
+        guard details["isLive"] as? Bool != true, details["isUpcoming"] as? Bool != true else {
+            throw YouTubeDiscoveryError.unsupportedPlayback
+        }
         guard let streaming = response["streamingData"] as? [String: Any] else { throw YouTubeDiscoveryError.unsupportedPlayback }
         if hasProtection(streaming) { throw YouTubeDiscoveryError.unsupportedPlayback }
         let formats = streaming["formats"] as? [[String: Any]] ?? []
@@ -108,14 +138,94 @@ enum YouTubeDiscovery {
                                          quality: MediaQuality.from(payload: metadata, url: url),
                                          byteCount: completeFileSize(format["contentLength"])))
         }
+        output += separatedCandidates(in: adaptive, details: details, sourcePage: sourcePage,
+                                      title: videoTitle, seen: &seen)
         guard !output.isEmpty else {
-            throw needsPlayerProcessing ? YouTubeDiscoveryError.playerProcessingRequired : .unsupportedPlayback
+            if streaming["serverAbrStreamingUrl"] is String { throw YouTubeDiscoveryError.playerStreamOnly }
+            let adaptiveNeedsProcessing = adaptive.contains { format in
+                if format["signatureCipher"] != nil || format["cipher"] != nil { return true }
+                return (format["url"] as? String).flatMap { URL(string: $0) }.map(hasPlayerChallenge) == true
+            }
+            throw needsPlayerProcessing || adaptiveNeedsProcessing
+                ? YouTubeDiscoveryError.playerProcessingRequired : .unsupportedPlayback
         }
-        let explanation = higherSeparateQualityReported(in: adaptive, than: output)
-            ? completeFileExplanation + " Higher-quality separate video tracks were reported for this video and are unavailable here."
-            : completeFileExplanation
-        return PageMediaResult(pageURL: sourcePage, candidates: MediaQuality.orderedCandidates(output),
-                               mode: .generic, explanation: explanation, capped: false)
+        var explanation = fileExplanation(for: output)
+        if higherSeparateQualityReported(in: adaptive, than: output) {
+            explanation += " YouTube lists some higher qualities for playback only."
+        }
+        let ordered = MediaQuality.orderedCandidates(output)
+        return PageMediaResult(pageURL: sourcePage, candidates: Array(ordered.prefix(DownloadPolicy.maximumCandidates)),
+                               mode: .generic, explanation: explanation, capped: ordered.count > DownloadPolicy.maximumCandidates)
+    }
+
+    static func canSavePair(_ candidate: MediaCandidate) -> Bool {
+        guard let pair = candidate.youTubeTracks, let page = candidate.sourcePageURL,
+              videoID(for: page) != nil, candidate.kind == .video,
+              DownloadPolicy.mime(candidate.mimeType) == "video/mp4",
+              let total = pair.totalBytes, candidate.byteCount == total, pair.hasAlignedDurations,
+              candidate.url != pair.audioURL else { return false }
+        return isDownloadURL(candidate.url) && isDownloadURL(pair.audioURL)
+    }
+
+    private struct AdaptiveFile {
+        let url: URL
+        let bytes: Int64
+        let durationMilliseconds: Int64
+    }
+
+    private static func separatedCandidates(in formats: [[String: Any]], details: [String: Any],
+                                            sourcePage: URL, title: String, seen: inout Set<String>) -> [MediaCandidate] {
+        // Compare both advertised track durations with the video’s full length.
+        guard let duration = completeFileSize(details["lengthSeconds"]),
+              duration <= YouTubeTrackPair.maximumDurationMilliseconds / 1_000 else { return [] }
+        let fullMilliseconds = duration * 1_000
+        let audioFormats = formats.filter { format in
+            guard format["isDrc"] as? Bool != true else { return false }
+            if let track = format["audioTrack"] as? [String: Any] {
+                return track["audioIsDefault"] as? Bool == true
+            }
+            return format["audioTrack"] == nil
+        }.sorted { ($0["bitrate"] as? Int ?? 0) > ($1["bitrate"] as? Int ?? 0) }
+        let audios = audioFormats.compactMap {
+            adaptiveFile($0, mime: "audio/mp4", codec: "mp4a.", fullMilliseconds: fullMilliseconds)
+        }
+        guard !audios.isEmpty else { return [] }
+        return formats.compactMap { format in
+            guard let video = adaptiveFile(format, mime: "video/mp4", codec: "avc1.", fullMilliseconds: fullMilliseconds),
+                  !seen.contains(video.url.absoluteString) else { return nil }
+            for audio in audios where audio.url != video.url {
+                let pair = YouTubeTrackPair(audioURL: audio.url, videoBytes: video.bytes, audioBytes: audio.bytes,
+                                            videoDurationMilliseconds: video.durationMilliseconds,
+                                            audioDurationMilliseconds: audio.durationMilliseconds)
+                guard let total = pair.totalBytes, pair.hasAlignedDurations else { continue }
+                seen.insert(video.url.absoluteString)
+                return MediaCandidate(url: video.url, title: title + " · Video + audio", kind: .video,
+                                      sourcePageURL: sourcePage, mimeType: "video/mp4",
+                                      quality: MediaQuality.from(payload: format, url: video.url),
+                                      byteCount: total, youTubeTracks: pair)
+            }
+            return nil
+        }
+    }
+
+    private static func adaptiveFile(_ format: [String: Any], mime: String, codec: String,
+                                     fullMilliseconds: Int64) -> AdaptiveFile? {
+        guard !hasProtection(format), format["signatureCipher"] == nil, format["cipher"] == nil,
+              format["type"] as? String != "FORMAT_STREAM_TYPE_OTF",
+              let declared = format["mimeType"] as? String, DownloadPolicy.mime(declared) == mime,
+              let codecs = codecList(declared), codecs.count == 1, codecs[0].hasPrefix(codec),
+              let raw = format["url"] as? String, let url = URL(string: raw), url.absoluteString == raw,
+              isDownloadURL(url), let size = completeFileSize(format["contentLength"]),
+              size <= YouTubeTrackPair.maximumBytes,
+              let duration = completeFileSize(format["approxDurationMs"]),
+              duration <= YouTubeTrackPair.maximumDurationMilliseconds,
+              abs(duration - fullMilliseconds) <= 1_500 else { return nil }
+        return AdaptiveFile(url: url, bytes: size, durationMilliseconds: duration)
+    }
+
+    private static func signInError(_ status: [String: Any]) -> YouTubeDiscoveryError {
+        let reason = (status["reason"] as? String ?? "").lowercased()
+        return reason.contains("not a bot") ? .verificationRequired : .signInRequired
     }
 
     private static func completeFileSize(_ value: Any?) -> Int64? {
@@ -159,11 +269,14 @@ enum YouTubeDiscovery {
     }
 
     private static func hasCompleteMP4Codecs(_ mime: String) -> Bool {
-        guard DownloadPolicy.mime(mime) == "video/mp4",
-              let list = capture(#"(?i)(?:^|;)\s*codecs\s*=\s*"([^"]+)""#, in: mime) else { return false }
-        let codecs = list.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard DownloadPolicy.mime(mime) == "video/mp4", let codecs = codecList(mime) else { return false }
         return codecs.count == 2 && codecs.contains(where: { $0.hasPrefix("avc1.") })
             && codecs.contains(where: { $0.hasPrefix("mp4a.") })
+    }
+
+    private static func codecList(_ mime: String) -> [String]? {
+        guard let list = capture(#"(?i)(?:^|;)\s*codecs\s*=\s*"([^"]+)""#, in: mime) else { return nil }
+        return list.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
     private static func higherSeparateQualityReported(in formats: [[String: Any]], than candidates: [MediaCandidate]) -> Bool {
@@ -234,7 +347,8 @@ enum YouTubeDiscovery {
 }
 
 enum YouTubeDiscoveryError: LocalizedError, Equatable {
-    case chooseVideo, unavailable, signInRequired, unsupportedPlayback, playerProcessingRequired, responseTooLarge, rateLimited
+    case chooseVideo, unavailable, signInRequired, verificationRequired, playerStreamOnly
+    case unsupportedPlayback, playerProcessingRequired, fileAccessDenied, responseTooLarge, rateLimited
 
     var errorDescription: String? {
         switch self {
@@ -243,11 +357,17 @@ enum YouTubeDiscoveryError: LocalizedError, Equatable {
         case .unavailable:
             return "YouTube did not return a usable public response for this exact video. Sharing a link does not include your YouTube app session."
         case .signInRequired:
-            return "YouTube requires sign-in for this video. A shared link does not carry your YouTube app’s signed-in session."
+            return "YouTube requires sign-in to play this video."
+        case .verificationRequired:
+            return "YouTube asked for verification before providing this video."
+        case .playerStreamOnly:
+            return "This video uses YouTube’s player-only streaming. Kimiko needs an MP4 or downloadable video and audio tracks."
         case .unsupportedPlayback:
-            return "YouTube exposed its player, but no complete video-with-audio MP4 that this version can save. Separate tracks, live streams and protected playback are not supported."
+            return "This YouTube video uses an unsupported playback format."
         case .playerProcessingRequired:
-            return "YouTube requires player-specific processing before this video URL can be used. This version cannot save that video from a shared link."
+            return "YouTube requires its player to prepare this video’s links."
+        case .fileAccessDenied:
+            return "YouTube refused the video transfer. Check the link again to request a fresh file."
         case .responseTooLarge:
             return "YouTube returned more player information than this version can inspect. No file was saved."
         case .rateLimited:

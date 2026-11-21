@@ -209,12 +209,13 @@ final class SharedLinkDiscoveryTests: XCTestCase {
         XCTAssertEqual(result.candidates.map(\.url.absoluteString), [original])
         XCTAssertEqual(result.pageURL, page)
         XCTAssertTrue(result.explanation.contains("video and audio"))
-        XCTAssertTrue(result.explanation.contains("higher quality as separate streams"))
+        XCTAssertEqual(result.explanation, "Choose an MP4 with video and audio.")
         XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: result.candidates, requestedURL: page))
     }
 
     func testNativeSocialShareErrorsDoNotRequireSafariOrClaimTheVideoIsAbsent() {
-        for error in [YouTubeDiscoveryError.unsupportedPlayback, .playerProcessingRequired, .signInRequired] {
+        for error in [YouTubeDiscoveryError.unsupportedPlayback, .playerProcessingRequired, .signInRequired,
+                      .playerStreamOnly, .verificationRequired, .fileAccessDenied] {
             let message = SharedLinkDiscovery.message(for: error)
             XCTAssertTrue(message.contains("YouTube"))
             XCTAssertFalse(message.contains("Safari"))

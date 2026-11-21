@@ -1,9 +1,9 @@
 {
-  "version": "0.1.42",
-  "build": "43",
+  "version": "0.1.43",
+  "build": "44",
   "status": "prepared-awaiting-apple-gate",
-  "branch": "build/kimiko-0.1.42",
-  "baseCommit": "299ac5f28f7ea0e99e492cc0681180795cf32b02",
+  "branch": "build/kimiko-0.1.43",
+  "baseCommit": "8328a95cf5437693a127141b89df3cbd1b64dd65",
   "physicalDownloadAndConversionTimingTested": false,
   "physicalHostAppInvocationTested": false
 }

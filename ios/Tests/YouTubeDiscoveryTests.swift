@@ -1,5 +1,8 @@
 import XCTest
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import DylanDownloaderCore
 
 /// Synthetic public-player response fixtures. No account, player JavaScript,
@@ -67,8 +70,7 @@ final class YouTubeDiscoveryTests: XCTestCase {
         let result = try YouTubeDiscovery.result(in: page(response), for: post)
         XCTAssertEqual(result.candidates.map { $0.quality?.height }, [720, 360])
         XCTAssertEqual(result.candidates.map { $0.quality?.frameRate }, [30, 30])
-        XCTAssertTrue(result.explanation.contains("Higher-quality separate video tracks"))
-        XCTAssertTrue(result.explanation.contains("does not combine"))
+        XCTAssertTrue(result.explanation.contains("higher qualities for playback only"))
         XCTAssertFalse(result.candidates.contains { $0.quality?.height == 1080 })
     }
 
@@ -103,7 +105,7 @@ final class YouTubeDiscoveryTests: XCTestCase {
             ]
         ]
         XCTAssertThrowsError(try YouTubeDiscovery.result(in: page(response), for: url("https://youtu.be/\(observedID)"))) { error in
-            XCTAssertEqual(error as? YouTubeDiscoveryError, .unsupportedPlayback)
+            XCTAssertEqual(error as? YouTubeDiscoveryError, .playerStreamOnly)
             XCTAssertFalse(SharedLinkDiscovery.message(for: error).contains("no video"))
         }
     }
@@ -116,6 +118,82 @@ final class YouTubeDiscoveryTests: XCTestCase {
             XCTAssertThrowsError(try YouTubeDiscovery.result(in: page(player(formats: [entry])), for: post)) { error in
                 XCTAssertEqual(error as? YouTubeDiscoveryError, .playerProcessingRequired)
             }
+        }
+    }
+
+    func testPairsCompleteAdaptiveVideoWithDefaultAACAndPreservesQualityAndSignedURLs() throws {
+        let combined = format(signed, width: 640, height: 360, fps: 30)
+        var video = adaptiveVideo()
+        video["initRange"] = ["start": "0", "end": "719"]
+        video["indexRange"] = ["start": "720", "end": "965"]
+        let audio = adaptiveAudio()
+        var dubbed = adaptiveAudio()
+        dubbed["url"] = signed + "&track=dub"
+        dubbed["audioTrack"] = ["audioIsDefault": false, "id": "es.2"]
+        dubbed["bitrate"] = 256_000
+        let response = adaptivePlayer(video: video, audio: [dubbed, audio], combined: [combined])
+        let result = try YouTubeDiscovery.result(in: page(response), for: post)
+        XCTAssertEqual(result.candidates.map(\.quality?.height), [1080, 360])
+        let choice = try XCTUnwrap(result.candidates.first)
+        let pair = try XCTUnwrap(choice.youTubeTracks)
+        XCTAssertEqual(choice.quality?.frameRate, 60)
+        XCTAssertEqual(choice.url.absoluteString, video["url"] as? String)
+        XCTAssertEqual(pair.audioURL.absoluteString, audio["url"] as? String)
+        XCTAssertEqual(choice.byteCount, 2_128_000)
+        XCTAssertTrue(YouTubeDiscovery.canSavePair(choice))
+        XCTAssertTrue(result.explanation.contains("joins separate video and audio"))
+        XCTAssertEqual(try SharedLinkDiscovery.result(from: [choice], requestedURL: post).candidates, [choice])
+        XCTAssertEqual(try JSONDecoder().decode(MediaCandidate.self, from: JSONEncoder().encode(choice)), choice)
+        XCTAssertEqual(DownloadDiskStore.assembledVideoFilename(for: choice), "YouTube-\(id).mp4")
+        XCTAssertNil(result.candidates.last?.youTubeTracks)
+        XCTAssertNil(MediaDiscovery.automaticDownloadCandidate(in: [choice], requestedURL: post))
+    }
+
+    func testAdaptiveVideoWithoutACompleteMatchingDefaultAudioTrackStaysUnavailable() throws {
+        let video = adaptiveVideo()
+        let audio = adaptiveAudio()
+        var unrelated = audio
+        unrelated["approxDurationMs"] = "9300"
+        var rejectedAudio = [(unrelated, YouTubeDiscoveryError.unsupportedPlayback)]
+        let changes: [(String, Any, YouTubeDiscoveryError)] = [
+            ("url", signed + "&range=0-100", .unsupportedPlayback),
+            ("url", "https://media.example/videoplayback?itag=140", .unsupportedPlayback),
+            ("url", signed + "&n=challenge", .playerProcessingRequired),
+            ("url", try XCTUnwrap(video["url"]), .unsupportedPlayback),
+            ("contentLength", "1073741824", .unsupportedPlayback),
+            ("audioTrack", ["audioIsDefault": false], .unsupportedPlayback),
+            ("isDrc", true, .unsupportedPlayback),
+            ("drmFamilies", ["WIDEVINE"], .unsupportedPlayback),
+            ("signatureCipher", "s=unresolved", .playerProcessingRequired)
+        ]
+        for (field, value, error) in changes {
+            var rejected = audio
+            rejected[field] = value
+            rejectedAudio.append((rejected, error))
+        }
+        for (rejected, expected) in rejectedAudio {
+            let html = try page(adaptivePlayer(video: video, audio: [rejected]))
+            XCTAssertThrowsError(try YouTubeDiscovery.result(in: html, for: post)) {
+                XCTAssertEqual($0 as? YouTubeDiscoveryError, expected)
+            }
+        }
+        var shortVideo = video
+        shortVideo["approxDurationMs"] = "1100"
+        let shortPair = try page(adaptivePlayer(video: shortVideo, audio: [audio]))
+        XCTAssertThrowsError(try YouTubeDiscovery.result(in: shortPair, for: post))
+    }
+
+    func testYouTubeVerificationAndCDNDenialAreSeparateFromOrdinarySignIn() throws {
+        let verification: [String: Any] = ["playabilityStatus": [
+            "status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you’re not a bot"
+        ]]
+        XCTAssertThrowsError(try YouTubeDiscovery.result(in: page(verification), for: post)) {
+            XCTAssertEqual($0 as? YouTubeDiscoveryError, .verificationRequired)
+        }
+        let blocked = try XCTUnwrap(HTTPURLResponse(url: url(signed), statusCode: 403,
+            httpVersion: nil, headerFields: ["Content-Type": "text/html"]))
+        XCTAssertThrowsError(try DownloadDiskStore.validateHeaders(blocked)) {
+            XCTAssertEqual($0 as? YouTubeDiscoveryError, .fileAccessDenied)
         }
     }
 
@@ -247,6 +325,22 @@ final class YouTubeDiscoveryTests: XCTestCase {
     private func player(formats: [[String: Any]]) -> [String: Any] {
         ["videoDetails": ["videoId": id, "isLiveContent": false],
          "playabilityStatus": ["status": "OK"], "streamingData": ["formats": formats]]
+    }
+
+    private func adaptiveVideo() -> [String: Any] {
+        ["url": signed + "&track=video", "mimeType": "video/mp4; codecs=\"avc1.64002a\"",
+         "width": 1920, "height": 1080, "fps": 60, "contentLength": "2000000", "approxDurationMs": "9990"]
+    }
+
+    private func adaptiveAudio() -> [String: Any] {
+        ["url": signed + "&track=audio", "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+         "bitrate": 128_000, "contentLength": "128000", "approxDurationMs": "10000",
+         "audioTrack": ["audioIsDefault": true, "id": "en.1"]]
+    }
+
+    private func adaptivePlayer(video: [String: Any], audio: [[String: Any]], combined: [[String: Any]] = []) -> [String: Any] {
+        ["videoDetails": ["videoId": id, "title": "Exact fixture", "lengthSeconds": "10"],
+         "playabilityStatus": ["status": "OK"], "streamingData": ["formats": combined, "adaptiveFormats": [video] + audio]]
     }
 
     private func page(_ response: [String: Any], assignment: String = "var ytInitialPlayerResponse") throws -> Data {

@@ -153,7 +153,9 @@ struct DownloadDiskStore {
         _ = try MediaDiscovery.validatedURL(finalURL.absoluteString)
         switch response.statusCode {
         case 200, 206: break
-        case 401, 403: throw DownloaderError.authenticationRequired
+        case 401, 403:
+            if YouTubeDiscovery.isDownloadURL(finalURL) { throw YouTubeDiscoveryError.fileAccessDenied }
+            throw DownloaderError.authenticationRequired
         default: throw DownloaderError.httpStatus(response.statusCode)
         }
         let mime = DownloadPolicy.mime(response.mimeType)
@@ -283,6 +285,9 @@ struct DownloadDiskStore {
     /// HLS has a playlist rather than an original complete-file name. Preserve
     /// a descriptive playlist stem; use the exact post ID for generic names.
     static func assembledVideoFilename(for candidate: MediaCandidate) -> String {
+        if let id = candidate.sourcePageURL.flatMap(YouTubeDiscovery.videoID(for:)) {
+            return "YouTube-" + id + ".mp4"
+        }
         let raw = candidate.url.deletingPathExtension().lastPathComponent
         let stem: String
         if isGenericEndpointName(raw) {

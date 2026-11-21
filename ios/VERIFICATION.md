@@ -1,4 +1,4 @@
-# Verification scope — 0.1.42 / build 43
+# Verification scope — 0.1.43 / build 44
 
 This file describes the required checks. Actual executed counts, outcomes, source hashes and artifact hashes belong to the current IPA’s `build-record.json` and verification archive. Source preparation alone is not a passing release result.
 
@@ -8,6 +8,8 @@ Photo batch fixtures hold an early response open to check that three requests st
 
 Paste fixtures supply conflicting URL and text representations and verify that Paste uses the copied text. Instagram fixtures check the fallback to a public embed owned by the exact post and reject cropped preview images. GIF batch fixtures exercise the default animation format and check that the next video can start transferring during conversion. Audio fixtures verify each exported container and compare the unconverted file with the original bytes.
 
+The YouTube fixtures verify exact-video matching and distinguish player-only streaming from a refused file transfer. The native test checks that both encoded tracks and their timing survive in the MP4 and that a short audio response leaves no partial output.
+
 The gate includes download, X/HLS, Instagram/Facebook, Pixiv/JoyReactor, video/GIF batch, Photos, and navigation regression tests. It also inspects build metadata, compiled arm64 app and extensions, native icon resources, and privacy declarations.
 
 ## Device checks still needed
@@ -16,3 +18,4 @@ The gate includes download, X/HLS, Instagram/Facebook, Pixiv/JoyReactor, video/G
 - Share an X photo post to Kimiko and compare the saved photo’s dimensions in Photos with X’s full-size image.
 - Save a streamed video and a GIF and confirm playback. Compare download and conversion times on the same source and connection.
 - Open a SoundCloud track with an enabled **Download file** action. After saving the track from Files, verify playback and cover art.
+- Share a YouTube video with downloadable video and audio tracks. Select a quality and confirm that the saved MP4 plays with sound in Photos.
