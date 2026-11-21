@@ -20,15 +20,20 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "DylanDownloader"
 EXTENSION = ROOT / "DylanDownloaderSafari"
 PROJECT = ROOT / "DylanDownloader.xcodeproj"
-VERSION = "0.1.41"
-BUILD = "42"
+VERSION = "0.1.42"
+BUILD = "43"
 SHARED_SCRIPT = "DylanDownloader/Resources/SafariMedia.js"
 CAPTURE_SCRIPT = "KimikoCapture/Resources/KimikoCapture.js"
 CAPTURE_SOURCES = ["KimikoCapture/SafariWebExtensionHandler.swift"]
 CAPTURE_RESOURCES = [CAPTURE_SCRIPT, "KimikoCapture/Resources/manifest.json", "KimikoCapture/Resources/popup.html", "DylanDownloader/PrivacyInfo.xcprivacy"]
 RUNTIME_SUPPORT_SOURCES = ["RuntimeSupport/PhotosPermissionFixture.swift"]
 PERMISSION_UI_SOURCES = ["PermissionUITests/PhotosPermissionUITests.swift"]
+AUDIO_FRAMEWORK = "build/audio-codecs/KimikoAudioCodecs.xcframework"
 EXTENSION_CORE_SOURCES = [
+    "DylanDownloader/Core/AudioExport.swift",
+    "DylanDownloader/Core/SoundCloudTrack.swift",
+    "DylanDownloader/UI/AudioExportViewController.swift",
+    "DylanDownloader/UI/SoundCloudDownloadViewController.swift",
     "DylanDownloader/Core/ArtworkPageScanner.swift",
     "DylanDownloader/Core/PixivPostDiscovery.swift",
     "DylanDownloader/Core/JoyReactorPostDiscovery.swift",
@@ -212,16 +217,20 @@ def project_contents():
     runtime_support_group = source_group("RuntimeSupport")
     permission_ui_group = source_group("PermissionUITests")
     products = add("group:products", {"isa": "PBXGroup", "children": [app_product, extension_product, capture_product, runtime_product, permission_ui_product], "name": "Products", "sourceTree": "<group>"})
-    main_group = add("group:root", {"isa": "PBXGroup", "children": [source_root, extension_group, capture_group, runtime_group, runtime_support_group, permission_ui_group, products], "sourceTree": "<group>"})
+    audio_framework_ref = add("file:" + AUDIO_FRAMEWORK, {"isa": "PBXFileReference", "lastKnownFileType": "wrapper.xcframework",
+        "name": "KimikoAudioCodecs.xcframework", "path": AUDIO_FRAMEWORK, "sourceTree": "SOURCE_ROOT"})
+    main_group = add("group:root", {"isa": "PBXGroup", "children": [source_root, extension_group, capture_group, runtime_group, runtime_support_group, permission_ui_group, audio_framework_ref, products], "sourceTree": "<group>"})
     source_builds = [add("build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in sources]
     resource_builds = [add("build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in resources]
     sources_phase = add("phase:sources", {"isa": "PBXSourcesBuildPhase", "buildActionMask": 2147483647, "files": source_builds, "runOnlyForDeploymentPostprocessing": 0})
-    frameworks_phase = add("phase:frameworks", {"isa": "PBXFrameworksBuildPhase", "buildActionMask": 2147483647, "files": [], "runOnlyForDeploymentPostprocessing": 0})
+    app_audio_link = add("build:audio-codecs", {"isa": "PBXBuildFile", "fileRef": audio_framework_ref})
+    frameworks_phase = add("phase:frameworks", {"isa": "PBXFrameworksBuildPhase", "buildActionMask": 2147483647, "files": [app_audio_link], "runOnlyForDeploymentPostprocessing": 0})
     resources_phase = add("phase:resources", {"isa": "PBXResourcesBuildPhase", "buildActionMask": 2147483647, "files": resource_builds, "runOnlyForDeploymentPostprocessing": 0})
     extension_builds = [add("extension-build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in extension_sources]
     extension_resource_builds = [add("extension-build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in extension_resources]
     extension_sources_phase = add("phase:extension-sources", {"isa": "PBXSourcesBuildPhase", "buildActionMask": 2147483647, "files": extension_builds, "runOnlyForDeploymentPostprocessing": 0})
-    extension_frameworks_phase = add("phase:extension-frameworks", {"isa": "PBXFrameworksBuildPhase", "buildActionMask": 2147483647, "files": [], "runOnlyForDeploymentPostprocessing": 0})
+    extension_audio_link = add("extension-build:audio-codecs", {"isa": "PBXBuildFile", "fileRef": audio_framework_ref})
+    extension_frameworks_phase = add("phase:extension-frameworks", {"isa": "PBXFrameworksBuildPhase", "buildActionMask": 2147483647, "files": [extension_audio_link], "runOnlyForDeploymentPostprocessing": 0})
     extension_resources_phase = add("phase:extension-resources", {"isa": "PBXResourcesBuildPhase", "buildActionMask": 2147483647, "files": extension_resource_builds, "runOnlyForDeploymentPostprocessing": 0})
     extension_embed = add("embed:safari-extension", {
         "isa": "PBXBuildFile", "fileRef": extension_product,
@@ -238,9 +247,16 @@ def project_contents():
         "dstPath": "", "dstSubfolderSpec": 13, "files": [extension_embed, capture_embed],
         "name": "Embed App Extensions", "runOnlyForDeploymentPostprocessing": 0,
     })
+    audio_embed = add("embed:audio-codecs", {"isa": "PBXBuildFile", "fileRef": audio_framework_ref,
+                                              "settings": {"ATTRIBUTES": ["CodeSignOnCopy", "RemoveHeadersOnCopy"]}})
+    audio_embed_phase = add("phase:embed-audio", {
+        "isa": "PBXCopyFilesBuildPhase", "buildActionMask": 2147483647, "dstPath": "",
+        "dstSubfolderSpec": 10, "files": [audio_embed], "name": "Embed Audio Codecs", "runOnlyForDeploymentPostprocessing": 0,
+    })
     runtime_builds = [add("build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in runtime_sources]
     runtime_sources_phase = add("phase:runtime-sources", {"isa": "PBXSourcesBuildPhase", "buildActionMask": 2147483647, "files": runtime_builds, "runOnlyForDeploymentPostprocessing": 0})
-    runtime_frameworks_phase = add("phase:runtime-frameworks", {"isa": "PBXFrameworksBuildPhase", "buildActionMask": 2147483647, "files": [], "runOnlyForDeploymentPostprocessing": 0})
+    runtime_audio_link = add("runtime-build:audio-codecs", {"isa": "PBXBuildFile", "fileRef": audio_framework_ref})
+    runtime_frameworks_phase = add("phase:runtime-frameworks", {"isa": "PBXFrameworksBuildPhase", "buildActionMask": 2147483647, "files": [runtime_audio_link], "runOnlyForDeploymentPostprocessing": 0})
     runtime_resources_phase = add("phase:runtime-resources", {"isa": "PBXResourcesBuildPhase", "buildActionMask": 2147483647, "files": [], "runOnlyForDeploymentPostprocessing": 0})
     permission_ui_builds = [add("build:" + p, {"isa": "PBXBuildFile", "fileRef": file_refs[p]}) for p in PERMISSION_UI_SOURCES]
     permission_ui_sources_phase = add("phase:photos-permission-ui-sources", {"isa": "PBXSourcesBuildPhase", "buildActionMask": 2147483647, "files": permission_ui_builds, "runOnlyForDeploymentPostprocessing": 0})
@@ -350,7 +366,7 @@ def project_contents():
     extension_dependency = add("dependency:app-extension", {"isa": "PBXTargetDependency", "target": extension_target, "targetProxy": extension_proxy})
     target = add("target:app", {
         "isa": "PBXNativeTarget", "buildConfigurationList": target_list,
-        "buildPhases": [sources_phase, frameworks_phase, resources_phase, extension_embed_phase],
+        "buildPhases": [sources_phase, frameworks_phase, resources_phase, extension_embed_phase, audio_embed_phase],
         "buildRules": [], "dependencies": [extension_dependency, capture_dependency], "name": "DylanDownloader",
         "productName": "DylanDownloader", "productReference": app_product,
         "productType": "com.apple.product-type.application",

@@ -207,7 +207,7 @@ enum MediaDiscovery {
               facebookVideoID(for: embeddedPage) == facebookVideoID(for: pageURL) else { throw FacebookVideoDiscoveryError.noVideo }
         var cover: URL?
         for tag in matches(pattern: "(?is)<meta\\b([^>]*)>", in: coverHTML) {
-            let attrs = attributes(capture(tag, 1, in: coverHTML) ?? "")
+            let attrs = htmlAttributes(capture(tag, 1, in: coverHTML) ?? "")
             if attrs["property"]?.lowercased() == "og:image", let raw = attrs["content"],
                let url = resolve(raw, relativeTo: pageURL), url.scheme == "https" { cover = url; break }
         }
@@ -332,7 +332,7 @@ enum MediaDiscovery {
                                    quality: directKind == .video || safeURL.pathExtension.lowercased() == "gif" ? MediaQuality.from(url: safeURL) : nil)]
         }
         let fetched: PageFetchResult
-        do { fetched = try await BoundedPageLoader.fetch(safeURL) }
+        do { fetched = try await BoundedPageLoader.fetch(InstagramPostDiscovery.lookupURL(for: safeURL)) }
         catch is CancellationError { throw CancellationError() }
         catch {
             // A profile video's public page can refuse the lookup while its
@@ -422,7 +422,21 @@ enum MediaDiscovery {
                 catch is CancellationError { throw CancellationError() }
                 catch { throw FacebookVideoDiscoveryError.noVideo }
             }
-            if InstagramPostDiscovery.postID(for: safeURL) != nil { throw InstagramPostDiscovery.LookupError.fullFrameUnavailable }
+            if let id = InstagramPostDiscovery.postID(for: safeURL) {
+                if InstagramPostDiscovery.postID(for: finalURL) == id,
+                   let embed = InstagramPostDiscovery.embedURL(for: safeURL) {
+                    do {
+                        let photo = try await BoundedPageLoader.fetch(embed)
+                        if !photo.isDirectFile, let responseURL = photo.response.url,
+                           let candidate = InstagramPostDiscovery.embeddedPhoto(in: String(decoding: photo.data, as: UTF8.self),
+                                                                              from: responseURL, for: safeURL) {
+                            return [candidate]
+                        }
+                    } catch is CancellationError { throw CancellationError() }
+                    catch { try Task.checkCancellation() }
+                }
+                throw InstagramPostDiscovery.LookupError.fullFrameUnavailable
+            }
             if requestedReelURL != nil || isInstagramReelURL(finalURL) { throw InstagramReelDiscoveryError.noVideo }
             throw ArtworkLookupFailure.wrapping(DownloaderError.noMedia, for: finalURL)
         }
@@ -496,7 +510,7 @@ enum MediaDiscovery {
         let tagMatches = matches(pattern: "(?is)<(/?)([a-z][a-z0-9:-]*)\\b([^<>]*?)>", in: markup)
         var baseURL = safePageURL
         for tag in tagMatches where capture(tag, 2, in: markup)?.lowercased() == "base" {
-            let attrs = attributes(capture(tag, 3, in: markup) ?? "")
+            let attrs = htmlAttributes(capture(tag, 3, in: markup) ?? "")
             if let href = attrs["href"], let base = resolve(href, relativeTo: safePageURL) { baseURL = base; break }
         }
         var output: [MediaCandidate] = []
@@ -536,7 +550,7 @@ enum MediaDiscovery {
 
         var metadata: [String: [String]] = [:]
         for tag in tagMatches where capture(tag, 2, in: markup)?.lowercased() == "meta" {
-            let attrs = attributes(capture(tag, 3, in: markup) ?? "")
+            let attrs = htmlAttributes(capture(tag, 3, in: markup) ?? "")
             if let key = attrs["property"] ?? attrs["name"], let value = attrs["content"] {
                 metadata[key.lowercased(), default: []].append(value)
             }
@@ -582,7 +596,7 @@ enum MediaDiscovery {
             guard let name = capture(tag, 2, in: markup)?.lowercased() else { continue }
             let closing = capture(tag, 1, in: markup) == "/"
             if closing { if name == "video" || name == "audio" { mediaContext = nil }; continue }
-            let attrs = attributes(capture(tag, 3, in: markup) ?? "")
+            let attrs = htmlAttributes(capture(tag, 3, in: markup) ?? "")
             switch name {
             case "video", "audio":
                 mediaContext = name == "video" ? .video : .audio
@@ -630,7 +644,7 @@ enum MediaDiscovery {
             }
         }
         for script in matches(pattern: "(?is)<script\\b([^>]*)>(.*?)</script\\s*>", in: rawMarkup).prefix(40) {
-            let attrs = attributes(capture(script, 1, in: rawMarkup) ?? "")
+            let attrs = htmlAttributes(capture(script, 1, in: rawMarkup) ?? "")
             guard DownloadPolicy.mime(attrs["type"]) == "application/ld+json",
                   let body = capture(script, 2, in: rawMarkup), let data = body.data(using: .utf8),
                   let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { continue }
@@ -656,7 +670,7 @@ enum MediaDiscovery {
         guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes, let id = FacebookPostDiscovery.photoID(for: page) else { return nil }
         var metadata: [String: String] = [:]
         for tag in matches(pattern: "(?is)<meta\\b([^>]*)>", in: html) {
-            let attrs = attributes(capture(tag, 1, in: html) ?? "")
+            let attrs = htmlAttributes(capture(tag, 1, in: html) ?? "")
             if let key = attrs["property"]?.lowercased(), let value = attrs["content"] { metadata[key] = value }
         }
         if let canonical = metadata["og:url"] {
@@ -703,7 +717,7 @@ enum MediaDiscovery {
         return output
     }
 
-    private static func attributes(_ source: String) -> [String: String] {
+    static func htmlAttributes(_ source: String) -> [String: String] {
         var result: [String: String] = [:]
         let pattern = #"([a-zA-Z_:][a-zA-Z0-9_:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#
         for match in matches(pattern: pattern, in: source) {

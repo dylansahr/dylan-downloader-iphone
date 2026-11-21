@@ -79,6 +79,7 @@ enum SharedBrowserInput {
             guard let range = Range(match.range, in: text),
                   let url = try? SharedLinkDiscovery.sharedURL(from: String(text[range])),
                   allowGeneralWebLinks || XPostDiscovery.isPostURL(url) || YouTubeDiscovery.videoID(for: url) != nil
+                    || SoundCloudTrack.accepts(url)
                     || MediaDiscovery.isFacebookVideoURL(url) || FacebookPostDiscovery.isMediaPostURL(url)
                     || InstagramPostDiscovery.postID(for: url) != nil
                     || PixivPostDiscovery.postID(for: url) != nil
@@ -141,7 +142,9 @@ enum SharedBrowserInput {
                 catch { return }
                 self?.finish(.failure(InputError.timedOut))
             }
-            if pasteOnly { startReadingLinks(); return }
+            // Match a manual paste: when iOS supplies both a visible string
+            // and a typed URL, use the text the user copied.
+            if pasteOnly { startReadingText(); return }
             let pageProviders = providers.filter {
                 $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier)
             }
@@ -251,6 +254,10 @@ enum SharedBrowserInput {
             guard !finished else { return }
             guard textIndex < textProviders.count else {
                 if let sharedURL { finish(.success(.link(sharedURL))) }
+                else if pasteOnly {
+                    urlProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
+                    readNextURL()
+                }
                 else { finish(.failure(InputError.noLink)) }
                 return
             }
@@ -259,7 +266,11 @@ enum SharedBrowserInput {
             provider.loadItem(forTypeIdentifier: type, options: nil) { [weak self] item, error in
                 Task { @MainActor [weak self] in
                     guard let self, !self.finished else { return }
-                    guard error == nil else { self.finish(.failure(InputError.noLink)); return }
+                    guard error == nil else {
+                        if self.pasteOnly { self.readNextText() }
+                        else { self.finish(.failure(InputError.noLink)) }
+                        return
+                    }
                     do {
                         let text: String?
                         if let value = item as? String { text = value }
@@ -269,10 +280,14 @@ enum SharedBrowserInput {
                                 ?? ((data.starts(with: [0xff, 0xfe]) || data.starts(with: [0xfe, 0xff]))
                                     ? String(data: data, encoding: .utf16) : nil)
                         } else { text = nil }
-                        guard let text else { throw InputError.noLink }
+                        guard let text else {
+                            if self.pasteOnly { self.readNextText(); return }
+                            throw InputError.noLink
+                        }
                         try self.acceptText(text)
                         self.readNextText()
-                    } catch { self.finish(.failure(error)) }
+                    } catch InputError.noLink where self.pasteOnly { self.readNextText() }
+                    catch { self.finish(.failure(error)) }
                 }
             }
         }

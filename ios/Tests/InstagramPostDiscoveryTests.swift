@@ -23,6 +23,37 @@ final class InstagramPostDiscoveryTests: XCTestCase {
     func testOpenGraphPreviewAloneIsNotOfferedAsACompletePhoto() {
         XCTAssertTrue(MediaDiscovery.candidates(in: "<meta property='og:image' content='\(full)&amp;stp=dst-jpg_s640x640'>", pageURL: page).isEmpty)
     }
+
+    func testTrackingLinkAndManualURLUseTheSameVerifiedSinglePhotoEmbed() throws {
+        let shared = URL(string: "https://www.instagram.com/p/ExactPost/?fqnt=example&igsh=example")!
+        let canonical = URL(string: "https://www.instagram.com/p/ExactPost/")!
+        XCTAssertEqual(InstagramPostDiscovery.lookupURL(for: shared), canonical)
+        XCTAssertEqual(InstagramPostDiscovery.lookupURL(for: page), page)
+        let carousel = URL(string: "https://www.instagram.com/p/ExactPost/?img_index=2")!
+        XCTAssertEqual(InstagramPostDiscovery.lookupURL(for: carousel), carousel)
+        XCTAssertNil(InstagramPostDiscovery.embedURL(for: carousel))
+        let embed = try XCTUnwrap(InstagramPostDiscovery.embedURL(for: shared))
+        let source = full.replacingOccurrences(of: "&", with: "&amp;")
+        let html = """
+        <div class="Embed" data-media-type="GraphImage" data-permalink="/p/ExactPost/">
+          <img class="Avatar" src="https://scontent-fixture.cdninstagram.com/avatar.jpg">
+          <a class="EmbeddedMedia" href="/p/ExactPost/?utm_source=ig_embed">
+            <img class="EmbeddedMediaImage" src="\(source)">
+          </a>
+        </div>
+        """
+        let photo = try XCTUnwrap(InstagramPostDiscovery.embeddedPhoto(in: html, from: embed, for: shared))
+        XCTAssertEqual(photo.url.absoluteString, full)
+        XCTAssertEqual(photo.sourcePageURL, canonical)
+        XCTAssertEqual(try SharedLinkDiscovery.result(from: [photo], requestedURL: shared).candidates, [photo])
+        XCTAssertNil(InstagramPostDiscovery.embeddedPhoto(in: html, from: page, for: shared))
+        XCTAssertNil(InstagramPostDiscovery.embeddedPhoto(in: html.replacingOccurrences(of: "GraphImage", with: "GraphVideo"),
+                                                         from: embed, for: shared))
+        XCTAssertNil(InstagramPostDiscovery.embeddedPhoto(in: html.replacingOccurrences(of: "/p/ExactPost/", with: "/p/Other/"),
+                                                         from: embed, for: shared))
+        XCTAssertNil(InstagramPostDiscovery.embeddedPhoto(in: html.replacingOccurrences(of: source, with: source + "&amp;stp=c0.0.640.640a"),
+                                                         from: embed, for: shared))
+    }
     func testAnotherPostAndRedirectedLoginCannotSupplyThePhoto() throws {
         XCTAssertTrue(MediaDiscovery.candidates(in: try markup(media("DifferentPost")), pageURL: page).isEmpty)
         XCTAssertTrue(MediaDiscovery.candidates(in: try markup(media()), pageURL: URL(string: "https://www.instagram.com/accounts/login/")!, requestedURL: page).isEmpty)

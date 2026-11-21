@@ -10,6 +10,10 @@
 			isa = PBXBuildFile;
 			fileRef = 648AA2547C24B3DAA0DC2F15 /* ArtworkPageScanner.swift */;
 		};
+		2D55FECEBEB171BBA011E82A /* AudioExport.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 4BA281A79C1F5F9DF7891183 /* AudioExport.swift */;
+		};
 		AEFF14CC2C4E16818B175F0C /* DownloadStorage.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = C543071C0ABE71261C601717 /* DownloadStorage.swift */;
@@ -90,6 +94,10 @@
 			isa = PBXBuildFile;
 			fileRef = 57BEE9DCF6E06B1B5DA62B0B /* SharedLinkDiscovery.swift */;
 		};
+		A4F7A23EFEBE2DDF8D21E66B /* SoundCloudTrack.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 936265DF544609109C1D076D /* SoundCloudTrack.swift */;
+		};
 		7EA717262EC88E2A5CF1D976 /* UgoiraGIFConverter.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 9034E7C3F12E82D75FCFDD4D /* UgoiraGIFConverter.swift */;
@@ -118,6 +126,10 @@
 			isa = PBXBuildFile;
 			fileRef = F1CCE9A2FD0811816D598DE4 /* DylanDownloaderApp.swift */;
 		};
+		30AB6D12044CDDBD430EE0A1 /* AudioExportViewController.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = C237AFFB6E1B24137209A20C /* AudioExportViewController.swift */;
+		};
 		F3FD13786023C99802C598AD /* ContentView.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 4BC1409196E53011E2AF2A0F /* ContentView.swift */;
@@ -133,6 +145,10 @@
 		395D1B01DA42A18F5C5DCD96 /* SafariDownloadHelp.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 81ED03E0A2F4CDFFE0878ADD /* SafariDownloadHelp.swift */;
+		};
+		3059456456BF9A3220BF1284 /* SoundCloudDownloadViewController.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = B2438E1B5E01EC9713EE5B7F /* SoundCloudDownloadViewController.swift */;
 		};
 		6325EE3638DB10D62B88681A /* UIComponents.swift */ = {
 			isa = PBXBuildFile;
@@ -165,6 +181,26 @@
 		AD47B2D137FEB076F7B15C92 /* PrivacyInfo.xcprivacy */ = {
 			isa = PBXBuildFile;
 			fileRef = 86DDABDB39F2BF1C893E280A /* PrivacyInfo.xcprivacy */;
+		};
+		15C6DFFA1F4894D59E8E2FB5 /* KimikoAudioCodecs.xcframework */ = {
+			isa = PBXBuildFile;
+			fileRef = DFB2C00AAD400892AD007BF4 /* KimikoAudioCodecs.xcframework */;
+		};
+		5DEDE0D884CF9FDE4D566E7F /* AudioExport.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 4BA281A79C1F5F9DF7891183 /* AudioExport.swift */;
+		};
+		BC69022E41A8FEFB6C23762C /* SoundCloudTrack.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 936265DF544609109C1D076D /* SoundCloudTrack.swift */;
+		};
+		A3F23E457AB5F293A3EF21FC /* AudioExportViewController.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = C237AFFB6E1B24137209A20C /* AudioExportViewController.swift */;
+		};
+		6D32B046F239C4E94DA85A2F /* SoundCloudDownloadViewController.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = B2438E1B5E01EC9713EE5B7F /* SoundCloudDownloadViewController.swift */;
 		};
 		A585C746B8B1E922C40BC0DC /* ArtworkPageScanner.swift */ = {
 			isa = PBXBuildFile;
@@ -298,6 +334,10 @@
 			isa = PBXBuildFile;
 			fileRef = 86DDABDB39F2BF1C893E280A /* PrivacyInfo.xcprivacy */;
 		};
+		9559EA45B3BCEF56BCF9069F /* KimikoAudioCodecs.xcframework */ = {
+			isa = PBXBuildFile;
+			fileRef = DFB2C00AAD400892AD007BF4 /* KimikoAudioCodecs.xcframework */;
+		};
 		1B8A661040158219A06282F3 /* DylanDownloaderSafari.appex */ = {
 			isa = PBXBuildFile;
 			fileRef = 5D451E2F0C1C7066661E562E /* DylanDownloaderSafari.appex */;
@@ -338,6 +378,16 @@
 				);
 			};
 		};
+		1895023E80CEB5A85256E0A1 /* KimikoAudioCodecs.xcframework */ = {
+			isa = PBXBuildFile;
+			fileRef = DFB2C00AAD400892AD007BF4 /* KimikoAudioCodecs.xcframework */;
+			settings = {
+				ATTRIBUTES = (
+					CodeSignOnCopy,
+					RemoveHeadersOnCopy,
+				);
+			};
+		};
 		6152A5039B1632F34E6D5C06 /* ActionViewController.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = E668DA3BD4689446018A4A06 /* ActionViewController.swift */;
@@ -361,6 +411,10 @@
 		8BDE023FE451514400ACB497 /* ArtworkTransferTests.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = DAC42F658011384EC6BCFADB /* ArtworkTransferTests.swift */;
+		};
+		A68C30E40DFEB6AEF7625832 /* AudioExportTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 8B7CC408FC7F76AA9ABBF1FC /* AudioExportTests.swift */;
 		};
 		B7AD79256C8B70C790020CB5 /* BrowserRuntimeTests.swift */ = {
 			isa = PBXBuildFile;
@@ -422,6 +476,10 @@
 			isa = PBXBuildFile;
 			fileRef = 38C3EF072E3613DD438A76F2 /* XPageScannerTests.swift */;
 		};
+		D427C730BAC65255387A605B /* KimikoAudioCodecs.xcframework */ = {
+			isa = PBXBuildFile;
+			fileRef = DFB2C00AAD400892AD007BF4 /* KimikoAudioCodecs.xcframework */;
+		};
 		041F34FB95C79BC40598650E /* PhotosPermissionUITests.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = C864950FBDCA43D8556DABBA /* PhotosPermissionUITests.swift */;
@@ -470,6 +528,17 @@
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		9BBEBD471553D38601A0F8A8 /* Embed Audio Codecs */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				1895023E80CEB5A85256E0A1 /* KimikoAudioCodecs.xcframework */,
+			);
+			name = "Embed Audio Codecs";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		/* End PBXCopyFilesBuildPhase section */
 		/* Begin PBXFileReference section */
 		3927046652FE18E0B7292B56 /* AppIcon.icon */ = {
@@ -491,6 +560,13 @@
 			lastKnownFileType = "sourcecode.swift";
 			name = "ArtworkPageScanner.swift";
 			path = "DylanDownloader/Core/ArtworkPageScanner.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		4BA281A79C1F5F9DF7891183 /* AudioExport.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "AudioExport.swift";
+			path = "DylanDownloader/Core/AudioExport.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		C543071C0ABE71261C601717 /* DownloadStorage.swift */ = {
@@ -633,6 +709,13 @@
 			path = "DylanDownloader/Core/SharedLinkDiscovery.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		936265DF544609109C1D076D /* SoundCloudTrack.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SoundCloudTrack.swift";
+			path = "DylanDownloader/Core/SoundCloudTrack.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		9034E7C3F12E82D75FCFDD4D /* UgoiraGIFConverter.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -703,6 +786,13 @@
 			path = "DylanDownloader/Resources/SafariMedia.js";
 			sourceTree = SOURCE_ROOT;
 		};
+		C237AFFB6E1B24137209A20C /* AudioExportViewController.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "AudioExportViewController.swift";
+			path = "DylanDownloader/UI/AudioExportViewController.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		4BC1409196E53011E2AF2A0F /* ContentView.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -729,6 +819,13 @@
 			lastKnownFileType = "sourcecode.swift";
 			name = "SafariDownloadHelp.swift";
 			path = "DylanDownloader/UI/SafariDownloadHelp.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		B2438E1B5E01EC9713EE5B7F /* SoundCloudDownloadViewController.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "SoundCloudDownloadViewController.swift";
+			path = "DylanDownloader/UI/SoundCloudDownloadViewController.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		3CDBBA199BCC54B4223ABD9B /* UIComponents.swift */ = {
@@ -841,6 +938,13 @@
 			lastKnownFileType = "sourcecode.swift";
 			name = "ArtworkTransferTests.swift";
 			path = "RuntimeTests/ArtworkTransferTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		8B7CC408FC7F76AA9ABBF1FC /* AudioExportTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "AudioExportTests.swift";
+			path = "RuntimeTests/AudioExportTests.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		268556FBD6E377103FACC17F /* BrowserRuntimeTests.swift */ = {
@@ -983,18 +1087,29 @@
 			path = "PhotosPermissionUITests.xctest";
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
+		DFB2C00AAD400892AD007BF4 /* KimikoAudioCodecs.xcframework */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "wrapper.xcframework";
+			name = "KimikoAudioCodecs.xcframework";
+			path = "build/audio-codecs/KimikoAudioCodecs.xcframework";
+			sourceTree = SOURCE_ROOT;
+		};
 		/* End PBXFileReference section */
 		/* Begin PBXFrameworksBuildPhase section */
 		0B0EAC1C67A2F2EB9E6EB6F7 /* PBXFrameworksBuildPhase */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (
+				15C6DFFA1F4894D59E8E2FB5 /* KimikoAudioCodecs.xcframework */,
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5D20DE02C56E2C76ACF96427 /* PBXFrameworksBuildPhase */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (
+				9559EA45B3BCEF56BCF9069F /* KimikoAudioCodecs.xcframework */,
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		3EFACC966F0EBDF016AAE0F4 /* PBXFrameworksBuildPhase */ = {
@@ -1006,7 +1121,9 @@
 		EC1DE11EBBF0D314FE1D19BE /* PBXFrameworksBuildPhase */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (
+				D427C730BAC65255387A605B /* KimikoAudioCodecs.xcframework */,
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		C19C4CB748941AE77FF9094C /* PBXFrameworksBuildPhase */ = {
@@ -1021,6 +1138,7 @@
 			isa = PBXGroup;
 			children = (
 				648AA2547C24B3DAA0DC2F15 /* ArtworkPageScanner.swift */,
+				4BA281A79C1F5F9DF7891183 /* AudioExport.swift */,
 				C543071C0ABE71261C601717 /* DownloadStorage.swift */,
 				7A7AD1F67E86D5A996FDFD51 /* DownloadStore.swift */,
 				3328D4395D341521B8E25D53 /* FacebookPostDiscovery.swift */,
@@ -1041,6 +1159,7 @@
 				67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */,
 				6D32DD78BA89668DEBBDD794 /* SharedBrowserInput.swift */,
 				57BEE9DCF6E06B1B5DA62B0B /* SharedLinkDiscovery.swift */,
+				936265DF544609109C1D076D /* SoundCloudTrack.swift */,
 				9034E7C3F12E82D75FCFDD4D /* UgoiraGIFConverter.swift */,
 				8AD09A1427BAB6F2A137974E /* UgoiraZIPArchive.swift */,
 				13EF488BE4DAE515FBE82BED /* VideoMetadata.swift */,
@@ -1062,10 +1181,12 @@
 		461437423236AA8B16706319 /* UI */ = {
 			isa = PBXGroup;
 			children = (
+				C237AFFB6E1B24137209A20C /* AudioExportViewController.swift */,
 				4BC1409196E53011E2AF2A0F /* ContentView.swift */,
 				D8E70302E642EDEE7C9BE054 /* DownloadListView.swift */,
 				06F18A454D0D92B4E86E17F6 /* MediaBrowserView.swift */,
 				81ED03E0A2F4CDFFE0878ADD /* SafariDownloadHelp.swift */,
+				B2438E1B5E01EC9713EE5B7F /* SoundCloudDownloadViewController.swift */,
 				3CDBBA199BCC54B4223ABD9B /* UIComponents.swift */,
 			);
 			name = UI;
@@ -1124,6 +1245,7 @@
 			children = (
 				9EBC2737A52ED60199788053 /* ArtworkShareBrowserTests.swift */,
 				DAC42F658011384EC6BCFADB /* ArtworkTransferTests.swift */,
+				8B7CC408FC7F76AA9ABBF1FC /* AudioExportTests.swift */,
 				268556FBD6E377103FACC17F /* BrowserRuntimeTests.swift */,
 				99A29B64BA474B1FDC1472CB /* ExperienceIntegrationTests.swift */,
 				BE3E0BFFED254F0C94775491 /* ExtensionActivationTests.swift */,
@@ -1180,6 +1302,7 @@
 				5ADC6A17DAC69D056C52A285 /* RuntimeTests */,
 				C3B01C9F910E3ED582476CE6 /* RuntimeSupport */,
 				0D2A9A9888F7EF3667F9603B /* PermissionUITests */,
+				DFB2C00AAD400892AD007BF4 /* KimikoAudioCodecs.xcframework */,
 				6F7199ED7B63CDA338A0FB82 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -1224,6 +1347,7 @@
 				0B0EAC1C67A2F2EB9E6EB6F7 /* PBXFrameworksBuildPhase */,
 				B04831CC372489EBF0287850 /* PBXResourcesBuildPhase */,
 				0361B1A3101748BE041FE9AD /* Embed App Extensions */,
+				9BBEBD471553D38601A0F8A8 /* Embed Audio Codecs */,
 			);
 			buildRules = ();
 			dependencies = (
@@ -1371,6 +1495,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D6FF847FD4784973FD9C41DF /* ArtworkPageScanner.swift */,
+				2D55FECEBEB171BBA011E82A /* AudioExport.swift */,
 				AEFF14CC2C4E16818B175F0C /* DownloadStorage.swift */,
 				36CB9D7D2C6B98B4AA44E033 /* DownloadStore.swift */,
 				F687EC77498A57ED1B8F427C /* FacebookPostDiscovery.swift */,
@@ -1391,6 +1516,7 @@
 				0FE7724FBB18DD3CA4946ED1 /* SafariPageRecovery.swift */,
 				2E5ABB8CD7E4FB3706AB7AA7 /* SharedBrowserInput.swift */,
 				A9B8CF0A26562C43C10011E0 /* SharedLinkDiscovery.swift */,
+				A4F7A23EFEBE2DDF8D21E66B /* SoundCloudTrack.swift */,
 				7EA717262EC88E2A5CF1D976 /* UgoiraGIFConverter.swift */,
 				E59C6C9B5607440D2CAB110A /* UgoiraZIPArchive.swift */,
 				36372F746385274A51E48DA5 /* VideoMetadata.swift */,
@@ -1398,10 +1524,12 @@
 				A3F81EF6CD0E8734ECE41D94 /* XPostDiscovery.swift */,
 				97091C46DA3EBDFFEFCC0BFD /* YouTubeDiscovery.swift */,
 				F129AE877106D56F9B493DB4 /* DylanDownloaderApp.swift */,
+				30AB6D12044CDDBD430EE0A1 /* AudioExportViewController.swift */,
 				F3FD13786023C99802C598AD /* ContentView.swift */,
 				358F19BA0900DDE8FCB1C36D /* DownloadListView.swift */,
 				E5A73645687918559F510BD6 /* MediaBrowserView.swift */,
 				395D1B01DA42A18F5C5DCD96 /* SafariDownloadHelp.swift */,
+				3059456456BF9A3220BF1284 /* SoundCloudDownloadViewController.swift */,
 				6325EE3638DB10D62B88681A /* UIComponents.swift */,
 				465FF44A4F193DFBA2D9611B /* PhotosPermissionFixture.swift */,
 			);
@@ -1411,6 +1539,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5DEDE0D884CF9FDE4D566E7F /* AudioExport.swift */,
+				BC69022E41A8FEFB6C23762C /* SoundCloudTrack.swift */,
+				A3F23E457AB5F293A3EF21FC /* AudioExportViewController.swift */,
+				6D32B046F239C4E94DA85A2F /* SoundCloudDownloadViewController.swift */,
 				A585C746B8B1E922C40BC0DC /* ArtworkPageScanner.swift */,
 				C07E14768B6941A2DFC64FF7 /* PixivPostDiscovery.swift */,
 				D61E0C736DC59F68D726BEA8 /* JoyReactorPostDiscovery.swift */,
@@ -1462,6 +1594,7 @@
 				B649B4950DBECF7A97C868CE /* SharePostBrowserViewController.swift */,
 				65977A06BB7A248CBE563027 /* ArtworkShareBrowserTests.swift */,
 				8BDE023FE451514400ACB497 /* ArtworkTransferTests.swift */,
+				A68C30E40DFEB6AEF7625832 /* AudioExportTests.swift */,
 				B7AD79256C8B70C790020CB5 /* BrowserRuntimeTests.swift */,
 				EB081EE8B33B2A6384D00CB0 /* ExperienceIntegrationTests.swift */,
 				F81EDE83C89003FD50B832BA /* ExtensionActivationTests.swift */,
@@ -1542,7 +1675,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "42";
+				CURRENT_PROJECT_VERSION = "43";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloader/Info.plist";
@@ -1550,7 +1683,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "0.1.41";
+				MARKETING_VERSION = "0.1.42";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -1567,8 +1700,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "42";
-				MARKETING_VERSION = "0.1.41";
+				CURRENT_PROJECT_VERSION = "43";
+				MARKETING_VERSION = "0.1.42";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloaderSafari/Info.plist";
@@ -1594,8 +1727,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "42";
-				MARKETING_VERSION = "0.1.41";
+				CURRENT_PROJECT_VERSION = "43";
+				MARKETING_VERSION = "0.1.42";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "KimikoCapture/Info.plist";
@@ -1693,7 +1826,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "42";
+				CURRENT_PROJECT_VERSION = "43";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloader/Info.plist";
@@ -1701,7 +1834,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "0.1.41";
+				MARKETING_VERSION = "0.1.42";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -1718,8 +1851,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "42";
-				MARKETING_VERSION = "0.1.41";
+				CURRENT_PROJECT_VERSION = "43";
+				MARKETING_VERSION = "0.1.42";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloaderSafari/Info.plist";
@@ -1745,8 +1878,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "42";
-				MARKETING_VERSION = "0.1.41";
+				CURRENT_PROJECT_VERSION = "43";
+				MARKETING_VERSION = "0.1.42";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "KimikoCapture/Info.plist";

@@ -1,8 +1,8 @@
-# Building Kimiko’s Downloader 0.1.41
+# Building Kimiko’s Downloader 0.1.42
 
 ## Requirements
 
-Use macOS with full Xcode 26 or newer, the iPhoneOS SDK, an installed compatible iOS Simulator runtime, and Python 3. The app requires iOS 17; the embedded Safari video helper requires iOS 18. No third-party Swift packages are required.
+Use macOS with full Xcode 26 or newer, the iPhoneOS SDK, an installed compatible iOS Simulator runtime, and Python 3. The app requires iOS 17. The embedded Safari video helper requires iOS 18. The build prepares and verifies the pinned native MP3 and Ogg Vorbis encoder framework.
 
 From the repository root, run:
 
@@ -14,14 +14,14 @@ The private GitHub Actions workflow selects an installed Xcode/runtime and runs 
 
 ## Gate and outputs
 
-The wrapper first verifies every copied native input against `native-copy-manifest.json`. The native script freezes a fresh source manifest, renders icon previews, runs portable tests, compiles simulator and unsigned device app/extension targets, then runs native browser/transfer/Photos/conversion fixtures and existing live X diagnostics. A separate Photos permission preparation test is not counted as a product test.
+The wrapper first verifies every copied native input against `native-copy-manifest.json`. The native script freezes a fresh source manifest, renders icon previews, runs portable tests, compiles simulator and unsigned device app and extension targets, then runs browser, transfer, Photos, and audio and video conversion fixtures. The run includes existing live X diagnostics and records Photos permission preparation separately.
 
 All required tests must execute with no failures or skips. Native report fields, source hashes, current-run logs, embedded extension identities, compiled icons and arm64 IPA structure are checked. A failed stage emits diagnostics and does not stage a release IPA. Fresh run directories prevent stale reports from satisfying a new build.
 
 Successful outputs:
 
-- `eas-artifacts/KimikosDownloader-0.1.41-unsigned.ipa`
-- `eas-artifacts/KimikosDownloader-0.1.41-verification.zip`
+- `eas-artifacts/KimikosDownloader-0.1.42-unsigned.ipa`
+- `eas-artifacts/KimikosDownloader-0.1.42-verification.zip`
 
 The IPA is unsigned. Install/update through the user’s existing AltStore setup and retain both embedded extensions. Account sign-in and exact third-party media downloads on a physical phone remain user-device checks.
 

@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP_PREFIX = "Payload/DylanDownloader.app/"
 EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
 CAPTURE_PREFIX = APP_PREFIX + "PlugIns/KimikoCapture.appex/"
-VERSION = "0.1.41"
-BUILD = "42"
+VERSION = "0.1.42"
+BUILD = "43"
 
 
 def require(condition, message):
@@ -81,6 +81,16 @@ def validate(path):
         require(info.get("UIFileSharingEnabled") is False and info.get("LSSupportsOpeningDocumentsInPlace") is False,
                 "Photos-only Dylan must not expose an app Documents folder in Files")
         extension_info = validate_bundle(archive, EXTENSION_PREFIX, "app.dylan.downloader.safari-action", "DylanDownloaderSafari", "XPC!")
+        codecs = APP_PREFIX + "Frameworks/KimikoAudioCodecs.framework/"
+        codec_info = plistlib.loads(archive.read(codecs + "Info.plist"))
+        require(codec_info.get("CFBundleIdentifier") == "app.dylan.downloader.audio-codecs"
+                and codec_info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"],
+                "Missing iPhone audio conversion framework")
+        with archive.open(codecs + "KimikoAudioCodecs") as binary:
+            header = binary.read(32)
+        require(len(header) == 32 and struct.unpack("<II", header[:8]) == (0xfeedfacf, 0x0100000c)
+                and struct.unpack("<I", header[12:16])[0] == 6, "Expected a thin arm64 audio dynamic library")
+        require(b"LAME" in archive.read(codecs + "LICENSES.txt"), "Audio codec licenses are missing")
         require(extension_info.get("CFBundleDisplayName") == "Save with Kimiko", "Unexpected Safari action name")
         require(archive.read(EXTENSION_PREFIX + "KimikoCapture.js") == archive.read(CAPTURE_PREFIX + "KimikoCapture.js"),
                 "The owned X browser must use the same reviewed stream observer as the Safari helper")

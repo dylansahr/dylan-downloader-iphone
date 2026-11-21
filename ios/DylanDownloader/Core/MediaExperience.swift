@@ -34,11 +34,13 @@ extension MediaCandidate {
     }
     var canSaveAsGIF: Bool { canConvertToGIF || isOriginalGIF || pixivAnimation != nil }
     var isVideoAnimation: Bool { isAnimation && canConvertToGIF }
+    var savesAsGIFByDefault: Bool { isOriginalGIF || isVideoAnimation || pixivAnimation != nil }
     var animationFileFormat: String { HLSDownloadPolicy.canDownload(self) ? "MP4" : formatLabel }
     var originalSaveTitle: String {
         if pixivAnimation != nil { return "Create GIF and save to Photos" }
         return isVideoAnimation ? "Save original animation (\(animationFileFormat))" : "Save to Photos"
     }
+    var defaultSaveTitle: String { savesAsGIFByDefault ? "Save GIF" : originalSaveTitle }
     var gifSaveTitle: String { pixivAnimation != nil ? "Create GIF" : (isVideoAnimation ? "Save as GIF" : "Convert video to GIF · no audio") }
     var combinedGIFSaveTitle: String { isVideoAnimation ? "Save \(animationFileFormat) + GIF" : "Save video + GIF" }
     var choiceSubtitle: String {

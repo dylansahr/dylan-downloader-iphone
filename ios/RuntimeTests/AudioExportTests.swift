@@ -1,0 +1,51 @@
+import AVFoundation
+import XCTest
+@testable import DylanDownloader
+
+final class AudioExportTests: XCTestCase {
+    func testAudioFormatsProduceTheirOwnContainersAndOriginalIsByteIdentical() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DylanAudioFixture-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let original = folder.appendingPathComponent("tone.wav")
+        try makeTone(at: original)
+        let bytes = try Data(contentsOf: original)
+        for format in AudioExportFormat.allCases {
+            let result = try await AudioExport.export(original, format: format, title: "Fixture tone", artist: "Kimiko fixture",
+                                                      cover: nil, includeArtwork: false, temporaryDirectory: folder)
+            defer { try? FileManager.default.removeItem(at: result.directory) }
+            XCTAssertEqual(result.files.count, 1, format.rawValue)
+            let file = try XCTUnwrap(result.files.first)
+            let data = try Data(contentsOf: file)
+            XCTAssertGreaterThan(data.count, 40, format.rawValue)
+            XCTAssertEqual(file.pathExtension, format == .original ? "wav" : format.extensionName)
+            switch format {
+            case .original: XCTAssertEqual(data, bytes)
+            case .mp3: XCTAssertEqual(data.prefix(3), Data("ID3".utf8))
+            case .ogg: XCTAssertEqual(data.prefix(4), Data("OggS".utf8))
+            case .flac: XCTAssertEqual(data.prefix(4), Data("fLaC".utf8))
+            case .wav: XCTAssertEqual(data.prefix(4), Data("RIFF".utf8))
+            case .aiff: XCTAssertEqual(data.prefix(4), Data("FORM".utf8))
+            case .aac, .alac:
+                XCTAssertEqual(data.dropFirst(4).prefix(4), Data("ftyp".utf8))
+                let asset = AVURLAsset(url: file)
+                let tracks = try await asset.loadTracks(withMediaType: .audio)
+                XCTAssertEqual(tracks.count, 1)
+            }
+        }
+        print("BROWSER_RUNTIME_REPORT audio-format-export {\"originalBytesUnchanged\":true,\"formats\":[\"wav\",\"mp3\",\"ogg\",\"flac\",\"m4a\",\"m4a\",\"wav\",\"aiff\"],\"allContainersVerified\":true}")
+    }
+
+    private func makeTone(at file: URL) throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100))
+        pcm.frameLength = pcm.frameCapacity
+        let samples = try XCTUnwrap(pcm.floatChannelData?[0])
+        for frame in 0..<Int(pcm.frameLength) { samples[frame] = 0.3 * sin(Float(frame) * 2 * .pi * 440 / 44_100) }
+        let output = try AVAudioFile(forWriting: file, settings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false
+        ])
+        try output.write(from: pcm)
+    }
+}

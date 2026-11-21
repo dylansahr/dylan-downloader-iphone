@@ -101,7 +101,7 @@ final class DownloadStore: ObservableObject {
     func fixtureClose() { session.invalidateAndCancel() }
     #endif
 
-    func enqueue(_ candidate: MediaCandidate, cookies: [HTTPCookie] = [], asGIF: Bool = false, withOriginalVideo: Bool = false) {
+    func enqueue(_ candidate: MediaCandidate, cookies: [HTTPCookie] = [], asGIF: Bool? = nil, withOriginalVideo: Bool = false) {
         guard disk != nil else { notice = DownloaderError.storageUnavailable.localizedDescription; return }
         let url: URL
         do { url = try MediaDiscovery.validatedURL(candidate.url.absoluteString) }
@@ -126,7 +126,7 @@ final class DownloadStore: ObservableObject {
         let selectedCookies = candidate.pixivAnimation == nil ? DownloadPolicy.eligibleCookies(cookies, for: url) : []
         var item = DownloadItem(candidate: normalized, requiresBrowserSession: !selectedCookies.isEmpty)
         item.autoSaveToPhotos = true
-        item.convertToGIF = asGIF && candidate.canConvertToGIF
+        item.convertToGIF = (asGIF ?? candidate.isVideoAnimation) && candidate.canConvertToGIF
         item.saveOriginalWithGIF = item.convertToGIF == true && withOriginalVideo
         items.insert(item, at: 0)
         // Persist the job identity before creating its OS-managed transfer.

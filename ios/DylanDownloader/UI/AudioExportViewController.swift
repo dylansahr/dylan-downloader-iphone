@@ -1,0 +1,256 @@
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+@MainActor
+struct AudioExportSheet: UIViewControllerRepresentable {
+    let track: URL?
+    func makeUIViewController(context: Context) -> UINavigationController {
+        UINavigationController(rootViewController: AudioExportViewController(track: track))
+    }
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+}
+
+@MainActor
+final class AudioExportViewController: UIViewController, UIDocumentPickerDelegate {
+    private let track: URL?
+    private let finished: (() -> Void)?
+    private var source: URL?
+    private var sourceDirectory: URL?
+    private var export: AudioExport.Result?
+    private var work: Task<Void, Never>?
+    private var previewTask: Task<Void, Never>?
+    private var details = SoundCloudDownloadViewController.Details()
+    private var format: AudioExportFormat = .original
+    private var exportingFiles = false
+    private let header = UILabel()
+    private let cover = UIImageView()
+    private let formatButton = UIButton(type: .system)
+    private let saveButton = UIButton(type: .system)
+    private let importButton = UIButton(type: .system)
+    private let soundCloudButton = UIButton(type: .system)
+    private let includeCover = UISwitch()
+    private let status = UILabel()
+
+    init(track: URL?, finished: (() -> Void)? = nil) {
+        self.track = track
+        self.finished = finished
+        super.init(nibName: nil, bundle: nil)
+        title = track == nil ? "Convert Audio" : "SoundCloud Audio"
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    deinit {
+        work?.cancel()
+        previewTask?.cancel()
+        if let sourceDirectory { try? FileManager.default.removeItem(at: sourceDirectory) }
+        if let export { try? FileManager.default.removeItem(at: export.directory) }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in
+            self?.close()
+        })
+        header.font = .preferredFont(forTextStyle: .headline)
+        header.numberOfLines = 2
+        header.text = track.flatMap { SoundCloudTrack.canonicalPage($0)?.lastPathComponent.replacingOccurrences(of: "-", with: " ") }
+        header.isHidden = header.text?.isEmpty != false
+        cover.isHidden = true
+        cover.contentMode = .scaleAspectFit
+        cover.heightAnchor.constraint(equalToConstant: 140).isActive = true
+        var soundCloudStyle = UIButton.Configuration.tinted()
+        soundCloudStyle.title = "Open SoundCloud"
+        soundCloudStyle.image = UIImage(systemName: "globe")
+        soundCloudStyle.imagePadding = 8
+        soundCloudButton.configuration = soundCloudStyle
+        soundCloudButton.isHidden = track == nil
+        soundCloudButton.addAction(UIAction { [weak self] _ in self?.openSoundCloud() }, for: .touchUpInside)
+        importButton.configuration = .tinted()
+        importButton.configuration?.title = "Import Audio from Files"
+        importButton.addAction(UIAction { [weak self] _ in self?.importAudio() }, for: .touchUpInside)
+        formatButton.configuration = .tinted()
+        formatButton.configuration?.image = UIImage(systemName: "chevron.down")
+        formatButton.configuration?.imagePlacement = .trailing
+        formatButton.configuration?.imagePadding = 12
+        formatButton.showsMenuAsPrimaryAction = true
+        formatButton.accessibilityIdentifier = "KimikoAudioFormat"
+        includeCover.isOn = true
+        includeCover.accessibilityLabel = "Include cover art"
+        let coverLabel = UILabel()
+        coverLabel.text = "Include cover art"
+        coverLabel.font = .preferredFont(forTextStyle: .body)
+        let coverControls = UIStackView(arrangedSubviews: [coverLabel, includeCover])
+        coverControls.alignment = .center
+        status.font = .preferredFont(forTextStyle: .footnote)
+        status.numberOfLines = 0
+        status.textColor = .secondaryLabel
+        status.text = track == nil ? "Choose an audio file." : "Choose Download file on the SoundCloud track."
+        saveButton.configuration = .filled()
+        saveButton.configuration?.title = "Save to Files"
+        saveButton.configuration?.image = UIImage(systemName: "folder")
+        saveButton.configuration?.imagePadding = 8
+        saveButton.addAction(UIAction { [weak self] _ in self?.save() }, for: .touchUpInside)
+        let scroll = UIScrollView()
+        let stack = UIStackView(arrangedSubviews: [header, cover, soundCloudButton, importButton,
+                                                   formatButton, coverControls, saveButton, status])
+        stack.axis = .vertical
+        stack.spacing = 14
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+        scroll.addSubview(stack)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -20),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
+        ])
+        configureFormat()
+        updateSaveButton()
+    }
+
+    private func configureFormat() {
+        formatButton.configuration?.title = format.rawValue
+        formatButton.menu = UIMenu(title: "Audio format", children: AudioExportFormat.allCases.map { option in
+            UIAction(title: option.rawValue, state: option == format ? .on : .off) { [weak self] _ in
+                self?.format = option
+                self?.configureFormat()
+            }
+        })
+    }
+
+    private func updateSaveButton() {
+        let ready = work == nil
+        saveButton.isEnabled = source != nil && ready
+        formatButton.isEnabled = ready
+        includeCover.isEnabled = ready
+        importButton.isEnabled = ready
+        soundCloudButton.isEnabled = ready
+    }
+
+    private func openSoundCloud() {
+        guard let track, SoundCloudTrack.accepts(track) else { return }
+        let page = SoundCloudDownloadViewController(url: track) { [weak self] file, details in
+            guard let self else { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()); return }
+            self.receive(file, details: details)
+        }
+        let sheet = UINavigationController(rootViewController: page)
+        sheet.isModalInPresentation = true
+        present(sheet, animated: true)
+    }
+
+    private func importAudio() {
+        let types = [UTType.audio, UTType(filenameExtension: "ogg"), UTType(filenameExtension: "flac")].compactMap { $0 }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if exportingFiles {
+            exportingFiles = false
+            close()
+            return
+        }
+        guard let file = urls.first else { return }
+        work = Task { @MainActor [weak self] in
+            let transfer = Task.detached {
+                let access = file.startAccessingSecurityScopedResource()
+                defer { if access { file.stopAccessingSecurityScopedResource() } }
+                try AudioExport.checkSource(file)
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("KimikoAudioImport-" + UUID().uuidString)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+                do {
+                    let local = dir.appendingPathComponent(DownloadDiskStore.filename(file.lastPathComponent, mimeType: nil))
+                    try FileManager.default.copyItem(at: file, to: local)
+                    return local
+                } catch { try? FileManager.default.removeItem(at: dir); throw error }
+            }
+            do {
+                let local = try await transfer.value
+                guard let self, !Task.isCancelled else { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()); return }
+                self.receive(local, details: .init())
+            } catch {
+                if !Task.isCancelled { self?.status.text = error.localizedDescription }
+            }
+            self?.work = nil
+            self?.updateSaveButton()
+        }
+        updateSaveButton()
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        exportingFiles = false
+        discardExport()
+    }
+
+    private func receive(_ file: URL, details: SoundCloudDownloadViewController.Details) {
+        if let sourceDirectory { try? FileManager.default.removeItem(at: sourceDirectory) }
+        sourceDirectory = file.deletingLastPathComponent()
+        source = file
+        self.details = details
+        header.text = details.title ?? file.deletingPathExtension().lastPathComponent
+        header.isHidden = false
+        status.text = "Choose a format and save."
+        cover.image = nil
+        cover.isHidden = true
+        previewTask?.cancel()
+        if let artwork = details.cover {
+            previewTask = Task { @MainActor [weak self] in
+                let image = await MediaPreviewLoader.shared.image(for: artwork)
+                guard !Task.isCancelled, let self, self.source == file else { return }
+                self.cover.image = image
+                self.cover.isHidden = image == nil
+            }
+        }
+        updateSaveButton()
+    }
+
+    private func save() {
+        guard work == nil, let source else { return }
+        discardExport()
+        let format = format
+        let details = details
+        let includeArtwork = includeCover.isOn
+        status.text = format == .original ? "Preparing the original…" : "Converting to \(format.rawValue)…"
+        work = Task { @MainActor [weak self] in
+            do {
+                let output = try await AudioExport.export(source, format: format, title: details.title,
+                    artist: nil, cover: details.cover, includeArtwork: includeArtwork)
+                guard let self, !Task.isCancelled else { try? FileManager.default.removeItem(at: output.directory); return }
+                self.export = output
+                self.exportingFiles = true
+                self.status.text = includeArtwork && !output.includedCover ? "Audio ready. No cover art found." : "Ready to save."
+                let picker = UIDocumentPickerViewController(forExporting: output.files, asCopy: true)
+                picker.delegate = self
+                self.present(picker, animated: true)
+            } catch {
+                if !Task.isCancelled { self?.status.text = error.localizedDescription }
+            }
+            self?.work = nil
+            self?.updateSaveButton()
+        }
+        updateSaveButton()
+    }
+
+    private func discardExport() {
+        if let export { try? FileManager.default.removeItem(at: export.directory) }
+        export = nil
+    }
+
+    private func close() {
+        work?.cancel()
+        previewTask?.cancel()
+        discardExport()
+        let container = (navigationController as UIViewController?) ?? self
+        container.presentingViewController?.dismiss(animated: true, completion: finished)
+    }
+}

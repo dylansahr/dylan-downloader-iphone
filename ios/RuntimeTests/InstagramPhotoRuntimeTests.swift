@@ -17,6 +17,14 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         let generic = "https://media.example.test/picture.avif?sig=unchanged%2Bvalue"
         let pasted = try await SharedBrowserInput.pastedLink(from: [NSItemProvider(item: generic as NSString, typeIdentifier: UTType.plainText.identifier)])
         XCTAssertEqual(pasted.absoluteString, generic)
+        let copiedPost = "https://www.instagram.com/p/ExactPost/?fqnt=fixture"
+        let both = NSItemProvider()
+        both.registerItem(forTypeIdentifier: UTType.url.identifier) { callback, _, _ in
+            callback?(URL(string: "https://www.instagram.com/p/OtherPost/")! as NSURL, nil)
+        }
+        both.registerItem(forTypeIdentifier: UTType.plainText.identifier) { callback, _, _ in callback?(copiedPost as NSString, nil) }
+        let copied = try await SharedBrowserInput.pastedLink(from: [both])
+        XCTAssertEqual(copied, try MediaDiscovery.inputURL(copiedPost))
         let ambiguous = NSItemProvider(item: (source + " " + generic) as NSString, typeIdentifier: UTType.plainText.identifier)
         do { _ = try await SharedBrowserInput.pastedLink(from: [ambiguous]); XCTFail("Paste must not choose between different links.") }
         catch SharedBrowserInput.InputError.tooManyItems {}
@@ -59,7 +67,7 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         XCTAssertEqual(bar.selectedItem?.title, "Add link")
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Kimiko’s\u{2002}Downloader")
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleSpokenName") as? String, "Kimiko’s Downloader")
-        report("app-paste-and-navigation", ["pasteUsesDeliveredProviders": true, "mainTabs": ["Add link", "Downloads"],
+        report("app-paste-and-navigation", ["pasteUsesDeliveredProviders": true, "pasteMatchesVisibleCopiedText": true, "mainTabs": ["Add link", "Downloads"],
             "addTabKeptAfterSave": true, "localizedVisibleSpacePackaged": true, "physicalHomeScreenAppearanceTested": false])
     }
 

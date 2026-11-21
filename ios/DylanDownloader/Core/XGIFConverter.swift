@@ -146,12 +146,32 @@ enum XGIFConverter {
     private static func frameImage(_ buffer: CVPixelBuffer, transform: CGAffineTransform,
                                    bounds: CGRect, colorSpace: CGColorSpace) throws -> CGImage {
         guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { throw ConversionError.decodeFailed }
-        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
+        let (size, overflow) = rowBytes.multipliedReportingOverflow(by: height)
+        guard !overflow, size > 0, rowBytes >= 4 * width,
+              let base = CVPixelBufferGetBaseAddress(buffer) else {
+            CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
+            throw ConversionError.decodeFailed
+        }
+        // Borrow the decoder's BGRA frame. CoreGraphics retains and unlocks
+        // it with the data provider, so no full-frame CGContext snapshot is
+        // needed before the local palette encoder consumes the pixels.
+        let owner = Unmanaged.passRetained(buffer)
+        guard let provider = CGDataProvider(dataInfo: owner.toOpaque(), data: base, size: size,
+                                            releaseData: { pointer, _, _ in
+            guard let pointer else { return }
+            let frame = Unmanaged<CVPixelBuffer>.fromOpaque(pointer).takeRetainedValue()
+            CVPixelBufferUnlockBaseAddress(frame, .readOnly)
+        }) else {
+            owner.release()
+            CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
+            throw ConversionError.decodeFailed
+        }
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
-        guard let context = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height,
-                bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
-                space: colorSpace, bitmapInfo: info), let image = context.makeImage() else {
+        guard let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                 bytesPerRow: rowBytes, space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: info),
+                                 provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else {
             throw ConversionError.decodeFailed
         }
         if transform.isIdentity { return image }

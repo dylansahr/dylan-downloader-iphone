@@ -11,7 +11,7 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE_DIRECTORIES = ("KimikoCapture",
+SOURCE_DIRECTORIES = ("KimikoCapture", "AudioCodecs",
     "DylanDownloader", "DylanDownloaderSafari", "RuntimeTests", "RuntimeSupport", "PermissionUITests",
     "Tests", "resources", "scripts",
 )

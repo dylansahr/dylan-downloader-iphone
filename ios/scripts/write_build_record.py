@@ -146,18 +146,23 @@ def release_fixture_evidence(directory):
         "x-resource-scope-reject": {"unrelatedRejected": True, "untrustedRejected": True, "childPlaylistsRejected": True, "partialMP4Rejected": True},
         "x-direct-source-minimal-read": {"directSourcePreserved": True, "timelineNotRead": True},
         "share-empty-close-complete": {"freshInvocations": 2, "completedOncePerInvocation": True, "photosSavesClaimed": 0, "controllersReleased": True, "physicalSafariShareSheetTested": False},
-        "app-paste-and-navigation": {"pasteUsesDeliveredProviders": True, "mainTabs": ["Add link", "Downloads"], "addTabKeptAfterSave": True, "localizedVisibleSpacePackaged": True, "physicalHomeScreenAppearanceTested": False},
+        "app-paste-and-navigation": {"pasteUsesDeliveredProviders": True, "pasteMatchesVisibleCopiedText": True, "mainTabs": ["Add link", "Downloads"], "addTabKeptAfterSave": True, "localizedVisibleSpacePackaged": True, "physicalHomeScreenAppearanceTested": False},
+        "audio-format-export": {"originalBytesUnchanged": True, "formats": ["wav", "mp3", "ogg", "flac", "m4a", "m4a", "wav", "aiff"],
+                                "allContainersVerified": True},
         "instagram-reel-metadata": {"exactReelMatched": True, "videoBeforePlayback": True, "coverIgnored": True, "signedURLUnchanged": True},
         "instagram-reel-photos": {"exactReelMatched": True, "MP4BytesUnchanged": True, "photosSaved": True, "closedAfterPhotosSuccess": True},
         "instagram-full-frame-safari": {"width": 1440, "height": 1920, "squarePreviewRejected": True, "signedURLUnchanged": True, "nonMediaTextOmitted": True},
         "photos-webp-full-frame": {"width": 16, "height": 24, "sourceBytesPreserved": True, "convertedToPNG": True, "pngFilenameVerified": True},
         "photos-avif-share-png": {"width": 16, "height": 24, "pngResourceVerified": True, "exactPhotoLookup": True, "closedAfterPhotosSuccess": True, "alphaPreserved": True},
         "photos-png-conversion-policy": {"otherStillFormatConverted": True, "animationNotFlattened": True, "brokenInputRejected": True, "originalsUnchanged": True},
-        "share-batch-gif": {"selectedItems": 2, "GIFAssets": 2, "framesPerGIF": 24, "unselectedRequests": 0, "closedAfterAllSaves": True},
-        "share-batch-combined-retry": {"selectedItems": 3, "separateAssets": 6, "originalsSavedOnce": True, "earlierItemsNotRepeated": True, "remainingPairsContinued": True, "closedAfterAllSaves": True},
+        "share-batch-gif": {"selectedItems": 2, "GIFAssets": 2, "framesPerGIF": 24, "unselectedRequests": 0, "closedAfterAllSaves": True,
+                            "recognizedAnimationsSaveAsGIFByDefault": True},
+        "share-batch-combined-retry": {"selectedItems": 3, "separateAssets": 6, "originalsSavedOnce": True, "earlierItemsNotRepeated": True, "remainingPairsContinued": True, "closedAfterAllSaves": True,
+                                       "nextVideoStartsBeforeGIFConversion": True},
         "share-batch-gif-originals": {"selectedItems": 3, "originalGIFsUnchanged": 2, "convertedVideos": 1, "allAssetsAnimated": True, "closedAfterAllSaves": True},
         "share-batch-gif-cancel": {"savedItems": 1, "nextTransferStopped": True, "alreadySavedNotRepeated": True, "completedOnce": True},
-        "app-batch-gif": {"savedItems": 3, "convertedVideos": 2, "originalGIFNotReconverted": True, "allPhotosSavesSucceeded": True},
+        "app-batch-gif": {"savedItems": 3, "convertedVideos": 2, "originalGIFNotReconverted": True, "allPhotosSavesSucceeded": True,
+                          "recognizedAnimationAutoConverted": True},
         "share-batch-originals": {"itemsSaved": 2, "videoBytesUnchanged": True, "gifBytesUnchanged": True, "singleInvocation": True, "completedOnce": True},
         "share-batch-retry": {"savedItems": 2, "firstRequests": 1, "secondRequests": 2, "alreadySavedNotRepeated": True},
         "share-batch-cancel": {"savedItems": 1, "activeTransferStopped": True, "temporaryFilesRemoved": True, "completedOnce": True},
@@ -318,7 +323,7 @@ def local_evidence(run_directory, root):
     driver = json.loads((runtime / "driver-summary.json").read_text())
     native_log_path = runtime / "xcodebuild-browser-runtime.log"
     native_text = native_log_path.read_text(errors="replace")
-    native_summary = source_manifest.xctest_summary(native_text, 156, "native runtime")
+    native_summary = source_manifest.xctest_summary(native_text, 157, "native runtime")
     require_fields(driver, {
         "runID": manifest["runID"], "sourceTreeSHA256": manifest["sourceTreeSHA256"],
         "logSHA256": file_digest(native_log_path), "testSummary": native_summary,
@@ -348,7 +353,7 @@ def local_evidence(run_directory, root):
 
     verify_log = run_directory / "verify.log"
     verify_text = verify_log.read_text(errors="replace")
-    portable_summary = source_manifest.xctest_summary(verify_text, 215, "portable core")
+    portable_summary = source_manifest.xctest_summary(verify_text, 218, "portable core")
     if verify_text.count("** BUILD SUCCEEDED **") != 2:
         raise ValueError("Both the simulator and device compilation results are required in the current verification log.")
     return manifest, native_summary, portable_summary

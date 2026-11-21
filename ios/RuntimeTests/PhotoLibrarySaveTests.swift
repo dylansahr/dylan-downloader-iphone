@@ -423,12 +423,15 @@ final class PhotoLibrarySaveTests: XCTestCase {
             let deadline = Date().addingTimeInterval(20)
             while (gif.isHidden || !gif.isEnabled), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertFalse(gif.isHidden); XCTAssertTrue(gif.isEnabled)
-            XCTAssertEqual(gif.configuration?.title, "GIF")
+            XCTAssertEqual(gif.configuration?.title, animation ? "Video" : "GIF")
             if animation {
-                XCTAssertEqual(try shareButton("SafariDownloadPrimary", in: controller.view).configuration?.title, "Video")
+                let mainButton = try shareButton("SafariDownloadPrimary", in: controller.view)
+                XCTAssertEqual(mainButton.configuration?.title, "Save GIF")
                 XCTAssertEqual(try shareButton("SafariSaveVideoAndGIF", in: controller.view).configuration?.title, "Video + GIF")
+                mainButton.sendActions(for: .touchUpInside)
+            } else {
+                gif.sendActions(for: .touchUpInside)
             }
-            gif.sendActions(for: .touchUpInside)
             let done = try shareButton("SafariDownloadClose", in: controller.view)
             while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertEqual(done.configuration?.title, "Done", "The GIF save must finish successfully before automatic dismissal.")
@@ -664,8 +667,11 @@ final class PhotoLibrarySaveTests: XCTestCase {
         try await selectBatch([0, 1], in: controller)
         let gif = try shareButton("SafariSaveAsGIF", in: controller.view)
         XCTAssertTrue(gif.isEnabled)
+        XCTAssertEqual(gif.configuration?.title, "Video")
         XCTAssertTrue(try shareButton("SafariSaveVideoAndGIF", in: controller.view).isEnabled)
-        gif.sendActions(for: .touchUpInside)
+        let primary = try shareButton("SafariDownloadPrimary", in: controller.view)
+        XCTAssertEqual(primary.configuration?.title, "Save GIFs")
+        primary.sendActions(for: .touchUpInside)
         try await waitForBatchCompletion(ending)
         XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, 2)
         for identifier in controller.fixtureSavedPhotoIdentifiers {
@@ -677,7 +683,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let requests = HLSFixtureURLProtocol.requests(for: tag)
         XCTAssertEqual(requests.count, 2)
         XCTAssertFalse(requests.contains { $0.url == urls[2] || $0.url?.pathExtension == "jpg" })
-        report("share-batch-gif", ["selectedItems": 2, "GIFAssets": 2, "framesPerGIF": 24,
+        report("share-batch-gif", ["selectedItems": 2, "GIFAssets": 2, "framesPerGIF": 24, "recognizedAnimationsSaveAsGIFByDefault": true,
             "unselectedRequests": 0, "closedAfterAllSaves": true])
     }
 
@@ -694,6 +700,13 @@ final class PhotoLibrarySaveTests: XCTestCase {
         var originals = 0
         var blocker: URL?
         controller.fixtureSaveOriginal = { file in
+            if originals == 0 {
+                let until = Date().addingTimeInterval(5)
+                while !HLSFixtureURLProtocol.requests(for: tag).contains(where: { $0.url == urls[1] }), Date() < until {
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+                XCTAssertTrue(HLSFixtureURLProtocol.requests(for: tag).contains { $0.url == urls[1] })
+            }
             let id = try await PhotoLibrarySaver.save(file)
             originals += 1
             if originals == 2 {
@@ -724,7 +737,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
             else { XCTAssertEqual(CGImageSourceGetCount(try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))), 24) }
         }
         for url in urls { XCTAssertEqual(HLSFixtureURLProtocol.requests(for: tag).filter { $0.url == url }.count, 1) }
-        report("share-batch-combined-retry", ["selectedItems": 3, "separateAssets": 6,
+        report("share-batch-combined-retry", ["selectedItems": 3, "separateAssets": 6, "nextVideoStartsBeforeGIFConversion": true,
             "originalsSavedOnce": true, "earlierItemsNotRepeated": true, "remainingPairsContinued": true, "closedAfterAllSaves": true])
     }
 
@@ -777,7 +790,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
             HLSFixtureURLProtocol.register(.data(i == 2 ? gif : video, status: 200,
                 headers: ["Content-Type": i == 2 ? "image/gif" : "video/mp4"]), for: url)
             store.enqueue(MediaCandidate(url: url, title: "Animation", kind: i == 2 ? .image : .video,
-                mimeType: i == 2 ? "image/gif" : "video/mp4"), asGIF: true)
+                mimeType: i == 2 ? "image/gif" : "video/mp4", animated: i == 0), asGIF: i == 0 ? nil : true)
         }
         let deadline = Date().addingTimeInterval(40)
         while store.items.filter({ $0.savedToPhotos == true }).count != 3, Date() < deadline {
@@ -789,7 +802,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         XCTAssertEqual(store.items.filter { $0.convertToGIF == true }.count, 2)
         XCTAssertEqual(store.items.first(where: { $0.candidate.url == urls[2] })?.convertToGIF, false)
         for url in urls { XCTAssertEqual(HLSFixtureURLProtocol.requests(for: tag).filter { $0.url == url }.count, 1) }
-        report("app-batch-gif", ["savedItems": 3, "convertedVideos": 2,
+        report("app-batch-gif", ["savedItems": 3, "convertedVideos": 2, "recognizedAnimationAutoConverted": true,
             "originalGIFNotReconverted": true, "allPhotosSavesSucceeded": true])
     }
 

@@ -125,6 +125,67 @@ enum InstagramPostDiscovery {
         return url
     }
 
+    /// Use the same exact public post for a field entry and a shared tracking link.
+    static func lookupURL(for url: URL) -> URL {
+        guard let id = postID(for: url),
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        let tracking: Set<String> = ["fqnt", "igsh", "igshid", "utm_source", "utm_medium", "utm_campaign",
+                                     "utm_term", "utm_content"]
+        guard (parts.queryItems ?? []).allSatisfy({ tracking.contains($0.name) }) else { return url }
+        return URL(string: "https://www.instagram.com/p/" + id + "/") ?? url
+    }
+
+    static func embedURL(for post: URL) -> URL? {
+        let page = lookupURL(for: post)
+        guard postID(for: page) != nil, page.query == nil, page.host == "www.instagram.com" else { return nil }
+        return page.appendingPathComponent("embed", isDirectory: true)
+    }
+
+    /// Instagram's public single-photo embed carries a separate uncropped
+    /// image. Require both exact post links and disregard avatars, carousel
+    /// covers, video posters and an embed from another post.
+    static func embeddedPhoto(in html: String, from responseURL: URL, for post: URL) -> MediaCandidate? {
+        guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes, let embed = embedURL(for: post),
+              responseURL == embed, let id = postID(for: post) else { return nil }
+        let page = lookupURL(for: post)
+        func matchesPost(_ raw: String?) -> Bool {
+            guard let raw, let resolved = URL(string: raw, relativeTo: page)?.absoluteURL else { return false }
+            return postID(for: resolved) == id
+        }
+        func containsClass(_ name: String, in attributes: [String: String]) -> Bool {
+            attributes["class"]?.split(whereSeparator: \.isWhitespace).contains(Substring(name)) == true
+        }
+        let markup = html.replacingOccurrences(of: #"(?is)<!--.*?-->|<script\b[^>]*>.*?</script\s*>"#,
+                                               with: "", options: .regularExpression)
+        guard let divs = try? NSRegularExpression(pattern: #"(?i)<div\b([^>]*\bdata-media-type\s*=[^>]*)>"#),
+              let anchors = try? NSRegularExpression(pattern: #"(?is)<a\b([^>]*)>(.*?)</a\s*>"#),
+              let images = try? NSRegularExpression(pattern: #"(?i)<img\b([^>]*)>"#) else { return nil }
+        let bounds = NSRange(markup.startIndex..., in: markup)
+        let roots = divs.matches(in: markup, range: bounds).compactMap { match -> [String: String]? in
+            guard let attrs = Range(match.range(at: 1), in: markup) else { return nil }
+            let value = MediaDiscovery.htmlAttributes(String(markup[attrs]))
+            return containsClass("Embed", in: value) ? value : nil
+        }
+        guard roots.count == 1, roots[0]["data-media-type"] == "GraphImage",
+              matchesPost(roots[0]["data-permalink"]) else { return nil }
+        let urls = anchors.matches(in: markup, range: bounds).flatMap { match -> [URL] in
+            guard let attrs = Range(match.range(at: 1), in: markup),
+                  let contents = Range(match.range(at: 2), in: markup) else { return [] }
+            let anchor = MediaDiscovery.htmlAttributes(String(markup[attrs]))
+            guard containsClass("EmbeddedMedia", in: anchor), matchesPost(anchor["href"]) else { return [] }
+            let body = String(markup[contents])
+            return images.matches(in: body, range: NSRange(body.startIndex..., in: body)).compactMap { image in
+                guard let attrs = Range(image.range(at: 1), in: body) else { return nil }
+                let photo = MediaDiscovery.htmlAttributes(String(body[attrs]))
+                guard containsClass("EmbeddedMediaImage", in: photo), let raw = photo["src"],
+                      let url = trustedURL(raw), !isCropped(url), MediaDiscovery.kind(for: url) == .image else { return nil }
+                return url
+            }
+        }
+        guard urls.count == 1, let photo = urls.first else { return nil }
+        return MediaCandidate(url: photo, title: "Instagram photo", kind: .image, sourcePageURL: page, previewURL: photo)
+    }
+
     private static func number(_ value: Any?) -> Int? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
               number.doubleValue.isFinite, number.doubleValue == Double(number.intValue),

@@ -19,14 +19,14 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var savedCandidateIndices: Set<Int> = []
     private var batchIndices: [Int] = []
     private var batchActive = false
-    private enum BatchFormat: Equatable { case original, gif, both }
-    private var batchFormat: BatchFormat = .original
-    private struct PrefetchedPhoto: Sendable {
+    private enum BatchFormat: Equatable { case automatic, original, gif, both }
+    private var batchFormat: BatchFormat = .automatic
+    private struct PrefetchedDownload: Sendable {
         let id: UUID
         let transfer: SafariDownloadTransfer
         var result: Result<SafariDownloadedFile, Error>?
     }
-    private var prefetchedPhotos: [Int: PrefetchedPhoto] = [:]
+    private var prefetchedDownloads: [Int: PrefetchedDownload] = [:]
     private var recoveryAttempts = 0
     private var lookup: Task<Void, Never>?
     private var lookupID: UUID?
@@ -54,6 +54,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var artworkBrowser: ShareArtworkBrowserViewController?
     private var artworkBrowserID: UUID?
     private var pendingArtworkBrowser = false
+    private var pendingAudioTrack: URL?
     private var hasAppeared = false
 
     #if DYLAN_SHARE_RUNTIME_TESTS
@@ -119,6 +120,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         if presentationController?.delegate == nil { presentationController?.delegate = self }
         presentPendingPostBrowser()
         presentPendingArtworkBrowser()
+        presentPendingAudioTrack()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -147,7 +149,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         sizeTask?.cancel()
         photoSave?.cancel()
         transfer?.cleanup()
-        for photo in prefetchedPhotos.values { photo.transfer.cleanup() }
+        for photo in prefetchedDownloads.values { photo.transfer.cleanup() }
     }
 
     private func buildInterface() {
@@ -301,7 +303,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         transferID = nil
         transfer?.cleanup()
         transfer = nil
-        discardPrefetchedPhotos()
+        discardPrefetchedDownloads()
         file = nil
         if let receivedLocalFileDirectory { try? FileManager.default.removeItem(at: receivedLocalFileDirectory) }
         receivedLocalFileDirectory = nil
@@ -313,7 +315,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         savedCandidateIndices = []
         batchIndices = []
         batchActive = false
-        batchFormat = .original
+        batchFormat = .automatic
         recoveryAttempts = 0
         makeChoices([])
         show(.loading, message: "Reading your shared link or page…")
@@ -336,6 +338,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 case .page(let page):
                     self?.needsSafariFinalization = true
                     self?.inputURL = page.pageURL
+                    if SoundCloudTrack.accepts(page.pageURL) { self?.openAudioTrack(page.pageURL); return }
                     self?.sharedPostURL = XPostDiscovery.isPostURL(page.pageURL) ? page.pageURL : nil
                     self?.sharedArtworkURL = ShareArtworkBrowserViewController.recognizedPost(page.pageURL) ? page.pageURL : nil
                     self?.receivedLink = false
@@ -368,6 +371,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     self?.show(.ready, message: "Save the shared original unchanged, or choose the optional GIF conversion.")
                 case .link(let url):
                     self?.inputURL = url
+                    if SoundCloudTrack.accepts(url) { self?.openAudioTrack(url); return }
                     self?.receivedLink = true
                     self?.sharedPostURL = XPostDiscovery.isPostURL(url) ? url : nil
                     self?.sharedArtworkURL = ShareArtworkBrowserViewController.recognizedPost(url) ? url : nil
@@ -403,6 +407,21 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 self?.show(.empty, message: message)
             }
         }
+    }
+
+    private func openAudioTrack(_ url: URL) {
+        pendingAudioTrack = url
+        show(.browsing, message: "Preparing the SoundCloud track…")
+        presentPendingAudioTrack()
+    }
+
+    private func presentPendingAudioTrack() {
+        guard hasAppeared, !hasFinished, presentedViewController == nil, let track = pendingAudioTrack else { return }
+        pendingAudioTrack = nil
+        let audio = AudioExportViewController(track: track) { [weak self] in self?.finishExtension() }
+        let navigation = UINavigationController(rootViewController: audio)
+        navigation.isModalInPresentation = true
+        present(navigation, animated: true)
     }
 
     /// Public lookup remains the fast path. The separate persistent X view
@@ -544,7 +563,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private func receive(_ original: PageMediaResult) {
-        discardPrefetchedPhotos()
+        discardPrefetchedDownloads()
         if ShareArtworkBrowserViewController.recognizedPost(original.pageURL) {
             sharedArtworkURL = original.pageURL
         }
@@ -721,7 +740,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let remaining = remainingOriginalIndices
         batchButton.isHidden = !((stage == .choices || stage == .failed) && remaining.count > 1)
         batchButton.isEnabled = !working && !remaining.isEmpty
-        batchButton.configuration?.title = "Save all \(remaining.count) remaining originals to Photos"
+        batchButton.configuration?.title = "Save all \(remaining.count) to Photos"
         choices.isHidden = !(stage == .choices || stage == .empty || stage == .failed)
         recoveryLabel.isHidden = (!receivedLink && sharedPostURL == nil && sharedArtworkURL == nil) || (stage != .empty && stage != .failed)
         if sharedPostURL != nil {
@@ -742,11 +761,14 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let hasGIFChoice = selected.contains { $0.canSaveAsGIF }
         let readyGIF = stage == .ready && file != nil && selectedCandidate?.canSaveAsGIF == true
         let choosing = stage == .choices || stage == .failed
+        let automaticGIFs = !selected.isEmpty && selected.allSatisfy(\.savesAsGIFByDefault)
+        let originalAlternative = offersOriginalInsteadOfGIF
         primary.isEnabled = stage == .empty || (stage == .ready && !originalVideoSavedForGIF) || (stage == .savedPhotos && !remaining.isEmpty) ||
             (choosing && !selected.isEmpty && selected.allSatisfy { prefersPhotos($0) })
         gifButton.isHidden = !(choosing && hasGIFChoice || readyGIF)
+            || (choosing && automaticGIFs && !selected.contains(where: \.canConvertToGIF))
         gifButton.isEnabled = !working && (choosing && allGIFs || readyGIF)
-        gifButton.configuration?.title = "GIF"
+        gifButton.configuration?.title = originalAlternative ? (allVideos || stage == .ready ? "Video" : "Originals") : "GIF"
         gifButton.accessibilityHint = originalVideoSavedForGIF ? "Retry the GIF, then continue the selected batch without saving this video again." : "Save each selected animation as a GIF without audio."
         bothButton.configuration?.title = "Video + GIF"
         if stage == .choices, selected.count > 1 {
@@ -762,8 +784,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         extraActions.isHidden = ((choosing && hasGIFChoice && stage != .failed) || readyGIF) && lastSaveError == nil
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
             stage == .empty ? (sharedPostURL != nil ? "Open X in Kimiko" : sharedArtworkURL != nil ? "Open page in Kimiko" : "Check shared link again") : stage == .failed ? "Try download again" :
-            stage == .ready ? "Save original to Photos" : selected.count > 1 ? "Save selected to Photos" : (selected.first?.originalSaveTitle ?? "Save to Photos")
-        if (choosing && allVideos || stage == .ready && selectedCandidate?.canConvertToGIF == true) {
+            stage == .ready ? "Save original to Photos" : selected.count > 1 ? "Save selected to Photos" : (selected.first?.defaultSaveTitle ?? "Save to Photos")
+        if stage == .choices && automaticGIFs {
+            primary.configuration?.title = selected.count == 1 ? "Save GIF" : "Save GIFs"
+        } else if stage == .ready && originalAlternative {
+            primary.configuration?.title = "Save GIF"
+        } else if (stage == .choices && allVideos || stage == .ready && selectedCandidate?.canConvertToGIF == true) {
             primary.configuration?.title = "Video"
         }
         primary.configuration?.image = UIImage(systemName: stage == .empty && sharedPostURL != nil ? "person.crop.circle" : stage == .empty && sharedArtworkURL != nil ? "globe" : stage == .empty || stage == .failed ? "arrow.clockwise" : "arrow.down.to.line")
@@ -808,16 +834,24 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             return
         }
         if stage == .ready {
-            if !originalVideoSavedForGIF { batchFormat = .original; saveToPhotos() }
+            if !originalVideoSavedForGIF {
+                if offersOriginalInsteadOfGIF { saveAsGIFToPhotos() }
+                else { batchFormat = .original; saveToPhotos() }
+            }
             return
         }
         if stage == .choices || stage == .failed {
-            beginSelectedSave(.original)
+            beginSelectedSave(stage == .failed ? batchFormat : .automatic)
         }
     }
 
     @objc private func gifTapped() {
         guard !hasFinished else { return }
+        if offersOriginalInsteadOfGIF {
+            if stage == .ready { batchFormat = .original; saveToPhotos() }
+            else { beginSelectedSave(.original) }
+            return
+        }
         if stage == .ready {
             // A GIF retry after the paired video was saved keeps combined
             // mode for later items. Otherwise this button chooses GIF-only.
@@ -900,6 +934,14 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         remainingOriginalIndices.filter { selectedAssetIndices.contains($0) }
     }
 
+    private var offersOriginalInsteadOfGIF: Bool {
+        if stage == .ready {
+            return !originalVideoSavedForGIF && batchFormat != .original && selectedCandidate?.isVideoAnimation == true
+        }
+        let selected = selectedRemainingIndices.compactMap { result?.candidates[$0] }
+        return selected.contains(where: \.canConvertToGIF) && selected.allSatisfy(\.savesAsGIFByDefault)
+    }
+
     private func beginSelectedSave(_ format: BatchFormat) {
         beginSave(indices: selectedRemainingIndices, format: format)
     }
@@ -909,7 +951,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let candidates = indices.map { page.candidates[$0] }
         if format == .gif, !candidates.allSatisfy({ $0.canSaveAsGIF }) { return }
         if format == .both, !candidates.allSatisfy({ $0.canConvertToGIF }) { return }
-        discardPrefetchedPhotos(keeping: format == .original ? Set(indices) : [])
+        discardPrefetchedDownloads(keeping: Set(indices))
         batchIndices = indices
         batchActive = indices.count > 1
         batchFormat = format
@@ -918,13 +960,14 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private func startBatchDownload() {
-        let convert = batchFormat != .original && selectedCandidate?.canConvertToGIF == true
+        let convert = selectedCandidate?.canConvertToGIF == true
+            && (batchFormat == .automatic ? selectedCandidate?.isVideoAnimation == true : batchFormat != .original)
         startSelectedDownload(saveToPhotos: true, asGIF: convert, withOriginalVideo: batchFormat == .both)
     }
 
     @objc private func batchTapped() {
         selectedAssetIndices = Set(remainingOriginalIndices)
-        beginSave(indices: remainingOriginalIndices, format: .original)
+        beginSave(indices: remainingOriginalIndices, format: .automatic)
     }
 
     private func finishedSavingSelectedItem(message: String) {
@@ -954,7 +997,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         file = nil
         hasSavedToPhotos = false
         originalVideoSavedForGIF = false
-        let photo = prefetchedPhotos.removeValue(forKey: index)
+        let photo = prefetchedDownloads.removeValue(forKey: index)
         let operationID = photo?.id ?? UUID()
         transferID = operationID
         saveToPhotosWhenReady = saveToPhotos
@@ -981,7 +1024,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 completed(.failure(error), operationID: operationID)
             }
         }
-        startFollowingPhotoDownloads(after: index, in: page)
+        startFollowingDownloads(after: index, in: page)
     }
 
     private func makeDownload(_ candidate: MediaCandidate, at index: Int, id: UUID) throws -> SafariDownloadTransfer {
@@ -1002,33 +1045,38 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 guard let self, !self.hasFinished else { return }
                 if self.transferID == id {
                     self.completed(result, operationID: id)
-                } else if self.prefetchedPhotos[index]?.id == id {
-                    self.prefetchedPhotos[index]?.result = result
+                } else if self.prefetchedDownloads[index]?.id == id {
+                    self.prefetchedDownloads[index]?.result = result
                 }
             }
         })
     }
 
-    private func startFollowingPhotoDownloads(after index: Int, in page: PageMediaResult) {
-        func isStillPhoto(_ candidate: MediaCandidate) -> Bool {
-            candidate.kind == .image && !candidate.isAnimation && candidate.pixivAnimation == nil
+    private func startFollowingDownloads(after index: Int, in page: PageMediaResult) {
+        let kind = page.candidates[index].kind
+        func canPrefetch(_ candidate: MediaCandidate) -> Bool {
+            guard candidate.kind == kind else { return false }
+            return kind == .image && !candidate.isAnimation && candidate.pixivAnimation == nil
+                || kind == .video && MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream
         }
-        guard batchActive, batchFormat == .original, isStillPhoto(page.candidates[index]) else { return }
-        // Keep only a few photos on disk ahead of the ordered Photos saves.
+        guard batchActive, canPrefetch(page.candidates[index]) else { return }
+        // One video can download during a GIF conversion. Keep its bytes
+        // on disk and let the ordered save pipeline run a single encoder.
+        let aheadLimit = kind == .video ? 1 : DownloadPolicy.maximumConcurrentDownloads - 1
         let next = batchIndices.drop(while: { $0 != index }).dropFirst()
-        for position in next.prefix(while: { isStillPhoto(page.candidates[$0]) }) {
-            guard prefetchedPhotos.count < DownloadPolicy.maximumConcurrentDownloads - 1 else { break }
-            guard !savedCandidateIndices.contains(position), prefetchedPhotos[position] == nil else { continue }
+        for position in next.prefix(while: { canPrefetch(page.candidates[$0]) }) {
+            guard prefetchedDownloads.count < aheadLimit else { break }
+            guard !savedCandidateIndices.contains(position), prefetchedDownloads[position] == nil else { continue }
             let id = UUID()
             guard let transfer = try? makeDownload(page.candidates[position], at: position, id: id) else { break }
-            prefetchedPhotos[position] = PrefetchedPhoto(id: id, transfer: transfer, result: nil)
+            prefetchedDownloads[position] = PrefetchedDownload(id: id, transfer: transfer, result: nil)
             transfer.start()
         }
     }
 
-    private func discardPrefetchedPhotos(keeping retainedIndices: Set<Int> = []) {
-        for index in Array(prefetchedPhotos.keys) where !retainedIndices.contains(index) {
-            prefetchedPhotos.removeValue(forKey: index)?.transfer.cleanup()
+    private func discardPrefetchedDownloads(keeping retainedIndices: Set<Int> = []) {
+        for index in Array(prefetchedDownloads.keys) where !retainedIndices.contains(index) {
+            prefetchedDownloads.removeValue(forKey: index)?.transfer.cleanup()
         }
     }
 
@@ -1193,10 +1241,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         transferID = nil
         lookup?.cancel()
         lookup = nil
+        pendingAudioTrack = nil
         photoSave?.cancel()
         photoSave = nil
         releaseTemporaryMedia()
-        discardPrefetchedPhotos()
+        discardPrefetchedDownloads()
         updateControls()
         // Completing the Share request closes its UI, not a Photos save. The
         // saved state is reported separately above. Returning a user-cancelled

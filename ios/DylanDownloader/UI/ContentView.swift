@@ -71,6 +71,8 @@ private struct AddLinkView: View {
     @State private var inspectionTask: Task<Void, Never>?
     @State private var inspectionGeneration = UUID()
     @State private var showSafariHelp = false
+    @State private var showAudioExport = false
+    @State private var audioTrack: URL?
     @State private var pasteTask: Task<Void, Never>?
     @State private var isPasting = false
     @State private var recentJobIDs: Set<UUID> = []
@@ -109,6 +111,13 @@ private struct AddLinkView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 linkForm
+                Button {
+                    audioTrack = nil
+                    showAudioExport = true
+                } label: {
+                    Label("Convert Audio from Files", systemImage: "waveform")
+                }
+                .buttonStyle(DDSecondaryButtonStyle())
                 if !recentJobIDs.isEmpty {
                     let jobs = downloads.items.filter { recentJobIDs.contains($0.id) }
                     if !jobs.isEmpty, jobs.allSatisfy({ $0.savedToPhotos == true }) {
@@ -184,6 +193,7 @@ private struct AddLinkView: View {
         .sheet(isPresented: $showSafariHelp) {
             SafariDownloadHelp(pageURL: inspectedURL ?? (try? MediaDiscovery.inputURL(link)))
         }
+        .sheet(isPresented: $showAudioExport) { AudioExportSheet(track: audioTrack) }
         .onChange(of: link) { oldValue, newValue in
             guard oldValue != newValue, !isInspecting else { return }
             resetResults()
@@ -235,7 +245,8 @@ private struct AddLinkView: View {
                     .onSubmit { downloadLink() }
                 if candidates.isEmpty {
                     Button(action: downloadLink) {
-                        Label("Save to Photos", systemImage: "arrow.down.to.line")
+                        let isTrack = (try? MediaDiscovery.inputURL(link)).map(SoundCloudTrack.accepts) == true
+                        Label(isTrack ? "Open SoundCloud Track" : "Save to Photos", systemImage: isTrack ? "waveform" : "arrow.down.to.line")
                     }
                     .buttonStyle(DDPrimaryButtonStyle())
                     .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isInspecting || isPasting)
@@ -246,35 +257,31 @@ private struct AddLinkView: View {
     }
 
     private var results: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        let selected = selectedCandidates
+        let allGIF = !selected.isEmpty && selected.allSatisfy(\.savesAsGIFByDefault)
+        let allVideo = !selected.isEmpty && selected.allSatisfy(\.canConvertToGIF)
+        let title: String
+        if selected.isEmpty { title = "Choose a file above" }
+        else if selected.count == 1 { title = allVideo && !allGIF ? "Video" : selected[0].defaultSaveTitle }
+        else { title = allGIF ? "Save GIFs" : allVideo ? "Video" : "Save \(selected.count) to Photos" }
+        return VStack(alignment: .leading, spacing: 18) {
             CandidateSelectionList(candidates: candidates, selectedIDs: $selectedIDs)
-            if requiresVideoChoice && selectedCandidates.isEmpty {
+            if requiresVideoChoice && selected.isEmpty {
                 Text("Choose the clip you want. The page may list more than one.")
                     .font(.caption)
                     .foregroundStyle(DDTheme.muted)
             }
-            if !selectedCandidates.isEmpty, selectedCandidates.allSatisfy({ $0.canSaveAsGIF }) {
-                VStack(spacing: 10) {
-                    if selectedCandidates.contains(where: { $0.canConvertToGIF }) {
-                        Button(selectedCandidates.allSatisfy({ $0.canConvertToGIF }) ? "Video" : "Save originals") {
-                            queueCandidates(selectedCandidates)
-                        }.buttonStyle(DDPrimaryButtonStyle())
-                    }
-                    Button("GIF") { queueCandidates(selectedCandidates, asGIF: true) }
-                        .buttonStyle(DDSecondaryButtonStyle())
-                    if selectedCandidates.allSatisfy({ $0.canConvertToGIF }) {
-                        Button("Video + GIF") { queueCandidates(selectedCandidates, asGIF: true, withOriginalVideo: true) }
-                            .buttonStyle(DDSecondaryButtonStyle())
-                    }
-                }
-            } else {
-                Button {
-                    queueCandidates(selectedCandidates)
-                } label: {
-                    Label(selectedCandidates.isEmpty ? "Choose a file above" : (selectedCandidates.count == 1 ? selectedCandidates[0].originalSaveTitle : "Save \(selectedCandidates.count) to Photos"), systemImage: "arrow.down.to.line")
-                }
+            Button { queueCandidates(selected) } label: { Label(title, systemImage: "arrow.down.to.line") }
                 .buttonStyle(DDPrimaryButtonStyle())
-                .disabled(selectedCandidates.isEmpty)
+                .disabled(selected.isEmpty)
+            if selected.contains(where: \.canConvertToGIF), selected.allSatisfy(\.canSaveAsGIF) {
+                Button(allGIF ? (allVideo ? "Video" : "Save originals") : "GIF") {
+                    queueCandidates(selected, asGIF: !allGIF)
+                }.buttonStyle(DDSecondaryButtonStyle())
+            }
+            if allVideo {
+                Button("Video + GIF") { queueCandidates(selected, asGIF: true, withOriginalVideo: true) }
+                    .buttonStyle(DDSecondaryButtonStyle())
             }
 
         }
@@ -299,6 +306,12 @@ private struct AddLinkView: View {
         do { url = try MediaDiscovery.inputURL(link) }
         catch {
             errorMessage = error.localizedDescription
+            return
+        }
+        if SoundCloudTrack.accepts(url) {
+            resetResults()
+            audioTrack = url
+            showAudioExport = true
             return
         }
         inspectionTask?.cancel()
@@ -350,7 +363,7 @@ private struct AddLinkView: View {
         didInspect = false
     }
 
-    private func queueCandidates(_ chosen: [MediaCandidate], asGIF: Bool = false, withOriginalVideo: Bool = false) {
+    private func queueCandidates(_ chosen: [MediaCandidate], asGIF: Bool? = nil, withOriginalVideo: Bool = false) {
         guard !chosen.isEmpty else { return }
         cancelInspection()
         let previousIDs = Set(downloads.items.map(\.id))

@@ -20,6 +20,7 @@ python3 scripts/validate_project.py
 plutil -lint DylanDownloader/Info.plist DylanDownloaderSafari/Info.plist DylanDownloader/PrivacyInfo.xcprivacy DylanDownloader.xcodeproj/project.pbxproj
 xcodebuild -version
 xcrun swift --version
+bash scripts/prepare-audio-codecs.sh
 
 # Only portable Foundation core sources are in this package. The builds below
 # additionally type-check the real app and extension UIKit/WebKit/URLSession code.

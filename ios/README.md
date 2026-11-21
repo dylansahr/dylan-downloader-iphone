@@ -1,6 +1,6 @@
 # Kimiko’s Downloader native iOS project
 
-Source version **0.1.41 / build 42**. See the repository README for this update’s behavior and limits.
+Source version **0.1.42 / build 43**. See the repository README for this update’s behavior and limits.
 
 The app and Share extension share the bounded media-discovery and download code in `DylanDownloader/Core`. The visible artwork browser supplies only validated media metadata from the exact post. Native Ugoira conversion reads PNG/JPEG frames in metadata order, preserves representable timing and binary transparency, and checks the ZIP before producing a GIF. Unsupported archives, partial transparency, unsafe dimensions and unrepresentable timing produce clear errors.
 
