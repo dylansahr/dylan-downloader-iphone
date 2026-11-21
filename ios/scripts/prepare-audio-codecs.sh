@@ -16,7 +16,16 @@ fi
 mkdir -p "$out/sources"
 log="$out/compile.log"
 : > "$log"
-trap 'tail -n 45 "$log" >&2' ERR
+scratch=""
+cleanup() {
+    local status=$?
+    if [[ "$status" -ne 0 ]]; then
+        printf '%s\n' 'Audio codec preparation failed.' >&2
+        tail -n 55 "$log" >&2
+    fi
+    if [[ -n "$scratch" ]]; then rm -rf -- "$scratch"; fi
+}
+trap cleanup EXIT
 
 archive() {
     local file="$out/sources/$1"
@@ -35,9 +44,9 @@ archive lame_3.100.orig.tar.gz https://deb.debian.org/debian/pool/main/l/lame/la
     ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
 
 scratch="$(mktemp -d /tmp/kimiko-codecs.XXXXXX)"
-trap 'rm -rf -- "$scratch"' EXIT
 build() {
     local name="$1" compiler="$2" flags="$3" host="$4" sdk="$5"
+    printf 'Preparing audio encoders for %s.\n' "$name"
     local area="$scratch/$name" installed="$scratch/$name/installed"
     set --
     if [[ -n "$host" ]]; then
@@ -60,7 +69,12 @@ build() {
             esac
             CC="$compiler" CFLAGS="$flags -O2 -fPIC" CPPFLAGS="-I$installed/include" \
                 LDFLAGS="$flags -L$installed/lib" PKG_CONFIG_PATH="$installed/lib/pkgconfig" \
-                ./configure "--prefix=$installed" --disable-shared --enable-static "$@"
+                ./configure "--prefix=$installed" --disable-shared --enable-static "$@" || {
+                    if [[ -f config.log ]]; then
+                        rg 'error:|failed to compile' config.log || true
+                    fi
+                    exit 1
+                }
             make -j 4
             make install
         ) >> "$log" 2>&1
