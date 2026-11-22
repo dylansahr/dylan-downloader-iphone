@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "DylanDownloader"
 EXTENSION = ROOT / "DylanDownloaderSafari"
 PROJECT = ROOT / "DylanDownloader.xcodeproj"
-VERSION = "0.1.44"
-BUILD = "45"
+VERSION = "0.1.45"
+BUILD = "46"
 SHARED_SCRIPT = "DylanDownloader/Resources/SafariMedia.js"
 CAPTURE_SCRIPT = "KimikoCapture/Resources/KimikoCapture.js"
 CAPTURE_SOURCES = ["KimikoCapture/SafariWebExtensionHandler.swift"]
@@ -48,6 +48,8 @@ EXTENSION_CORE_SOURCES = [
     "DylanDownloader/Core/MediaDiscovery.swift",
     "DylanDownloader/Core/XPostDiscovery.swift",
     "DylanDownloader/Core/YouTubeDiscovery.swift",
+    "DylanDownloader/Core/RedditPostDiscovery.swift",
+    "DylanDownloader/Core/RedditDASHVideo.swift",
     "DylanDownloader/Core/DownloadStorage.swift",
     "DylanDownloader/Core/PageMediaDiscovery.swift",
     "DylanDownloader/Core/SharedLinkDiscovery.swift",

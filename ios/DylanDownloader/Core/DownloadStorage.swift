@@ -294,6 +294,9 @@ struct DownloadDiskStore {
     /// HLS has a playlist rather than an original complete-file name. Preserve
     /// a descriptive playlist stem; use the exact post ID for generic names.
     static func assembledVideoFilename(for candidate: MediaCandidate) -> String {
+        if let id = candidate.sourcePageURL.flatMap(RedditPostDiscovery.postID(for:)) {
+            return "Reddit-" + id + ".mp4"
+        }
         if let id = candidate.sourcePageURL.flatMap(YouTubeDiscovery.videoID(for:)) {
             return "YouTube-" + id + ".mp4"
         }

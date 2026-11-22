@@ -586,8 +586,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             selectedIndex = index
             selectedAssetIndices = [index]
         }
-        let hasHLS = page.candidates.contains(where: HLSDownloadPolicy.canDownload)
-        let explanation = hasHLS
+        let hasStream = page.candidates.contains { $0.canAssembleVideo }
+        let explanation = hasStream
             ? "Found this post’s video stream. Download will check its format and assemble the exposed video and audio into an MP4. Keep this screen open."
             : page.explanation
         show(downloadable.isEmpty ? .empty : .choices, message: explanation)
@@ -625,7 +625,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private func canDownload(_ candidate: MediaCandidate) -> Bool {
-        candidate.kind != .stream || HLSDownloadPolicy.canDownload(candidate)
+        candidate.isDownloadable
     }
 
     private func makeChoices(_ candidates: [MediaCandidate]) {
@@ -660,7 +660,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private func detail(for candidate: MediaCandidate, index: Int) -> String {
-        let format = HLSDownloadPolicy.canDownload(candidate) ? "HLS · Assemble as MP4"
+        let format = RedditPostDiscovery.canDownloadVideo(candidate) ? "Assemble as MP4"
+            : HLSDownloadPolicy.canDownload(candidate) ? "HLS · Assemble as MP4"
             : candidate.kind == .stream ? "Unsupported playback stream"
             : XPostDiscovery.isGIFVideoURL(candidate.url) ? "MP4 animation" : candidate.formatLabel
         let isVideo = candidate.kind == .video || candidate.kind == .stream
@@ -912,7 +913,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private func prefersPhotos(_ candidate: MediaCandidate) -> Bool {
-        if HLSDownloadPolicy.canDownload(candidate) || PhotoLibrarySaver.canSave(candidate.url) { return true }
+        if candidate.canAssembleVideo || PhotoLibrarySaver.canSave(candidate.url) { return true }
         // An opaque CDN path can still be a valid video. Its actual file
         // signature/type is checked before Photos is offered after download.
         return (candidate.kind == .video || candidate.kind == .image)
@@ -1006,10 +1007,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         lastReceivedBytes = 0
         progressView.progress = 0
         progressLabel.text = "Starting…"
-        let isHLS = HLSDownloadPolicy.canDownload(page.candidates[index])
+        let assemblesVideo = page.candidates[index].canAssembleVideo
         show(.downloading, message: page.candidates[index].pixivAnimation != nil
              ? "Downloading the animation frames and creating a GIF. Keep this screen open until it is ready to save."
-             : isHLS
+             : assemblesVideo
              ? "Downloading and assembling the video without reducing its quality. Keep this screen open until it is ready to save."
              : "Downloading the source file. Keep this screen open until it is ready to save.")
         if let photo {

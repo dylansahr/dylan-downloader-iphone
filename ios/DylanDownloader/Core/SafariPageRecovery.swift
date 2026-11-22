@@ -16,6 +16,7 @@ enum SafariPageRecovery {
         lookup: @Sendable (URL) async throws -> PageMediaResult = { try await SharedLinkDiscovery.inspect($0) }
     ) async throws -> PageMediaResult {
         try Task.checkCancellation()
+        if RedditPostDiscovery.isWebsiteURL(page.pageURL) { return try await lookup(page.pageURL) }
         guard needsPublicVideoLookup(page), let postID = XPostDiscovery.postID(for: page.pageURL) else { return page }
         do {
             let found = try await lookup(page.pageURL)

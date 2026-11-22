@@ -110,7 +110,7 @@ final class DownloadStore: ObservableObject {
             notice = YouTubeDiscoveryError.unsupportedPlayback.localizedDescription
             return
         }
-        guard (candidate.kind != .stream && MediaDiscovery.kind(for: url, mimeType: candidate.mimeType) != .stream) || HLSDownloadPolicy.canDownload(candidate) else {
+        guard (candidate.kind != .stream && MediaDiscovery.kind(for: url, mimeType: candidate.mimeType) != .stream) || candidate.canAssembleVideo else {
             notice = DownloaderError.unsupportedStream.localizedDescription; return
         }
         guard items.count < DownloadPolicy.maximumRecords else {
@@ -360,7 +360,7 @@ final class DownloadStore: ObservableObject {
                 _ = persist()
                 continue
             }
-            if item.candidate.pixivAnimation != nil || item.candidate.youTubeTracks != nil || HLSDownloadPolicy.canDownload(item.candidate) {
+            if item.candidate.pixivAnimation != nil || item.candidate.youTubeTracks != nil || item.candidate.canAssembleVideo {
                 startStream(item)
                 continue
             }

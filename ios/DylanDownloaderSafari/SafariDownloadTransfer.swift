@@ -37,7 +37,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
          completion: @escaping @Sendable (Result<SafariDownloadedFile, Error>) -> Void) throws {
         _ = try MediaDiscovery.validatedURL(candidate.url.absoluteString)
         let isStream = candidate.kind == .stream || MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) == .stream
-        guard !isStream || HLSDownloadPolicy.canDownload(candidate) else {
+        guard !isStream || candidate.canAssembleVideo else {
             throw DownloaderError.unsupportedStream
         }
         if candidate.youTubeTracks != nil && !YouTubeDiscovery.canSavePair(candidate) {
@@ -72,7 +72,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
             lock.unlock()
             return
         }
-        if candidate.youTubeTracks != nil || HLSDownloadPolicy.canDownload(candidate) {
+        if candidate.youTubeTracks != nil || candidate.canAssembleVideo {
             streamTask = Task { [self] in
                 do {
                     let url = try await HLSVideoDownload.download(candidate: candidate, directory: directory,

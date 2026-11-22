@@ -40,8 +40,8 @@ enum HLSVideoDownloadError: LocalizedError {
     }
 }
 
-/// Downloads trusted HLS streams or complete YouTube tracks and verifies the
-/// resulting MP4. Both paths use cookie-free and credential-free requests.
+/// Downloads trusted streams or complete media tracks and verifies the
+/// resulting MP4. Requests are cookie-free and credential-free.
 enum HLSVideoDownload {
     private static let maximumTotalBytes: Int64 = 1_073_741_824
     private static let maximumFragmentBytes: Int64 = 268_435_456
@@ -58,6 +58,10 @@ enum HLSVideoDownload {
     static func download(candidate: MediaCandidate, directory: URL,
                          progress: @escaping @Sendable (Int64, Int64) -> Void,
                          configuration: URLSessionConfiguration) async throws -> URL {
+        if RedditPostDiscovery.canDownloadVideo(candidate), let id = RedditPostDiscovery.videoID(for: candidate.url) {
+            return try await downloadRedditVideo(candidate.url, id: id, directory: directory,
+                                                 progress: progress, configuration: configuration)
+        }
         if let pair = candidate.youTubeTracks {
             guard YouTubeDiscovery.canSavePair(candidate), let total = pair.totalBytes else {
                 throw YouTubeDiscoveryError.unsupportedPlayback
@@ -119,7 +123,7 @@ enum HLSVideoDownload {
             (url: pair.audioURL, bytes: pair.audioBytes, path: audio, mime: "audio/mp4"),
         ]
         let workers = tracks.map { track in
-            HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration, youTubeMIMEType: track.mime)
+            HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration, source: .youTube(track.mime))
         }
         defer { for worker in workers { worker.close() } }
         let meter = BatchProgress(base: 0, expected: total, report: progress)
@@ -150,6 +154,52 @@ enum HLSVideoDownload {
                 try Task.checkCancellation()
                 return output
             }, onCancel: { for worker in workers { worker.cancel() } })
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+            throw error
+        }
+    }
+
+    private static func downloadRedditVideo(_ manifest: URL, id: String, directory: URL,
+                                            progress: @escaping @Sendable (Int64, Int64) -> Void,
+                                            configuration: URLSessionConfiguration) async throws -> URL {
+        try Task.checkCancellation()
+        let workspace = directory.appendingPathComponent("Reddit-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let output = directory.appendingPathComponent("Reddit-video-" + UUID().uuidString + ".mp4")
+        let worker = HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration, source: .reddit(id))
+        defer {
+            worker.close()
+            try? FileManager.default.removeItem(at: workspace)
+        }
+        do {
+            return try await withTaskCancellationHandler(operation: {
+                let index = workspace.appendingPathComponent("manifest.mpd")
+                let response = try await worker.fetch(HLSResource(url: manifest, byteRange: nil),
+                    to: index, maximumBytes: maximumManifestBytes, progress: { _ in })
+                let selection = try RedditDASHVideo.select(in: Data(contentsOf: index), at: response.responseURL)
+                let audio: URL?
+                let audioBytes: Int64
+                if let audioURL = selection.audioURL {
+                    let destination = workspace.appendingPathComponent("audio.mp4")
+                    let response = try await worker.fetch(HLSResource(url: audioURL, byteRange: nil),
+                        to: destination, maximumBytes: maximumTotalBytes) { bytes in progress(bytes, -1) }
+                    audio = destination
+                    audioBytes = response.byteCount
+                } else {
+                    audio = nil
+                    audioBytes = 0
+                }
+                let video = workspace.appendingPathComponent("video.mp4")
+                _ = try await worker.fetch(HLSResource(url: selection.videoURL, byteRange: nil),
+                    to: video, maximumBytes: maximumTotalBytes - audioBytes) { bytes in progress(audioBytes + bytes, -1) }
+                try Task.checkCancellation()
+                try await mux(video: video, audio: audio, timing: MuxTiming(
+                    videoDuration: selection.duration, audioDuration: audio == nil ? nil : selection.duration,
+                    requiresAudio: audio != nil, allowsSilentVideo: audio == nil), output: output)
+                try Task.checkCancellation()
+                return output
+            }, onCancel: { worker.cancel() })
         } catch {
             try? FileManager.default.removeItem(at: output)
             throw error
@@ -1072,7 +1122,24 @@ private final class HLSExportOperation: @unchecked Sendable {
 /// A single sequential response writes directly to disk. The response byte
 /// bound applies while data arrives, including chunked/unknown-length replies.
 private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    private let youTubeMIMEType: String?
+    enum Source {
+        case hls, youTube(String), reddit(String)
+
+        var referrer: String {
+            switch self {
+            case .hls: return "https://x.com/"
+            case .youTube: return "https://www.youtube.com/"
+            case .reddit: return "https://www.reddit.com/"
+            }
+        }
+
+        var fullFile: Bool {
+            if case .hls = self { return false }
+            return true
+        }
+    }
+
+    private let source: Source
     struct Response {
         let responseURL: URL
         let byteCount: Int64
@@ -1105,8 +1172,8 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
     private var current: RequestState?
     private var cancelled = false
 
-    init(configuration: URLSessionConfiguration, youTubeMIMEType: String? = nil) {
-        self.youTubeMIMEType = youTubeMIMEType
+    init(configuration: URLSessionConfiguration, source: Source = .hls) {
+        self.source = source
         super.init()
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -1115,7 +1182,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
         configuration.httpAdditionalHeaders = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 30
-        configuration.timeoutIntervalForResource = youTubeMIMEType == nil ? 90 : 1_800
+        configuration.timeoutIntervalForResource = source.fullFile ? 1_800 : 90
         configuration.httpMaximumConnectionsPerHost = 1
         configuration.waitsForConnectivity = false
         let queue = OperationQueue()
@@ -1124,10 +1191,14 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     }
 
-    private var referrer: String { youTubeMIMEType == nil ? "https://x.com/" : "https://www.youtube.com/" }
-
     private func accepts(_ url: URL) -> Bool {
-        youTubeMIMEType == nil ? HLSDownloadPolicy.isTrustedResourceURL(url) : YouTubeDiscovery.isDownloadURL(url)
+        switch source {
+        case .hls: return HLSDownloadPolicy.isTrustedResourceURL(url)
+        case .youTube: return YouTubeDiscovery.isDownloadURL(url)
+        case .reddit(let id):
+            return RedditPostDiscovery.videoID(for: url) == id
+                && (RedditPostDiscovery.isManifestURL(url) || RedditPostDiscovery.isTrackURL(url))
+        }
     }
 
     func fetch(_ resource: HLSResource, to destination: URL, maximumBytes: Int64,
@@ -1138,7 +1209,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
             do {
                 var request = URLRequest(url: resource.url, cachePolicy: .reloadIgnoringLocalCacheData)
                 request.httpShouldHandleCookies = false
-                request.setValue(referrer, forHTTPHeaderField: "Referer")
+                request.setValue(source.referrer, forHTTPHeaderField: "Referer")
                 request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
                 request.setValue("*/*", forHTTPHeaderField: "Accept")
                 if let range = resource.byteRange {
@@ -1206,7 +1277,8 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
             guard let response = response as? HTTPURLResponse, let url = response.url,
                   accepts(url) else { throw HLSVideoDownloadError.invalidResponse }
             if response.statusCode == 401 || response.statusCode == 403 {
-                if youTubeMIMEType != nil { throw YouTubeDiscoveryError.fileAccessDenied }
+                if case .youTube = source { throw YouTubeDiscoveryError.fileAccessDenied }
+                if case .reddit = source { throw RedditDiscoveryError.unavailable }
                 throw DownloaderError.authenticationRequired
             }
             guard response.statusCode == (state.range == nil ? 200 : 206) else {
@@ -1217,11 +1289,17 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
             guard mime != "text/html", mime != "application/xhtml+xml", !mime.hasPrefix("image/") else {
                 throw HLSVideoDownloadError.invalidResponse
             }
-            if let youTubeMIMEType {
-                guard mime == youTubeMIMEType || mime == "application/octet-stream",
-                      response.value(forHTTPHeaderField: "Content-Range") == nil else {
-                    throw HLSVideoDownloadError.invalidResponse
-                }
+            if source.fullFile, response.value(forHTTPHeaderField: "Content-Range") != nil {
+                throw HLSVideoDownloadError.invalidResponse
+            }
+            if case .youTube(let expectedMIME) = source, mime != expectedMIME && mime != "application/octet-stream" {
+                throw HLSVideoDownloadError.invalidResponse
+            }
+            if case .reddit = source {
+                let allowed = RedditPostDiscovery.isManifestURL(url)
+                    ? ["application/dash+xml", "application/xml", "text/xml", "application/octet-stream"]
+                    : ["video/mp4", "audio/mp4", "application/octet-stream"]
+                guard allowed.contains(mime) else { throw HLSVideoDownloadError.invalidResponse }
             }
             if let range = state.range {
                 let expected = "bytes \(range.offset)-\(range.offset + range.length - 1)/"
@@ -1297,7 +1375,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
         var clean = request
         clean.httpShouldHandleCookies = false
         for header in ["Cookie", "Authorization", "Proxy-Authorization"] { clean.setValue(nil, forHTTPHeaderField: header) }
-        clean.setValue(referrer, forHTTPHeaderField: "Referer")
+        clean.setValue(source.referrer, forHTTPHeaderField: "Referer")
         clean.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         if let range {
             clean.setValue("bytes=\(range.offset)-\(range.offset + range.length - 1)", forHTTPHeaderField: "Range")

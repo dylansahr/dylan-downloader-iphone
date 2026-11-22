@@ -46,6 +46,9 @@ enum SharedLinkDiscovery {
         if YouTubeDiscovery.isWebsiteURL(requested) {
             return try await YouTubeDiscovery.inspect(requested)
         }
+        if RedditPostDiscovery.isWebsiteURL(requested) {
+            return try await MediaDiscovery.inspectReddit(requested)
+        }
         let candidates = try await MediaDiscovery.inspect(requested, videosOnly: InstagramPostDiscovery.postID(for: requested) == nil
             && !FacebookPostDiscovery.isMediaPostURL(requested)
             && PixivPostDiscovery.postID(for: requested) == nil && JoyReactorPostDiscovery.postID(for: requested) == nil)
@@ -68,6 +71,7 @@ enum SharedLinkDiscovery {
         let requestedYouTubeID = YouTubeDiscovery.videoID(for: requested)
         let requestedPixivID = PixivPostDiscovery.postID(for: requested)
         let requestedJoyID = JoyReactorPostDiscovery.postID(for: requested)
+        let redditPost = RedditPostDiscovery.isPostLink(requested)
         var seen: Set<String> = []
         let accepted: [MediaCandidate] = candidates.compactMap { original in
             guard let fileURL = try? sharedURL(from: original.url.absoluteString), fileURL == original.url else { return nil }
@@ -93,6 +97,10 @@ enum SharedLinkDiscovery {
                 guard let source = candidate.sourcePageURL,
                       YouTubeDiscovery.videoID(for: source) == requestedYouTubeID,
                       isYouTubeFile(candidate) else { return nil }
+            } else if redditPost {
+                guard let source = candidate.sourcePageURL,
+                      RedditPostDiscovery.allowsLookup(from: requested, to: source),
+                      RedditPostDiscovery.isAttachment(candidate) else { return nil }
             } else if let id = FacebookPostDiscovery.photoID(for: requested) {
                 guard candidate.sourcePageURL.flatMap({ FacebookPostDiscovery.photoID(for: $0) }) == id,
                       candidate.kind == .image, FacebookPostDiscovery.isMediaURL(candidate.url) else { return nil }
@@ -120,6 +128,8 @@ enum SharedLinkDiscovery {
                     candidate = attachment
                 } else if YouTubeDiscovery.isWebsiteURL(source) {
                     guard YouTubeDiscovery.videoID(for: source) != nil, isYouTubeFile(candidate) else { return nil }
+                } else if RedditPostDiscovery.isWebsiteURL(source) {
+                    guard RedditPostDiscovery.isAttachment(candidate) else { return nil }
                 } else if MediaDiscovery.isInstagramReelURL(source) {
                     guard let video = MediaDiscovery.reelCandidates(in: [candidate], pageURL: source).first else { return nil }
                     candidate = video
@@ -157,7 +167,7 @@ enum SharedLinkDiscovery {
             explanation = "Found this Pixiv artwork’s original images. Choose what to save."
         } else if JoyReactorPostDiscovery.postID(for: page) != nil {
             explanation = "Found the media exposed by this JoyReactor post. Comments and recommendations were excluded. Choose what to save."
-        } else if accepted.allSatisfy({ $0.kind == .stream }), accepted.contains(where: HLSDownloadPolicy.canDownload) {
+        } else if accepted.allSatisfy({ $0.kind == .stream }), accepted.contains(where: { $0.canAssembleVideo }) {
             explanation = "Found this post’s public video stream. Choose it to check and assemble its exposed video and audio into an MP4 from this Share screen. Keep the screen open until saving finishes."
         } else if accepted.allSatisfy({ $0.kind == .stream }) {
             explanation = "This link exposes a playback stream rather than a complete video file. This version cannot save this stream."
@@ -184,6 +194,7 @@ enum SharedLinkDiscovery {
         if let error = error as? FacebookVideoDiscoveryError { return error.localizedDescription }
         if let error = error as? FxEmbedLookupError { return error.localizedDescription }
         if let error = error as? YouTubeDiscoveryError { return error.localizedDescription }
+        if let error = error as? RedditDiscoveryError { return error.localizedDescription }
         if let error = error as? XPostDiscoveryError {
             switch error {
             case .choosePost, .rateLimited, .responseTooLarge, .tokenUnavailable:
@@ -230,6 +241,8 @@ enum SharedLinkDiscovery {
         if YouTubeDiscovery.isWebsiteURL(url), YouTubeDiscovery.videoID(for: url) == nil {
             throw YouTubeDiscoveryError.chooseVideo
         }
+        if RedditPostDiscovery.isWebsiteURL(url), !RedditPostDiscovery.isPostLink(url),
+           RedditPostDiscovery.wrappedImage(for: url) == nil { throw RedditDiscoveryError.choosePost }
         if PageMediaDiscovery.isInstagramSignInURL(url) { throw DownloaderError.authenticationRequired }
     }
 
@@ -264,6 +277,9 @@ enum SharedLinkDiscovery {
 
     private static func commonSocialPage(in candidates: [MediaCandidate]) -> URL? {
         guard let source = candidates.first?.sourcePageURL else { return nil }
+        if let id = RedditPostDiscovery.postID(for: source), candidates.allSatisfy({
+            $0.sourcePageURL.flatMap(RedditPostDiscovery.postID(for:)) == id
+        }) { return source }
         if let id = PixivPostDiscovery.postID(for: source), candidates.allSatisfy({
             $0.sourcePageURL.flatMap { PixivPostDiscovery.postID(for: $0) } == id
         }) { return source }

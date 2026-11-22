@@ -162,6 +162,83 @@ final class HLSVideoDownloadTests: XCTestCase {
         print("BROWSER_RUNTIME_REPORT youtube-paired-download " + String(decoding: data, as: UTF8.self))
     }
 
+    func testRedditDASHKeepsBothEncodedTracksAndRejectsMissingAudio() async throws {
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let id = fixture.identifier.replacingOccurrences(of: "-", with: "").lowercased().prefix(20)
+        let base = "https://v.redd.it/\(id)/"
+        let query = "?fixture=" + fixture.identifier + "&sig=a%2Bb"
+        let manifestURL = try XCTUnwrap(URL(string: base + "DASHPlaylist.mpd" + query))
+        let videoURL = try XCTUnwrap(URL(string: base + "DASH_720.mp4" + query))
+        let audioURL = try XCTUnwrap(URL(string: base + "DASH_AUDIO_128.mp4" + query))
+        let escapedQuery = query.replacingOccurrences(of: "&", with: "&amp;")
+        let manifest = """
+        <MPD type="static" mediaPresentationDuration="PT2.026667S">
+          <Period>
+            <AdaptationSet mimeType="video/mp4">
+              <Representation codecs="avc1.42c00b" height="720" width="1280">
+                <BaseURL>DASH_720.mp4\(escapedQuery)</BaseURL><SegmentBase indexRange="100-240"/>
+              </Representation>
+            </AdaptationSet>
+            <AdaptationSet mimeType="audio/mp4">
+              <Representation codecs="mp4a.40.2" bandwidth="128000"><BaseURL>DASH_AUDIO_128.mp4\(escapedQuery)</BaseURL></Representation>
+            </AdaptationSet>
+          </Period>
+        </MPD>
+        """
+        let videoFile = try fixture.originalVideo()
+        let audioFile = try fixture.originalAudio()
+        HLSFixtureURLProtocol.register(.data(Data(manifest.utf8), status: 200,
+            headers: ["Content-Type": "application/dash+xml"]), for: manifestURL)
+        HLSFixtureURLProtocol.register(.data(try Data(contentsOf: videoFile), status: 200,
+            headers: ["Content-Type": "video/mp4"]), for: videoURL)
+        HLSFixtureURLProtocol.register(.data(try Data(contentsOf: audioFile), status: 200,
+            headers: ["Content-Type": "audio/mp4"]), for: audioURL)
+        let candidate = MediaCandidate(url: manifestURL, title: "Synthetic Reddit video", kind: .stream,
+            sourcePageURL: URL(string: "https://www.reddit.com/r/fixture/comments/abc123/fixture/"),
+            mimeType: "application/dash+xml")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HLSFixtureURLProtocol.self]
+        let output = try await HLSVideoDownload.download(candidate: candidate, directory: fixture.directory,
+            progress: { _, _ in }, configuration: config)
+        let video = try await compressedTimeline(at: videoFile, type: .video)
+        let audio = try await compressedTimeline(at: audioFile, type: .audio)
+        let savedVideo = try await compressedTimeline(at: output, type: .video)
+        let savedAudio = try await compressedTimeline(at: output, type: .audio)
+        let origin = min(video.firstPresentation, audio.firstPresentation)
+        let videoKept = video.count > 0 && video.count == savedVideo.count && video.hash == savedVideo.hash
+        let audioKept = audio.count > 0 && audio.count == savedAudio.count && audio.hash == savedAudio.hash
+        let timingKept = timelineMatches(video, savedVideo, origin: origin) && timelineMatches(audio, savedAudio, origin: origin)
+        XCTAssertTrue(videoKept)
+        XCTAssertTrue(audioKept)
+        XCTAssertTrue(timingKept)
+        let requests = HLSFixtureURLProtocol.requests(for: fixture.identifier)
+        let exactRequests = requests.compactMap { $0.url?.absoluteString } ==
+            [manifestURL, audioURL, videoURL].map(\.absoluteString)
+        XCTAssertTrue(exactRequests)
+        for request in requests {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://www.reddit.com/")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Range"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        }
+        HLSFixtureURLProtocol.register(.data(Data(), status: 404, headers: [:]), for: audioURL)
+        do {
+            _ = try await HLSVideoDownload.download(candidate: candidate, directory: fixture.directory,
+                progress: { _, _ in }, configuration: config)
+            XCTFail("A missing audio track cannot become a silent saved MP4.")
+            return
+        } catch DownloaderError.httpStatus(404) {}
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: fixture.directory.path), [output.lastPathComponent])
+        let report: [String: Any] = [
+            "fixtureOnly": true, "videoSamplesUnchanged": videoKept, "audioSamplesUnchanged": audioKept,
+            "bothTimelinesPreserved": timingKept, "exactSignedURLsPreserved": exactRequests,
+            "missingAudioRejected": true,
+        ]
+        let data = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
+        print("BROWSER_RUNTIME_REPORT reddit-dash-download " + String(decoding: data, as: UTF8.self))
+    }
+
     func testMissingLastVideoSegmentNeverReturnsPartialMovie() async throws {
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }

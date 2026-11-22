@@ -20,12 +20,13 @@ extension MediaCandidate {
               let original = xOriginalPhotoURL, original != url else { return false }
         return http.url == original
     }
-    var isDownloadable: Bool { kind != .stream || HLSDownloadPolicy.canDownload(self) }
+    var canAssembleVideo: Bool { HLSDownloadPolicy.canDownload(self) || RedditPostDiscovery.canDownloadVideo(self) }
+    var isDownloadable: Bool { kind != .stream || canAssembleVideo }
     var isAnimation: Bool {
         animated == true || XPostDiscovery.isGIFVideoURL(url) ||
             url.pathExtension.lowercased() == "gif" || DownloadPolicy.mime(mimeType) == "image/gif"
     }
-    var canConvertToGIF: Bool { kind == .video || HLSDownloadPolicy.canDownload(self) }
+    var canConvertToGIF: Bool { kind == .video || canAssembleVideo }
     var isOriginalGIF: Bool {
         guard kind == .image, isCover != true else { return false }
         let mime = DownloadPolicy.mime(mimeType)
@@ -35,7 +36,7 @@ extension MediaCandidate {
     var canSaveAsGIF: Bool { canConvertToGIF || isOriginalGIF || pixivAnimation != nil }
     var isVideoAnimation: Bool { isAnimation && canConvertToGIF }
     var savesAsGIFByDefault: Bool { isOriginalGIF || isVideoAnimation || pixivAnimation != nil }
-    var animationFileFormat: String { HLSDownloadPolicy.canDownload(self) ? "MP4" : formatLabel }
+    var animationFileFormat: String { canAssembleVideo ? "MP4" : formatLabel }
     var originalSaveTitle: String {
         if pixivAnimation != nil { return "Create GIF and save to Photos" }
         return isVideoAnimation ? "Save original animation (\(animationFileFormat))" : "Save to Photos"
@@ -45,6 +46,7 @@ extension MediaCandidate {
     var combinedGIFSaveTitle: String { isVideoAnimation ? "Save \(animationFileFormat) + GIF" : "Save video + GIF" }
     var choiceSubtitle: String {
         if let animation = pixivAnimation { return "\(animation.frames.count) frames · GIF conversion" }
+        if RedditPostDiscovery.canDownloadVideo(self) { return isVideoAnimation ? "MP4 animation" : "Video · MP4" }
         if xOriginalPhotoURL != nil { return "Highest available quality" }
         if sourcePageURL.flatMap({ JoyReactorPostDiscovery.postID(for: $0) }) != nil {
             return quality?.compactLabel ?? "Source file from this post"

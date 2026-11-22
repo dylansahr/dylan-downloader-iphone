@@ -302,6 +302,29 @@ enum MediaDiscovery {
         }
     }
 
+    static func inspectReddit(_ url: URL, configuration: URLSessionConfiguration? = nil) async throws -> PageMediaResult {
+        try Task.checkCancellation()
+        if let image = RedditPostDiscovery.wrappedImage(for: url) {
+            return PageMediaResult(pageURL: url, candidates: [image], mode: .generic, explanation: "Choose what to save.", capped: false)
+        }
+        let start = try RedditPostDiscovery.lookupURL(for: url)
+        let fetched = try await BoundedPageLoader.fetchReddit(start, scope: .post(url), configuration: configuration)
+        guard let finalURL = fetched.response.url, RedditPostDiscovery.postID(for: finalURL) != nil else {
+            throw RedditDiscoveryError.unavailable
+        }
+        let page = try RedditPostDiscovery.lookupURL(for: finalURL)
+        try Task.checkCancellation()
+        var media = try RedditPostDiscovery.candidates(html: fetched.data, for: page)
+        if media.isEmpty, let metadata = RedditPostDiscovery.metadataURL(for: page) {
+            let response = try await BoundedPageLoader.fetchReddit(metadata, scope: .metadata(metadata), configuration: configuration)
+            media = try RedditPostDiscovery.candidates(metadata: response.data, for: page)
+        }
+        try Task.checkCancellation()
+        guard !media.isEmpty else { throw RedditDiscoveryError.noAttachments }
+        return PageMediaResult(pageURL: page, candidates: media, mode: .generic,
+                               explanation: "Choose what to save.", capped: media.count == DownloadPolicy.maximumCandidates)
+    }
+
     static func inspect(_ url: URL, videosOnly: Bool = false) async throws -> [MediaCandidate] {
         let safeURL = try validatedURL(url.absoluteString)
         let requestedReelURL = isInstagramReelURL(safeURL) ? safeURL : nil
@@ -320,6 +343,9 @@ enum MediaDiscovery {
         }
         if YouTubeDiscovery.isWebsiteURL(safeURL) {
             return try await YouTubeDiscovery.inspect(safeURL).candidates
+        }
+        if RedditPostDiscovery.isWebsiteURL(safeURL) {
+            return try await inspectReddit(safeURL).candidates
         }
         if PixivPostDiscovery.postID(for: safeURL) != nil {
             return try await inspectPixiv(safeURL)
@@ -775,6 +801,30 @@ private struct PageFetchResult {
     let isDirectFile: Bool
 }
 
+private enum RedditPageRequest {
+    case post(URL)
+    case metadata(URL)
+
+    var accept: String {
+        switch self {
+        case .post: return "text/html,application/xhtml+xml"
+        case .metadata: return "application/json"
+        }
+    }
+
+    var readsHTML: Bool {
+        if case .post = self { return true }
+        return false
+    }
+
+    func allows(_ url: URL, redirecting: Bool = false) -> Bool {
+        switch self {
+        case .post(let initial): return RedditPostDiscovery.allowsLookup(from: initial, to: url)
+        case .metadata(let expected): return !redirecting && url == expected
+        }
+    }
+}
+
 /// Uses delegate delivery rather than data(for:) so a page cannot allocate an
 /// unbounded response in memory. A binary response is cancelled after headers
 /// (or a small identifying prefix); the actual file uses a disk-backed task.
@@ -788,6 +838,7 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
     private var data = Data()
     private var redirects = 0
     private var requiredJSONRequest: URLRequest?
+    private var redditRequest: RedditPageRequest?
     private var artworkContext = ArtworkLookupFailure.Context()
 
     static func fetch(_ url: URL) async throws -> PageFetchResult {
@@ -808,22 +859,38 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         }, onCancel: { loader.cancel() })
     }
 
-    private func start(_ supplied: URLRequest, continuation: CheckedContinuation<PageFetchResult, Error>) {
+    static func fetchReddit(_ url: URL, scope: RedditPageRequest,
+                            configuration: URLSessionConfiguration?) async throws -> PageFetchResult {
+        let loader = BoundedPageLoader()
+        loader.redditRequest = scope
+        var request = URLRequest(url: url)
+        request.setValue(scope.accept, forHTTPHeaderField: "Accept")
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation {
+                loader.start(request, configuration: configuration, continuation: $0)
+            }
+        }, onCancel: { loader.cancel() })
+    }
+
+    private func start(_ supplied: URLRequest, configuration suppliedConfiguration: URLSessionConfiguration? = nil,
+                       continuation: CheckedContinuation<PageFetchResult, Error>) {
         lock.lock()
         if cancelled { lock.unlock(); continuation.resume(throwing: CancellationError()); return }
         self.continuation = continuation
-        let configuration = URLSessionConfiguration.ephemeral
+        let configuration = (suppliedConfiguration?.copy() as? URLSessionConfiguration) ?? .ephemeral
         configuration.timeoutIntervalForRequest = 25
         configuration.timeoutIntervalForResource = 45
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
+        configuration.httpAdditionalHeaders = nil
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
         self.session = session
         var request = supplied
+        request.httpShouldHandleCookies = false
         request.setValue("DylanDownloader/0.1", forHTTPHeaderField: "User-Agent")
         self.task = session.dataTask(with: request)
         self.task?.resume()
@@ -869,6 +936,19 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
             do { try PixivPostDiscovery.validateResponse(response, for: requiredJSONRequest) }
             catch { completionHandler(.cancel); finish(.failure(error)); return }
         }
+        if let redditRequest {
+            do {
+                guard redditRequest.allows(url) else { throw RedditDiscoveryError.unavailable }
+                if response.statusCode == 429 { throw RedditDiscoveryError.rateLimited }
+                guard response.statusCode == 200 else { throw RedditDiscoveryError.unavailable }
+                let mime = DownloadPolicy.mime(response.mimeType)
+                guard redditRequest.accept.split(separator: ",").contains(where: { $0 == mime }) else {
+                    throw RedditDiscoveryError.unavailable
+                }
+            } catch {
+                completionHandler(.cancel); finish(.failure(error)); return
+            }
+        }
         if response.statusCode == 401 || response.statusCode == 403 {
             completionHandler(.cancel); finish(.failure(DownloaderError.authenticationRequired)); return
         }
@@ -880,23 +960,31 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         let kind = MediaDiscovery.kind(for: url, mimeType: mime)
         let isHTML = mime == "text/html" || mime == "application/xhtml+xml"
         let attachment = response.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment") == true
-        if !isHTML && (kind != .file || attachment || ["application/octet-stream", "application/pdf", "application/zip"].contains(mime)) {
+        if redditRequest == nil && !isHTML && (kind != .file || attachment || ["application/octet-stream", "application/pdf", "application/zip"].contains(mime)) {
             completionHandler(.cancel)
             finish(.success(PageFetchResult(response: response, data: Data(), isDirectFile: true)))
             return
         }
-        if response.expectedContentLength > Int64(DownloadPolicy.maximumHTMLBytes) {
+        if redditRequest?.readsHTML != true && response.expectedContentLength > Int64(DownloadPolicy.maximumHTMLBytes) {
             completionHandler(.cancel); finish(.failure(DownloaderError.pageTooLarge)); return
         }
         completionHandler(.allow)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive incoming: Data) {
-        if requiredJSONRequest == nil, let response = response, data.isEmpty, DownloadDiskStore.sniffKind(incoming) != nil {
+        if requiredJSONRequest == nil, redditRequest == nil, let response = response, data.isEmpty, DownloadDiskStore.sniffKind(incoming) != nil {
             finish(.success(PageFetchResult(response: response, data: incoming.prefix(24), isDirectFile: true)))
             return
         }
-        guard incoming.count <= DownloadPolicy.maximumHTMLBytes - data.count else { finish(.failure(DownloaderError.pageTooLarge)); return }
+        let remaining = DownloadPolicy.maximumHTMLBytes - data.count
+        if redditRequest?.readsHTML == true, let response, incoming.count >= remaining {
+            // The post precedes the discussion. Keep a bounded prefix so a
+            // long comment thread cannot prevent reading its exact media tags.
+            data.append(incoming.prefix(remaining))
+            finish(.success(PageFetchResult(response: response, data: data, isDirectFile: false)))
+            return
+        }
+        guard incoming.count <= remaining else { finish(.failure(DownloaderError.pageTooLarge)); return }
         data.append(incoming)
     }
 
@@ -918,6 +1006,9 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         do {
             if let observed = response.url { try observeArtworkURL(observed) }
             guard let url = request.url else { throw DownloaderError.invalidResponse }
+            if let redditRequest, !redditRequest.allows(url, redirecting: true) {
+                throw RedditDiscoveryError.unavailable
+            }
             _ = try MediaDiscovery.validatedURL(url.absoluteString)
             try observeArtworkURL(url)
             guard redirects <= 10 else { throw DownloaderError.invalidResponse }
@@ -925,6 +1016,7 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
             completionHandler(nil); finish(.failure(error)); return
         }
         var safe = request
+        safe.httpShouldHandleCookies = false
         safe.setValue(nil, forHTTPHeaderField: "Cookie")
         safe.setValue(nil, forHTTPHeaderField: "Authorization")
         completionHandler(safe)

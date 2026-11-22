@@ -1,4 +1,4 @@
-# Building Kimiko’s Downloader 0.1.44
+# Building Kimiko’s Downloader 0.1.45
 
 ## Requirements
 
@@ -10,7 +10,7 @@ From the repository root, run:
 bash scripts/build-eas-native.sh
 ```
 
-The private GitHub Actions workflow selects an installed Xcode/runtime and runs this same command. `DYLAN_SIMULATOR_RUNTIME_VERSION` and `DYLAN_SIMULATOR_DEVICE_NAME` select the disposable simulator. Defaults are iOS 26.1 and iPhone 16.
+The manually started GitHub Actions workflow selects an installed Xcode/runtime and runs this same command. `DYLAN_SIMULATOR_RUNTIME_VERSION` and `DYLAN_SIMULATOR_DEVICE_NAME` select the disposable simulator. Defaults are iOS 26.1 and iPhone 16.
 
 ## Gate and outputs
 
@@ -20,8 +20,8 @@ All required tests must execute with no failures or skips. Native report fields,
 
 Successful outputs:
 
-- `eas-artifacts/KimikosDownloader-0.1.44-unsigned.ipa`
-- `eas-artifacts/KimikosDownloader-0.1.44-verification.zip`
+- `eas-artifacts/KimikosDownloader-0.1.45-unsigned.ipa`
+- `eas-artifacts/KimikosDownloader-0.1.45-verification.zip`
 
 The IPA is unsigned. Install/update through the user’s existing AltStore setup and retain both embedded extensions. Account sign-in and exact third-party media downloads on a physical phone remain user-device checks.
 

@@ -1,4 +1,4 @@
-# Verification scope — 0.1.44 / build 45
+# Verification scope — 0.1.45 / build 46
 
 This file describes the required checks. Actual executed counts, outcomes, source hashes and artifact hashes belong to the current IPA’s `build-record.json` and verification archive. Source preparation alone is not a passing release result.
 
@@ -10,6 +10,8 @@ Paste fixtures supply conflicting URL and text representations and verify that P
 
 The YouTube fixtures verify exact-video matching and check the mobile fallback with a matching MP4, a refused transfer and an incorrect file length. The native test checks that both encoded tracks and their timing survive in the MP4 and that a short audio response leaves no partial output.
 
+The Reddit fixtures check post ownership after short links resolve, ordered gallery files, GIF originals, and complete video and AAC tracks. The native fixture checks that muxing keeps both encoded tracks and that a missing audio track prevents a silent save.
+
 The gate includes download, X/HLS, Instagram/Facebook, Pixiv/JoyReactor, video/GIF batch, Photos, and navigation regression tests. It also inspects build metadata, compiled arm64 app and extensions, native icon resources, and privacy declarations.
 
 ## Device checks still needed
@@ -19,3 +21,4 @@ The gate includes download, X/HLS, Instagram/Facebook, Pixiv/JoyReactor, video/G
 - Save a streamed video and a GIF and confirm playback. Compare download and conversion times on the same source and connection.
 - Open a SoundCloud track with an enabled **Download file** action. After saving the track from Files, verify playback and cover art.
 - Share a YouTube video with downloadable video and audio tracks. Select a quality and confirm that the saved MP4 plays with sound in Photos.
+- Share a Reddit photo gallery and native video from the Reddit app. Compare the gallery to the post and play the saved MP4 with audio in Photos.
