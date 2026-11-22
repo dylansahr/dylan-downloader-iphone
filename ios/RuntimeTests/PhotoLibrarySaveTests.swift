@@ -65,6 +65,79 @@ final class PhotoLibrarySaveTests: XCTestCase {
     }
 
     @MainActor
+    func testYouTubeAppShareSavesTheCheckedMobileMP4WithAudio() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let movie = try await fixture.download()
+        let original = try Data(contentsOf: movie)
+        let id = String(fixture.identifier.prefix(11))
+        defer { HLSFixtureURLProtocol.remove(identifier: id) }
+        let shared = try XCTUnwrap(URL(string: "https://youtu.be/\(id)?si=fixture"))
+        let watch = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=\(id)"))
+        let mobile = try XCTUnwrap(URL(string: "https://m.youtube.com/watch?v=\(id)&app=m"))
+        let address = "https://rr1---sn-fixture.googlevideo.com/videoplayback?id=\(id)"
+        let remote = try XCTUnwrap(URL(string: address + "&c=MWEB&mime=video%2Fmp4&clen=\(original.count)&sig=a%2Bb&n=fixture"))
+        func player(_ streamingData: [String: Any]) throws -> Data {
+            let json = try JSONSerialization.data(withJSONObject: [
+                "videoDetails": ["videoId": id, "title": "YouTube share fixture"],
+                "playabilityStatus": ["status": "OK"],
+                "streamingData": streamingData,
+            ])
+            return Data("<script>var ytInitialPlayerResponse = \(String(decoding: json, as: UTF8.self));</script>".utf8)
+        }
+        let desktopPage = try player(["serverAbrStreamingUrl": address + "&sabr=1"])
+        let mobilePage = try player(["formats": [[
+            "url": remote.absoluteString, "contentLength": String(original.count), "width": 160, "height": 90,
+            "mimeType": "video/mp4; codecs=\"avc1.42001e, mp4a.40.2\"",
+        ]]])
+        HLSFixtureURLProtocol.register(.data(desktopPage, status: 200, headers: ["Content-Type": "text/html"]), for: watch)
+        HLSFixtureURLProtocol.register(.data(mobilePage, status: 200, headers: ["Content-Type": "text/html"]), for: mobile)
+        HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HLSFixtureURLProtocol.self]
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: ("Watch this video: " + shared.absoluteString) as NSString,
+                                            typeIdentifier: UTType.plainText.identifier)]
+        let controller = ActionViewController()
+        let ending = ShareRequestEndingContext()
+        controller.fixtureSharedItems = [item]
+        controller.fixtureEndingContext = ending
+        controller.fixtureSessionConfiguration = config
+        controller.fixtureSharedLinkLookup = { url in
+            XCTAssertEqual(url, shared)
+            return try await YouTubeDiscovery.inspect(url, configuration: config)
+        }
+        controller.loadViewIfNeeded()
+        let primary = try shareButton("SafariDownloadPrimary", in: controller.view)
+        let done = try shareButton("SafariDownloadClose", in: controller.view)
+        let deadline = Date().addingTimeInterval(30)
+        while !primary.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(primary.isEnabled)
+        XCTAssertEqual(primary.configuration?.title, "Video")
+        primary.sendActions(for: .touchUpInside)
+        while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(done.configuration?.title, "Done")
+        XCTAssertEqual(ending.completions, 1)
+        let saved = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
+        let (asset, _, returned) = try await readOriginal(saved, type: .video, directory: fixture.directory)
+        XCTAssertEqual(asset.mediaType, .video)
+        XCTAssertEqual(returned, original)
+        let audio = try await AVURLAsset(url: movie).loadTracks(withMediaType: .audio)
+        XCTAssertFalse(audio.isEmpty)
+        let requests = HLSFixtureURLProtocol.requests(for: id).filter { $0.url == remote }
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET"])
+        for request in requests {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://m.youtube.com/")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        }
+        report("youtube-app-share-photos", ["shareTextAccepted": true, "signedGETUsedForCheckAndDownload": true,
+            "originalBytesPreserved": true, "audioTrackPreserved": true, "shareClosedAfterSave": true,
+            "physicalYouTubeAppShareTested": false])
+    }
+
+    @MainActor
     func testIndependentVideoCoverAndCombinedSelectionsSaveOnlyChosenOriginals() async throws {
         try await requireFixtureLibraryAccess()
         let fixture = try HLSNativeFixture()

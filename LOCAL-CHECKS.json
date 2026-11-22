@@ -1,12 +1,12 @@
 {
-  "version": "0.1.45",
-  "build": "46",
+  "version": "0.1.46",
+  "build": "47",
   "localConfigurationValidation": "passed",
   "javascriptSyntax": "passed",
   "pythonShellJSONAndPlistSyntax": "passed",
-  "linuxCoreTestsPassed": 230,
-  "expectedAppleCoreTests": 231,
-  "expectedNativeTests": 159,
+  "linuxCoreTestsPassed": 232,
+  "expectedAppleCoreTests": 233,
+  "expectedNativeTests": 160,
   "hostMP3AndOggEncodersVerified": true,
   "appleGate": "pending",
   "physicalDeviceTesting": false

@@ -1,4 +1,4 @@
-# Verification scope — 0.1.45 / build 46
+# Verification scope — 0.1.46 / build 47
 
 This file describes the required checks. Actual executed counts, outcomes, source hashes and artifact hashes belong to the current IPA’s `build-record.json` and verification archive. Source preparation alone is not a passing release result.
 
@@ -8,7 +8,7 @@ Photo batch fixtures hold an early response open to check that three requests st
 
 Paste fixtures supply conflicting URL and text representations and verify that Paste uses the copied text. Instagram fixtures check the fallback to a public embed owned by the exact post and reject cropped preview images. GIF batch fixtures exercise the default animation format and check that the next video can start transferring during conversion. Audio fixtures verify each exported container and compare the unconverted file with the original bytes.
 
-The YouTube fixtures verify exact-video matching and check the mobile fallback with a matching MP4, a refused transfer and an incorrect file length. The native test checks that both encoded tracks and their timing survive in the MP4 and that a short audio response leaves no partial output.
+The YouTube fixtures verify exact-video matching, desktop quality priority, and mobile lookups using the original signed GET. When the combined MP4 is unavailable, both separate tracks must pass the lookup before Kimiko offers the video. Native fixtures check that YouTube share text leads to a video with audio saved to Photos and that the menu closes after saving. They also check that desktop and mobile video and audio tracks survive muxing with their original timing and that a short audio response leaves no partial output.
 
 The Reddit fixtures check post ownership after short links resolve, ordered gallery files, GIF originals, and complete video and AAC tracks. The native fixture checks that muxing keeps both encoded tracks and that a missing audio track prevents a silent save.
 
@@ -20,5 +20,5 @@ The gate includes download, X/HLS, Instagram/Facebook, Pixiv/JoyReactor, video/G
 - Share an X photo post to Kimiko and compare the saved photo’s dimensions in Photos with X’s full-size image.
 - Save a streamed video and a GIF and confirm playback. Compare download and conversion times on the same source and connection.
 - Open a SoundCloud track with an enabled **Download file** action. After saving the track from Files, verify playback and cover art.
-- Share a YouTube video with downloadable video and audio tracks. Select a quality and confirm that the saved MP4 plays with sound in Photos.
+- From the YouTube app, share a video to **Save with Kimiko**. Confirm that the MP4 plays with sound in Photos and the menu closes after saving.
 - Share a Reddit photo gallery and native video from the Reddit app. Compare the gallery to the post and play the saved MP4 with audio in Photos.

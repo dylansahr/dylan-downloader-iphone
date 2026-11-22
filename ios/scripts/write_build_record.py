@@ -115,6 +115,12 @@ def release_fixture_evidence(directory):
         "youtube-paired-download": {"videoSamplesUnchanged": True, "audioSamplesUnchanged": True,
                                     "bothTimelinesPreserved": True, "exactSignedURLsPreserved": True,
                                     "truncatedAudioRejected": True},
+        "youtube-mobile-paired-download": {"videoSamplesUnchanged": True, "audioSamplesUnchanged": True,
+                                           "bothTimelinesPreserved": True, "exactSignedURLsPreserved": True,
+                                           "truncatedAudioRejected": True},
+        "youtube-app-share-photos": {"shareTextAccepted": True, "signedGETUsedForCheckAndDownload": True,
+                                     "originalBytesPreserved": True, "audioTrackPreserved": True,
+                                     "shareClosedAfterSave": True, "physicalYouTubeAppShareTested": False},
         "reddit-dash-download": {"videoSamplesUnchanged": True, "audioSamplesUnchanged": True,
                                  "bothTimelinesPreserved": True, "exactSignedURLsPreserved": True,
                                  "missingAudioRejected": True},
@@ -329,7 +335,7 @@ def local_evidence(run_directory, root):
     driver = json.loads((runtime / "driver-summary.json").read_text())
     native_log_path = runtime / "xcodebuild-browser-runtime.log"
     native_text = native_log_path.read_text(errors="replace")
-    native_summary = source_manifest.xctest_summary(native_text, 159, "native runtime")
+    native_summary = source_manifest.xctest_summary(native_text, 160, "native runtime")
     require_fields(driver, {
         "runID": manifest["runID"], "sourceTreeSHA256": manifest["sourceTreeSHA256"],
         "logSHA256": file_digest(native_log_path), "testSummary": native_summary,
@@ -359,7 +365,7 @@ def local_evidence(run_directory, root):
 
     verify_log = run_directory / "verify.log"
     verify_text = verify_log.read_text(errors="replace")
-    portable_summary = source_manifest.xctest_summary(verify_text, 231, "portable core")
+    portable_summary = source_manifest.xctest_summary(verify_text, 233, "portable core")
     if verify_text.count("** BUILD SUCCEEDED **") != 2:
         raise ValueError("Both the simulator and device compilation results are required in the current verification log.")
     return manifest, native_summary, portable_summary

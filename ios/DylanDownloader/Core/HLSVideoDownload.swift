@@ -122,8 +122,10 @@ enum HLSVideoDownload {
             (url: candidate.url, bytes: pair.videoBytes, path: video, mime: "video/mp4"),
             (url: pair.audioURL, bytes: pair.audioBytes, path: audio, mime: "audio/mp4"),
         ]
+        let mobile = YouTubeDiscovery.isMobileTrackPair(candidate)
         let workers = tracks.map { track in
-            HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration, source: .youTube(track.mime))
+            HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration,
+                          source: .youTube(track.mime, mobileURL: mobile ? track.url : nil))
         }
         defer { for worker in workers { worker.close() } }
         let meter = BatchProgress(base: 0, expected: total, report: progress)
@@ -1123,14 +1125,20 @@ private final class HLSExportOperation: @unchecked Sendable {
 /// bound applies while data arrives, including chunked/unknown-length replies.
 private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     enum Source {
-        case hls, youTube(String), reddit(String)
+        case hls, youTube(String, mobileURL: URL?), reddit(String)
 
         var referrer: String {
             switch self {
             case .hls: return "https://x.com/"
-            case .youTube: return "https://www.youtube.com/"
+            case .youTube(_, let mobileURL):
+                return mobileURL == nil ? "https://www.youtube.com/" : YouTubeDiscovery.mobileReferer
             case .reddit: return "https://www.reddit.com/"
             }
+        }
+
+        var userAgent: String? {
+            if case .youTube(_, let mobileURL) = self, mobileURL != nil { return YouTubeDiscovery.mobileUserAgent }
+            return nil
         }
 
         var fullFile: Bool {
@@ -1194,7 +1202,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
     private func accepts(_ url: URL) -> Bool {
         switch source {
         case .hls: return HLSDownloadPolicy.isTrustedResourceURL(url)
-        case .youTube: return YouTubeDiscovery.isDownloadURL(url)
+        case .youTube(_, let mobileURL): return mobileURL.map { $0 == url } ?? YouTubeDiscovery.isDownloadURL(url)
         case .reddit(let id):
             return RedditPostDiscovery.videoID(for: url) == id
                 && (RedditPostDiscovery.isManifestURL(url) || RedditPostDiscovery.isTrackURL(url))
@@ -1212,6 +1220,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
                 request.setValue(source.referrer, forHTTPHeaderField: "Referer")
                 request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
                 request.setValue("*/*", forHTTPHeaderField: "Accept")
+                if let userAgent = source.userAgent { request.setValue(userAgent, forHTTPHeaderField: "User-Agent") }
                 if let range = resource.byteRange {
                     guard range.length > 0, range.offset >= 0,
                           range.length <= maximumBytes,
@@ -1292,7 +1301,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
             if source.fullFile, response.value(forHTTPHeaderField: "Content-Range") != nil {
                 throw HLSVideoDownloadError.invalidResponse
             }
-            if case .youTube(let expectedMIME) = source, mime != expectedMIME && mime != "application/octet-stream" {
+            if case .youTube(let expectedMIME, _) = source, mime != expectedMIME && mime != "application/octet-stream" {
                 throw HLSVideoDownloadError.invalidResponse
             }
             if case .reddit = source {
@@ -1377,6 +1386,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
         for header in ["Cookie", "Authorization", "Proxy-Authorization"] { clean.setValue(nil, forHTTPHeaderField: header) }
         clean.setValue(source.referrer, forHTTPHeaderField: "Referer")
         clean.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        if let userAgent = source.userAgent { clean.setValue(userAgent, forHTTPHeaderField: "User-Agent") }
         if let range {
             clean.setValue("bytes=\(range.offset)-\(range.offset + range.length - 1)", forHTTPHeaderField: "Range")
         }

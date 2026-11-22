@@ -98,6 +98,11 @@ final class HLSVideoDownloadTests: XCTestCase {
     }
 
     func testYouTubeVideoAndAudioDownloadAsOneCompleteMP4() async throws {
+        try await verifyYouTubeTrackPair(mobile: false)
+        try await verifyYouTubeTrackPair(mobile: true)
+    }
+
+    private func verifyYouTubeTrackPair(mobile: Bool) async throws {
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }
         let videoFile = try fixture.originalVideo()
@@ -105,16 +110,21 @@ final class HLSVideoDownloadTests: XCTestCase {
         let videoData = try Data(contentsOf: videoFile)
         let audioData = try Data(contentsOf: audioFile)
         let base = "https://rr1---sn-fixture.googlevideo.com/videoplayback?id=" + fixture.identifier
-        let videoURL = try XCTUnwrap(URL(string: base + "&itag=137&sig=video%2Bfixture"))
-        let audioURL = try XCTUnwrap(URL(string: base + "&itag=140&sig=audio%2Bfixture"))
+        let videoQuery = mobile ? "&c=MWEB&mime=video%2Fmp4&clen=\(videoData.count)&n=video%2Bfixture" : ""
+        let audioQuery = mobile ? "&c=MWEB&mime=audio%2Fmp4&clen=\(audioData.count)&n=audio%2Bfixture" : ""
+        let videoURL = try XCTUnwrap(URL(string: base + "&itag=137&sig=video%2Bfixture" + videoQuery))
+        let audioURL = try XCTUnwrap(URL(string: base + "&itag=140&sig=audio%2Bfixture" + audioQuery))
         HLSFixtureURLProtocol.register(.data(videoData, status: 200, headers: ["Content-Type": "video/mp4"]), for: videoURL)
         HLSFixtureURLProtocol.register(.data(audioData, status: 200, headers: ["Content-Type": "audio/mp4"]), for: audioURL)
         let pair = YouTubeTrackPair(audioURL: audioURL, videoBytes: Int64(videoData.count),
                                    audioBytes: Int64(audioData.count), videoDurationMilliseconds: 2_000,
                                    audioDurationMilliseconds: 2_027)
+        let watch = mobile ? "https://m.youtube.com/watch?v=AbCdEfGhI_1&app=m" : "https://youtu.be/AbCdEfGhI_1"
         let candidate = MediaCandidate(url: videoURL, title: "Synthetic YouTube fixture", kind: .video,
-                                       sourcePageURL: URL(string: "https://youtu.be/AbCdEfGhI_1"),
+                                       sourcePageURL: URL(string: watch),
                                        mimeType: "video/mp4", byteCount: pair.totalBytes, youTubeTracks: pair)
+        XCTAssertTrue(YouTubeDiscovery.canSavePair(candidate))
+        XCTAssertEqual(YouTubeDiscovery.isMobileTrackPair(candidate), mobile)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [HLSFixtureURLProtocol.self]
         let output = try await HLSVideoDownload.download(candidate: candidate, directory: fixture.directory,
@@ -137,7 +147,8 @@ final class HLSVideoDownloadTests: XCTestCase {
             == [videoURL.absoluteString, audioURL.absoluteString].sorted()
         XCTAssertTrue(signedURLsPreserved)
         for request in requests {
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://www.youtube.com/")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), mobile ? YouTubeDiscovery.mobileReferer : "https://www.youtube.com/")
+            if mobile { XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), YouTubeDiscovery.mobileUserAgent) }
             XCTAssertNil(request.value(forHTTPHeaderField: "Range"))
             XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
             XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
@@ -159,7 +170,8 @@ final class HLSVideoDownloadTests: XCTestCase {
             "truncatedAudioRejected": true,
         ]
         let data = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
-        print("BROWSER_RUNTIME_REPORT youtube-paired-download " + String(decoding: data, as: UTF8.self))
+        let label = mobile ? "youtube-mobile-paired-download" : "youtube-paired-download"
+        print("BROWSER_RUNTIME_REPORT " + label + " " + String(decoding: data, as: UTF8.self))
     }
 
     func testRedditDASHKeepsBothEncodedTracksAndRejectsMissingAudio() async throws {

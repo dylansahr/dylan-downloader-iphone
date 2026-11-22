@@ -77,34 +77,47 @@ actor MediaFileSizeCache {
     }
 }
 
-/// HEAD only. Stop at the response headers even if a server tries to send a
-/// body, so checking a large video cannot silently download that video.
+/// HEAD checks stop at the response headers. YouTube's signed mobile MP4 check
+/// uses a GET and cancels once the first bytes confirm the MP4 header.
 final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private static let mp4HeaderLength = 12
     private let lock = NSLock()
-    private let exactMobileMP4URL: URL?
+    private let mobileMP4: (url: URL, mimeType: String, bytes: Int64)?
     private var continuation: CheckedContinuation<Int64?, Never>?
     private var session: URLSession?
     private var cancelled = false
     private var redirects = 0
+    private var checkingMP4Header = false
+    private var mp4Header = Data()
 
-    private init(exactMobileMP4URL: URL?) {
-        self.exactMobileMP4URL = exactMobileMP4URL
+    private init(mobileMP4: (URL, String, Int64)? = nil) {
+        self.mobileMP4 = mobileMP4
     }
 
-    static func lookup(_ candidate: MediaCandidate, configuration: URLSessionConfiguration? = nil,
-                       requireExactMobileMP4: Bool = false) async -> Int64? {
+    static func lookup(_ candidate: MediaCandidate, configuration: URLSessionConfiguration? = nil) async -> Int64? {
         guard !Task.isCancelled, candidate.kind != .stream,
               MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream,
               candidate.url.scheme == "https",
               (try? MediaDiscovery.validatedURL(candidate.url.absoluteString)) != nil else { return nil }
-        if requireExactMobileMP4 && !YouTubeDiscovery.isMobileFile(candidate) { return nil }
-        let probe = MediaFileSizeProbe(exactMobileMP4URL: requireExactMobileMP4 ? candidate.url : nil)
-        return await withTaskCancellationHandler(operation: {
-            await withCheckedContinuation { probe.start(candidate, configuration: configuration, continuation: $0) }
-        }, onCancel: { probe.cancel() })
+        return await MediaFileSizeProbe().lookup(candidate.url, referer: MediaFileSize.refererOrigin(for: candidate),
+                                                 configuration: configuration)
     }
 
-    private func start(_ candidate: MediaCandidate, configuration: URLSessionConfiguration?,
+    static func verifiesYouTubeMP4(_ url: URL, mimeType: String, bytes: Int64,
+                                  configuration: URLSessionConfiguration?) async -> Bool {
+        guard !Task.isCancelled, bytes >= Int64(mp4HeaderLength),
+              YouTubeDiscovery.isSignedMobileMP4URL(url, mimeType: mimeType, bytes: bytes) else { return false }
+        let probe = MediaFileSizeProbe(mobileMP4: (url, mimeType, bytes))
+        return await probe.lookup(url, referer: YouTubeDiscovery.mobileReferer, configuration: configuration) == bytes
+    }
+
+    private func lookup(_ url: URL, referer: String?, configuration: URLSessionConfiguration?) async -> Int64? {
+        return await withTaskCancellationHandler(operation: {
+            await withCheckedContinuation { start(url, referer: referer, configuration: configuration, continuation: $0) }
+        }, onCancel: { self.cancel() })
+    }
+
+    private func start(_ url: URL, referer: String?, configuration: URLSessionConfiguration?,
                        continuation: CheckedContinuation<Int64?, Never>) {
         lock.lock()
         guard !cancelled else { lock.unlock(); continuation.resume(returning: nil); return }
@@ -113,7 +126,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.urlCache = nil
-        if exactMobileMP4URL != nil { config.httpAdditionalHeaders = nil }
+        if mobileMP4 != nil { config.httpAdditionalHeaders = nil }
         config.timeoutIntervalForRequest = 6
         config.timeoutIntervalForResource = 8
         let queue = OperationQueue()
@@ -121,13 +134,14 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         let session = URLSession(configuration: config, delegate: self, delegateQueue: queue)
         self.session = session
         self.continuation = continuation
-        var request = URLRequest(url: candidate.url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.httpMethod = "HEAD"
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.httpMethod = mobileMP4 == nil ? "HEAD" : "GET"
         request.httpShouldHandleCookies = false
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        request.setValue(MediaFileSize.refererOrigin(for: candidate), forHTTPHeaderField: "Referer")
-        if exactMobileMP4URL != nil {
+        request.setValue(referer, forHTTPHeaderField: "Referer")
+        if mobileMP4 != nil {
             request.setValue(YouTubeDiscovery.mobileUserAgent, forHTTPHeaderField: "User-Agent")
+            request.setValue("*/*", forHTTPHeaderField: "Accept")
         }
         let task = session.dataTask(with: request)
         lock.unlock()
@@ -154,21 +168,27 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        let size = (response as? HTTPURLResponse).flatMap { response -> Int64? in
-            if let exactMobileMP4URL {
-                guard response.url == exactMobileMP4URL, DownloadPolicy.mime(response.mimeType) == "video/mp4",
-                      response.value(forHTTPHeaderField: "Content-Range") == nil else { return nil }
-            }
-            return MediaFileSize.bytes(from: response)
+        let http = response as? HTTPURLResponse
+        if let mobileMP4, let http, http.url == mobileMP4.url, http.statusCode == 200,
+           DownloadPolicy.mime(http.mimeType) == mobileMP4.mimeType,
+           http.value(forHTTPHeaderField: "Content-Range") == nil,
+           (http.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity",
+           http.value(forHTTPHeaderField: "Content-Length") == nil || MediaFileSize.bytes(from: http) == mobileMP4.bytes {
+            checkingMP4Header = true
+            completionHandler(.allow)
+            return
         }
         // Resolve once before cancelling the request; its completion callback
         // cannot replace a valid header result with a cancellation error.
-        finish(size)
+        finish(mobileMP4 == nil ? http.flatMap(MediaFileSize.bytes(from:)) : nil)
         completionHandler(.cancel)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        finish(nil)
+        guard let mobileMP4, checkingMP4Header else { finish(nil); return }
+        mp4Header.append(data.prefix(Self.mp4HeaderLength - mp4Header.count))
+        guard mp4Header.count == Self.mp4HeaderLength else { return }
+        finish(mp4Header.dropFirst(4).prefix(4).elementsEqual("ftyp".utf8) ? mobileMP4.bytes : nil)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -178,7 +198,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         redirects += 1
-        guard exactMobileMP4URL == nil, redirects <= 5, let url = request.url, url.scheme == "https",
+        guard mobileMP4 == nil, redirects <= 5, let url = request.url, url.scheme == "https",
               (try? MediaDiscovery.validatedURL(url.absoluteString)) != nil,
               MediaDiscovery.kind(for: url) != .stream else {
             finish(nil)

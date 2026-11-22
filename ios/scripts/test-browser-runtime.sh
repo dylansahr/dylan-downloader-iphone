@@ -342,7 +342,7 @@ expected = {
     'shared-url-input', 'shared-page-precedence', 'shared-input-invalid',
     'shared-input-cancel', 'shared-link-video-policy',
     'hls-vod-passthrough', 'hls-offset-bframes-passthrough', 'hls-variable-frame-timing', 'hls-parallel-cancel', 'app-unified-hls-photos',
-    'youtube-paired-download', 'reddit-dash-download',
+    'youtube-paired-download', 'youtube-mobile-paired-download', 'youtube-app-share-photos', 'reddit-dash-download',
     'share-action-configuration', 'shared-mixed-representations',
     'shared-page-with-previews', 'shared-previews-rejected', 'shared-chrome-file-fallback',
     'share-video-and-gif', 'app-video-and-gif-retry', 'safari-repeat-finalization', 'x-gif-long-video', 'x-gif-resource-policy',
@@ -371,7 +371,7 @@ driver_status = status if status else (1 if missing else 0)
 test_summary = None
 summary_error = None
 try:
-    test_summary = source_manifest.xctest_summary(text, 159 if scheme == 'BrowserRuntimeDiagnostics' else 155, 'native runtime')
+    test_summary = source_manifest.xctest_summary(text, 160 if scheme == 'BrowserRuntimeDiagnostics' else 156, 'native runtime')
 except ValueError as error:
     summary_error = str(error)
     driver_status = driver_status or 1
