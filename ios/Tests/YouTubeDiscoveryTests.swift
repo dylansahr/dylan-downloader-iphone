@@ -336,16 +336,17 @@ final class YouTubeDiscoveryTests: XCTestCase {
             "GET \(mobileWatch.absoluteString)",
             "GET \(signedMobile)",
         ]
-        let cases: [(Int, String?, Data, Bool)] = [
-            (200, "12345678", mp4Header, true),
-            (200, nil, mp4Header, true),
-            (403, "12345678", mp4Header, false),
-            (206, "12345678", mp4Header, false),
-            (200, "12345677", mp4Header, false),
-            (200, "12345678", Data("<html>Access denied</html>".utf8), false),
-            (200, "12345678", mp4Header.prefix(8), false),
+        let cases: [(Int, String?, Data, YouTubeDiscoveryError?)] = [
+            (200, "12345678", mp4Header, nil),
+            (200, nil, mp4Header, nil),
+            (403, "12345678", mp4Header, .fileAccessDenied),
+            (429, "12345678", mp4Header, .rateLimited),
+            (206, "12345678", mp4Header, .mobileFileUnavailable),
+            (200, "12345677", mp4Header, .mobileFileUnavailable),
+            (200, "12345678", Data("<html>Access denied</html>".utf8), .mobileFileUnavailable),
+            (200, "12345678", mp4Header.prefix(8), .mobileFileUnavailable),
         ]
-        for (status, length, body, available) in cases {
+        for (status, length, body, expectedError) in cases {
             YouTubeWatchFixtureProtocol.configure { request in
                 XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
                 XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
@@ -368,7 +369,7 @@ final class YouTubeDiscoveryTests: XCTestCase {
             }
             do {
                 let result = try await YouTubeDiscovery.inspect(post, configuration: configuration)
-                XCTAssertTrue(available)
+                XCTAssertNil(expectedError)
                 let found = try XCTUnwrap(result.candidates.first)
                 XCTAssertEqual(result.candidates.count, 1)
                 XCTAssertEqual(result.pageURL, post)
@@ -385,8 +386,8 @@ final class YouTubeDiscoveryTests: XCTestCase {
                     guard case DownloaderError.incompleteFile = error else { return XCTFail("Expected a short-file error.") }
                 }
             } catch {
-                XCTAssertFalse(available)
-                XCTAssertEqual(error as? YouTubeDiscoveryError, .mobileFileUnavailable)
+                XCTAssertNotNil(expectedError)
+                XCTAssertEqual(error as? YouTubeDiscoveryError, expectedError)
             }
             XCTAssertEqual(YouTubeWatchFixtureProtocol.requests, expectedRequests)
         }
@@ -451,7 +452,7 @@ final class YouTubeDiscoveryTests: XCTestCase {
             (true, 200, "audio/mp4", .combined),
             (true, 403, "audio/mp4", .pair),
             (false, 404, "audio/mp4", .pair),
-            (true, 403, "video/mp4", .unavailable),
+            (true, 404, "video/mp4", .unavailable),
         ]
         for (hasCombined, combinedStatus, audioType, expected) in cases {
             let mobilePage = try page(adaptivePlayer(video: video, audio: [audio], combined: hasCombined ? [combined] : []))
@@ -506,6 +507,61 @@ final class YouTubeDiscoveryTests: XCTestCase {
             if expected != .combined { expectedRequests += ["GET \(videoURL)", "GET \(audioURL)"] }
             XCTAssertEqual(YouTubeWatchFixtureProtocol.requests.sorted(), expectedRequests.sorted())
         }
+    }
+
+    func testMobileShareUsesAlternateVideoAndDefaultAudioAfterMediaRequestsAreRefused() async throws {
+        let watch = url("https://www.youtube.com/watch?v=\(id)")
+        let mobile = url("https://m.youtube.com/watch?v=\(id)&app=m")
+        let videoURL = signed + "&c=MWEB&mime=video%2Fmp4&clen=2000000&n=blocked-video"
+        let secondVideoURL = signed + "&c=MWEB&mime=video%2Fmp4&clen=1000000&n=working-video"
+        let audioURL = signed + "&c=MWEB&mime=audio%2Fmp4&clen=128000&n=blocked-audio"
+        let secondAudioURL = signed + "&c=MWEB&mime=audio%2Fmp4&clen=64000&n=working-audio"
+        var video = adaptiveVideo()
+        video["url"] = videoURL
+        var secondVideo = video
+        secondVideo["url"] = secondVideoURL
+        secondVideo["width"] = 1280
+        secondVideo["height"] = 720
+        secondVideo["contentLength"] = "1000000"
+        var audio = adaptiveAudio()
+        audio["url"] = audioURL
+        var secondAudio = audio
+        secondAudio["url"] = secondAudioURL
+        secondAudio["bitrate"] = 64_000
+        secondAudio["contentLength"] = "64000"
+        var desktop = player(formats: [])
+        desktop["streamingData"] = ["serverAbrStreamingUrl": signed + "&sabr=1"]
+        let desktopPage = try page(desktop)
+        var response = adaptivePlayer(video: video, audio: [audio, secondAudio])
+        response["streamingData"] = ["adaptiveFormats": [video, secondVideo, audio, secondAudio]]
+        let mobilePage = try page(response)
+        let header = Data([0, 0, 0, 24] + Array("ftypisom".utf8))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [YouTubeWatchFixtureProtocol.self]
+        YouTubeWatchFixtureProtocol.configure { request in
+            XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            if request.url == watch { return (200, ["Content-Type": "text/html"], desktopPage) }
+            if request.url == mobile { return (200, ["Content-Type": "text/html"], mobilePage) }
+            switch request.url?.absoluteString {
+            case videoURL, audioURL: return (403, ["Content-Type": "text/html"], Data())
+            case secondVideoURL: return (200, ["Content-Type": "video/mp4", "Content-Length": "1000000"], header)
+            case secondAudioURL: return (200, ["Content-Type": "audio/mp4", "Content-Length": "64000"], header)
+            default:
+                XCTFail("Unexpected source \(request.url?.host ?? "without a host").")
+                return (404, [:], Data())
+            }
+        }
+
+        let result = try await YouTubeDiscovery.inspect(post, configuration: configuration)
+        let selected = try XCTUnwrap(result.candidates.first)
+        XCTAssertEqual(result.candidates.count, 1)
+        XCTAssertEqual(selected.url.absoluteString, secondVideoURL)
+        XCTAssertEqual(selected.youTubeTracks?.audioURL.absoluteString, secondAudioURL)
+        XCTAssertEqual(selected.byteCount, 1_064_000)
+        XCTAssertTrue(YouTubeDiscovery.canSavePair(selected))
+        XCTAssertEqual(YouTubeWatchFixtureProtocol.requests, [watch.absoluteString, mobile.absoluteString,
+            videoURL, secondVideoURL, audioURL, secondAudioURL].map { "GET " + $0 })
     }
 
     func testPublicMobileFileCannotBeReplacedByAPartialMismatchedOrUnverifiedAddress() async throws {

@@ -1,4 +1,4 @@
-# Verification scope — 0.1.46 / build 47
+# Verification scope — 0.1.47 / build 48
 
 This file describes the required checks. Actual executed counts, outcomes, source hashes and artifact hashes belong to the current IPA’s `build-record.json` and verification archive. Source preparation alone is not a passing release result.
 
@@ -8,7 +8,7 @@ Photo batch fixtures hold an early response open to check that three requests st
 
 Paste fixtures supply conflicting URL and text representations and verify that Paste uses the copied text. Instagram fixtures check the fallback to a public embed owned by the exact post and reject cropped preview images. GIF batch fixtures exercise the default animation format and check that the next video can start transferring during conversion. Audio fixtures verify each exported container and compare the unconverted file with the original bytes.
 
-The YouTube fixtures verify exact-video matching, desktop quality priority, and mobile lookups using the original signed GET. When the combined MP4 is unavailable, both separate tracks must pass the lookup before Kimiko offers the video. Native fixtures check that YouTube share text leads to a video with audio saved to Photos and that the menu closes after saving. They also check that desktop and mobile video and audio tracks survive muxing with their original timing and that a short audio response leaves no partial output.
+The YouTube fixtures verify exact-video matching, desktop quality priority, and mobile lookups using the original signed GET. The fixtures check that lookup can recover after YouTube refuses a combined file, video track or audio track. Both separate tracks must pass the lookup before Kimiko offers the video. A failed lookup keeps the retry in the Share panel and displays the failure that occurred. Native fixtures check that YouTube share text leads to a video with audio saved to Photos and that the menu closes after saving. They also check that desktop and mobile video and audio tracks survive muxing with their original timing and that a short audio response leaves no partial output.
 
 The Reddit fixtures check post ownership after short links resolve, ordered gallery files, GIF originals, and complete video and AAC tracks. The native fixture checks that muxing keeps both encoded tracks and that a missing audio track prevents a silent save.
 

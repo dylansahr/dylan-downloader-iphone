@@ -78,6 +78,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let mobile = try XCTUnwrap(URL(string: "https://m.youtube.com/watch?v=\(id)&app=m"))
         let address = "https://rr1---sn-fixture.googlevideo.com/videoplayback?id=\(id)"
         let remote = try XCTUnwrap(URL(string: address + "&c=MWEB&mime=video%2Fmp4&clen=\(original.count)&sig=a%2Bb&n=fixture"))
+        let refused = try XCTUnwrap(URL(string: remote.absoluteString + "&format=refused"))
         func player(_ streamingData: [String: Any]) throws -> Data {
             let json = try JSONSerialization.data(withJSONObject: [
                 "videoDetails": ["videoId": id, "title": "YouTube share fixture"],
@@ -87,12 +88,18 @@ final class PhotoLibrarySaveTests: XCTestCase {
             return Data("<script>var ytInitialPlayerResponse = \(String(decoding: json, as: UTF8.self));</script>".utf8)
         }
         let desktopPage = try player(["serverAbrStreamingUrl": address + "&sabr=1"])
-        let mobilePage = try player(["formats": [[
+        let availableFormat: [String: Any] = [
             "url": remote.absoluteString, "contentLength": String(original.count), "width": 160, "height": 90,
             "mimeType": "video/mp4; codecs=\"avc1.42001e, mp4a.40.2\"",
-        ]]])
+        ]
+        var refusedFormat = availableFormat
+        refusedFormat["url"] = refused.absoluteString
+        refusedFormat["width"] = 320
+        refusedFormat["height"] = 180
+        let mobilePage = try player(["formats": [refusedFormat, availableFormat]])
         HLSFixtureURLProtocol.register(.data(desktopPage, status: 200, headers: ["Content-Type": "text/html"]), for: watch)
         HLSFixtureURLProtocol.register(.data(mobilePage, status: 200, headers: ["Content-Type": "text/html"]), for: mobile)
+        HLSFixtureURLProtocol.register(.data(Data(), status: 403, headers: ["Content-Type": "text/html"]), for: refused)
         HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [HLSFixtureURLProtocol.self]
@@ -125,7 +132,9 @@ final class PhotoLibrarySaveTests: XCTestCase {
         XCTAssertEqual(returned, original)
         let audio = try await AVURLAsset(url: movie).loadTracks(withMediaType: .audio)
         XCTAssertFalse(audio.isEmpty)
-        let requests = HLSFixtureURLProtocol.requests(for: id).filter { $0.url == remote }
+        let mediaRequests = HLSFixtureURLProtocol.requests(for: id)
+        XCTAssertEqual(mediaRequests.filter { $0.url == refused }.count, 1)
+        let requests = mediaRequests.filter { $0.url == remote }
         XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET"])
         for request in requests {
             XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://m.youtube.com/")
@@ -134,7 +143,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         }
         report("youtube-app-share-photos", ["shareTextAccepted": true, "signedGETUsedForCheckAndDownload": true,
             "originalBytesPreserved": true, "audioTrackPreserved": true, "shareClosedAfterSave": true,
-            "physicalYouTubeAppShareTested": false])
+            "refusedFormatRecovered": true, "physicalYouTubeAppShareTested": false])
     }
 
     @MainActor

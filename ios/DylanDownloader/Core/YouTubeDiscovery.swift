@@ -36,6 +36,13 @@ enum YouTubeDiscovery {
     private static let websiteHosts: Set<String> = [
         "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"
     ]
+    private static let mobileFormatLimit = 3
+
+    private struct ParsedVideo {
+        let page: PageMediaResult
+        let mobileTrackPairs: [URL: [YouTubeTrackPair]]
+    }
+
     static func fileExplanation(for candidates: [MediaCandidate]) -> String {
         candidates.contains { $0.youTubeTracks != nil }
             ? "Choose a quality. Kimiko joins separate video and audio tracks into one MP4."
@@ -99,43 +106,69 @@ enum YouTubeDiscovery {
     private static func inspectMobile(_ data: Data, for url: URL, mobilePage: URL, originalError: YouTubeDiscoveryError,
                                       configuration: URLSessionConfiguration?) async throws -> PageMediaResult {
         try Task.checkCancellation()
-        let result: PageMediaResult
+        let parsed: ParsedVideo
         do {
-            result = try self.result(in: data, for: url, mobilePage: mobilePage)
+            parsed = try parse(in: data, for: url, mobilePage: mobilePage)
         } catch let error as YouTubeDiscoveryError where [.playerStreamOnly, .playerProcessingRequired, .unsupportedPlayback].contains(error) {
             throw originalError
         }
 
-        // Prefer the combined MP4. If it cannot be opened, check one pair
-        // from the same player response before offering to join its tracks.
+        let result = parsed.page
         var candidates = result.candidates.filter { !isMobileFile($0) && !isMobileTrackPair($0) }
-        if let file = result.candidates.first(where: isMobileFile), let bytes = file.byteCount {
-            let verified = await MediaFileSizeProbe.verifiesYouTubeMP4(file.url, mimeType: "video/mp4",
-                                                                      bytes: bytes, configuration: configuration)
-            try Task.checkCancellation()
-            if verified { candidates.append(file) }
+        do {
+            let file = try await checkedMobileCandidate(in: parsed, allowTrackPairs: candidates.isEmpty,
+                                                        configuration: configuration)
+            candidates.append(file)
+        } catch is YouTubeDiscoveryError where !candidates.isEmpty {
+            // An unavailable mobile file cannot invalidate an existing direct source.
         }
-        if candidates.isEmpty, let file = result.candidates.first(where: isMobileTrackPair),
-           let pair = file.youTubeTracks {
-            async let video = MediaFileSizeProbe.verifiesYouTubeMP4(file.url, mimeType: "video/mp4",
-                                                                   bytes: pair.videoBytes, configuration: configuration)
-            async let audio = MediaFileSizeProbe.verifiesYouTubeMP4(pair.audioURL, mimeType: "audio/mp4",
-                                                                   bytes: pair.audioBytes, configuration: configuration)
-            let (videoVerified, audioVerified) = await (video, audio)
-            try Task.checkCancellation()
-            if videoVerified && audioVerified { candidates.append(file) }
-        }
-        guard !candidates.isEmpty else { throw YouTubeDiscoveryError.mobileFileUnavailable }
         if candidates == result.candidates { return result }
         return PageMediaResult(pageURL: result.pageURL, candidates: MediaQuality.orderedCandidates(candidates),
                                mode: result.mode, explanation: fileExplanation(for: candidates), capped: result.capped)
     }
 
-    static func result(in data: Data, for pageURL: URL) throws -> PageMediaResult {
-        try result(in: data, for: pageURL, mobilePage: nil)
+    private static func checkedMobileCandidate(in parsed: ParsedVideo, allowTrackPairs: Bool,
+                                               configuration: URLSessionConfiguration?) async throws -> MediaCandidate {
+        var checks: [URL: MediaFileSizeProbe.Result] = [:]
+        func isAvailable(_ url: URL, mimeType: String, bytes: Int64) async throws -> Bool {
+            try Task.checkCancellation()
+            if let checked = checks[url] { return checked == .available(bytes) }
+            let response = await MediaFileSizeProbe.checkYouTubeMP4(url, mimeType: mimeType, bytes: bytes,
+                                                                   configuration: configuration)
+            try Task.checkCancellation()
+            if response == .rateLimited { throw YouTubeDiscoveryError.rateLimited }
+            checks[url] = response
+            return response == .available(bytes)
+        }
+
+        let combined = parsed.page.candidates.lazy.filter(isMobileFile).prefix(mobileFormatLimit)
+        for file in combined {
+            if let bytes = file.byteCount, try await isAvailable(file.url, mimeType: "video/mp4", bytes: bytes) {
+                return file
+            }
+        }
+        if allowTrackPairs {
+            let videos = parsed.page.candidates.lazy.filter(isMobileTrackPair).prefix(mobileFormatLimit)
+            for var file in videos {
+                guard let pairs = parsed.mobileTrackPairs[file.url], let first = pairs.first,
+                      try await isAvailable(file.url, mimeType: "video/mp4", bytes: first.videoBytes) else { continue }
+                for pair in pairs {
+                    if try await isAvailable(pair.audioURL, mimeType: "audio/mp4", bytes: pair.audioBytes) {
+                        file.byteCount = pair.totalBytes
+                        file.youTubeTracks = pair
+                        return file
+                    }
+                }
+            }
+        }
+        throw checks.values.contains(.accessDenied) ? YouTubeDiscoveryError.fileAccessDenied : .mobileFileUnavailable
     }
 
-    private static func result(in data: Data, for pageURL: URL, mobilePage: URL?) throws -> PageMediaResult {
+    static func result(in data: Data, for pageURL: URL) throws -> PageMediaResult {
+        try parse(in: data, for: pageURL, mobilePage: nil).page
+    }
+
+    private static func parse(in data: Data, for pageURL: URL, mobilePage: URL?) throws -> ParsedVideo {
         guard let requestedID = videoID(for: pageURL) else { throw YouTubeDiscoveryError.chooseVideo }
         guard data.count <= maximumResponseBytes else { throw YouTubeDiscoveryError.responseTooLarge }
         guard let html = String(data: data, encoding: .utf8) else { throw YouTubeDiscoveryError.unavailable }
@@ -193,8 +226,9 @@ enum YouTubeDiscovery {
                                          quality: MediaQuality.from(payload: metadata, url: url),
                                          byteCount: bytes))
         }
-        output += separatedCandidates(in: adaptive, details: details, sourcePage: sourcePage, mobilePage: mobilePage,
-                                      title: videoTitle, seen: &seen)
+        let tracks = separatedCandidates(in: adaptive, details: details, sourcePage: sourcePage, mobilePage: mobilePage,
+                                         title: videoTitle, seen: &seen)
+        output += tracks.candidates
         guard !output.isEmpty else {
             if streaming["serverAbrStreamingUrl"] is String { throw YouTubeDiscoveryError.playerStreamOnly }
             let adaptiveNeedsProcessing = adaptive.contains { format in
@@ -209,8 +243,9 @@ enum YouTubeDiscovery {
             explanation += " YouTube lists some higher qualities for playback only."
         }
         let ordered = MediaQuality.orderedCandidates(output)
-        return PageMediaResult(pageURL: sourcePage, candidates: Array(ordered.prefix(DownloadPolicy.maximumCandidates)),
-                               mode: .generic, explanation: explanation, capped: ordered.count > DownloadPolicy.maximumCandidates)
+        let page = PageMediaResult(pageURL: sourcePage, candidates: Array(ordered.prefix(DownloadPolicy.maximumCandidates)),
+                                   mode: .generic, explanation: explanation, capped: ordered.count > DownloadPolicy.maximumCandidates)
+        return ParsedVideo(page: page, mobileTrackPairs: tracks.mobilePairs)
     }
 
     static func canSavePair(_ candidate: MediaCandidate) -> Bool {
@@ -259,10 +294,10 @@ enum YouTubeDiscovery {
 
     private static func separatedCandidates(in formats: [[String: Any]], details: [String: Any],
                                             sourcePage: URL, mobilePage: URL?, title: String,
-                                            seen: inout Set<String>) -> [MediaCandidate] {
+                                            seen: inout Set<String>) -> (candidates: [MediaCandidate], mobilePairs: [URL: [YouTubeTrackPair]]) {
         // Compare both advertised track durations with the video’s full length.
         guard let duration = completeFileSize(details["lengthSeconds"]),
-              duration <= YouTubeTrackPair.maximumDurationMilliseconds / 1_000 else { return [] }
+              duration <= YouTubeTrackPair.maximumDurationMilliseconds / 1_000 else { return ([], [:]) }
         let fullMilliseconds = duration * 1_000
         let audioFormats = formats.filter { format in
             guard format["isDrc"] as? Bool != true else { return false }
@@ -275,24 +310,31 @@ enum YouTubeDiscovery {
             adaptiveFile($0, mime: "audio/mp4", codec: "mp4a.", fullMilliseconds: fullMilliseconds,
                          allowMobile: mobilePage != nil)
         }
-        guard !audios.isEmpty else { return [] }
-        return formats.compactMap { format in
+        guard !audios.isEmpty else { return ([], [:]) }
+        var mobilePairs: [URL: [YouTubeTrackPair]] = [:]
+        let candidates: [MediaCandidate] = formats.compactMap { format in
             guard let video = adaptiveFile(format, mime: "video/mp4", codec: "avc1.", fullMilliseconds: fullMilliseconds,
                                            allowMobile: mobilePage != nil),
                   !seen.contains(video.url.absoluteString) else { return nil }
+            var pairs: [YouTubeTrackPair] = []
+            var seenAudio: Set<URL> = []
             for audio in audios where audio.url != video.url && audio.isMobile == video.isMobile {
                 let pair = YouTubeTrackPair(audioURL: audio.url, videoBytes: video.bytes, audioBytes: audio.bytes,
                                             videoDurationMilliseconds: video.durationMilliseconds,
                                             audioDurationMilliseconds: audio.durationMilliseconds)
-                guard let total = pair.totalBytes, pair.hasAlignedDurations else { continue }
-                seen.insert(video.url.absoluteString)
-                return MediaCandidate(url: video.url, title: title + " · Video + audio", kind: .video,
-                                      sourcePageURL: video.isMobile ? mobilePage : sourcePage, mimeType: "video/mp4",
-                                      quality: MediaQuality.from(payload: format, url: video.url),
-                                      byteCount: total, youTubeTracks: pair)
+                guard pair.totalBytes != nil, pair.hasAlignedDurations, seenAudio.insert(audio.url).inserted else { continue }
+                pairs.append(pair)
+                if !video.isMobile || pairs.count == mobileFormatLimit { break }
             }
-            return nil
+            guard let pair = pairs.first else { return nil }
+            if video.isMobile { mobilePairs[video.url] = pairs }
+            seen.insert(video.url.absoluteString)
+            return MediaCandidate(url: video.url, title: title + " · Video + audio", kind: .video,
+                                  sourcePageURL: video.isMobile ? mobilePage : sourcePage, mimeType: "video/mp4",
+                                  quality: MediaQuality.from(payload: format, url: video.url),
+                                  byteCount: pair.totalBytes, youTubeTracks: pair)
         }
+        return (candidates, mobilePairs)
     }
 
     private static func adaptiveFile(_ format: [String: Any], mime: String, codec: String,
@@ -460,9 +502,9 @@ enum YouTubeDiscoveryError: LocalizedError, Equatable {
         case .playerProcessingRequired:
             return "YouTube requires its player to prepare this video’s links."
         case .fileAccessDenied:
-            return "YouTube refused the video transfer. Check the link again to request a fresh file."
+            return "YouTube refused a video or audio file request. Kimiko couldn’t download a complete copy with sound."
         case .mobileFileUnavailable:
-            return "Kimiko couldn’t open a complete video with sound. Share the video again for a fresh link."
+            return "Kimiko couldn’t verify a complete video with sound from the files YouTube offered."
         case .responseTooLarge:
             return "YouTube returned more player information than this version can inspect. No file was saved."
         case .rateLimited:

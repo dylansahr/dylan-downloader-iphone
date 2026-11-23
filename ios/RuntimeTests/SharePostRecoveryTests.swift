@@ -8,6 +8,34 @@ import UniformTypeIdentifiers
 /// HTML and injected public lookup. No real X account or host app is used.
 final class SharePostRecoveryTests: XCTestCase {
     @MainActor
+    func testYouTubeLookupFailureCanRetryInShareWithoutSafariInstructions() async throws {
+        let shared = URL(string: "https://youtube.com/watch?v=AbCdEfGh123")!
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: shared as NSURL, typeIdentifier: UTType.url.identifier)]
+        let controller = ActionViewController()
+        let ending = ShareRequestEndingContext()
+        controller.fixtureSharedItems = [item]
+        controller.fixtureEndingContext = ending
+        var lookups = 0
+        controller.fixtureSharedLinkLookup = { url in
+            XCTAssertEqual(url, shared)
+            lookups += 1
+            throw YouTubeDiscoveryError.fileAccessDenied
+        }
+
+        controller.loadViewIfNeeded()
+        let primary = try button("SafariDownloadPrimary", in: controller.view)
+        try await waitUntil { primary.configuration?.title == "Check shared link again" }
+        XCTAssertEqual(label("DylanShareStatus", in: controller.view)?.text,
+                       YouTubeDiscoveryError.fileAccessDenied.localizedDescription)
+        XCTAssertTrue(try XCTUnwrap(label("DylanSafariPageInstructions", in: controller.view)).isHidden)
+        primary.sendActions(for: .touchUpInside)
+        try await waitUntil { lookups == 2 && primary.configuration?.title == "Check shared link again" }
+        XCTAssertEqual(ending.completions, 0)
+        XCTAssertNil(controller.presentedViewController)
+    }
+
+    @MainActor
     func testVideoGIFAndCombinedSaveAreThreeVisibleVerticalActions() async throws {
         let controller = makeController(browserFixture: SharePostRecoveryBrowserFixture())
         controller.fixtureSharedLinkLookup = { url in

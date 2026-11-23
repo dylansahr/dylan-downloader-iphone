@@ -80,10 +80,19 @@ actor MediaFileSizeCache {
 /// HEAD checks stop at the response headers. YouTube's signed mobile MP4 check
 /// uses a GET and cancels once the first bytes confirm the MP4 header.
 final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    enum Result: Equatable, Sendable {
+        case available(Int64), accessDenied, rateLimited, unavailable
+
+        var byteCount: Int64? {
+            guard case .available(let count) = self else { return nil }
+            return count
+        }
+    }
+
     private static let mp4HeaderLength = 12
     private let lock = NSLock()
     private let mobileMP4: (url: URL, mimeType: String, bytes: Int64)?
-    private var continuation: CheckedContinuation<Int64?, Never>?
+    private var continuation: CheckedContinuation<Result, Never>?
     private var session: URLSession?
     private var cancelled = false
     private var redirects = 0
@@ -99,28 +108,29 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
               MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream,
               candidate.url.scheme == "https",
               (try? MediaDiscovery.validatedURL(candidate.url.absoluteString)) != nil else { return nil }
-        return await MediaFileSizeProbe().lookup(candidate.url, referer: MediaFileSize.refererOrigin(for: candidate),
-                                                 configuration: configuration)
+        let result = await MediaFileSizeProbe().lookup(candidate.url, referer: MediaFileSize.refererOrigin(for: candidate),
+                                                        configuration: configuration)
+        return result.byteCount
     }
 
-    static func verifiesYouTubeMP4(_ url: URL, mimeType: String, bytes: Int64,
-                                  configuration: URLSessionConfiguration?) async -> Bool {
+    static func checkYouTubeMP4(_ url: URL, mimeType: String, bytes: Int64,
+                                configuration: URLSessionConfiguration?) async -> Result {
         guard !Task.isCancelled, bytes >= Int64(mp4HeaderLength),
-              YouTubeDiscovery.isSignedMobileMP4URL(url, mimeType: mimeType, bytes: bytes) else { return false }
+              YouTubeDiscovery.isSignedMobileMP4URL(url, mimeType: mimeType, bytes: bytes) else { return .unavailable }
         let probe = MediaFileSizeProbe(mobileMP4: (url, mimeType, bytes))
-        return await probe.lookup(url, referer: YouTubeDiscovery.mobileReferer, configuration: configuration) == bytes
+        return await probe.lookup(url, referer: YouTubeDiscovery.mobileReferer, configuration: configuration)
     }
 
-    private func lookup(_ url: URL, referer: String?, configuration: URLSessionConfiguration?) async -> Int64? {
+    private func lookup(_ url: URL, referer: String?, configuration: URLSessionConfiguration?) async -> Result {
         return await withTaskCancellationHandler(operation: {
             await withCheckedContinuation { start(url, referer: referer, configuration: configuration, continuation: $0) }
         }, onCancel: { self.cancel() })
     }
 
     private func start(_ url: URL, referer: String?, configuration: URLSessionConfiguration?,
-                       continuation: CheckedContinuation<Int64?, Never>) {
+                       continuation: CheckedContinuation<Result, Never>) {
         lock.lock()
-        guard !cancelled else { lock.unlock(); continuation.resume(returning: nil); return }
+        guard !cancelled else { lock.unlock(); continuation.resume(returning: .unavailable); return }
         let config = (configuration?.copy() as? URLSessionConfiguration) ?? .ephemeral
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
@@ -152,10 +162,10 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         lock.lock()
         cancelled = true
         lock.unlock()
-        finish(nil)
+        finish(.unavailable)
     }
 
-    private func finish(_ size: Int64?) {
+    private func finish(_ result: Result) {
         lock.lock()
         let continuation = self.continuation
         let session = self.session
@@ -163,12 +173,26 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         self.session = nil
         lock.unlock()
         session?.invalidateAndCancel()
-        continuation?.resume(returning: size)
+        continuation?.resume(returning: result)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         let http = response as? HTTPURLResponse
+        if let mobileMP4, let http, http.url == mobileMP4.url {
+            switch http.statusCode {
+            case 401, 403:
+                finish(.accessDenied)
+                completionHandler(.cancel)
+                return
+            case 429:
+                finish(.rateLimited)
+                completionHandler(.cancel)
+                return
+            default:
+                break
+            }
+        }
         if let mobileMP4, let http, http.url == mobileMP4.url, http.statusCode == 200,
            DownloadPolicy.mime(http.mimeType) == mobileMP4.mimeType,
            http.value(forHTTPHeaderField: "Content-Range") == nil,
@@ -180,19 +204,20 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         }
         // Resolve once before cancelling the request; its completion callback
         // cannot replace a valid header result with a cancellation error.
-        finish(mobileMP4 == nil ? http.flatMap(MediaFileSize.bytes(from:)) : nil)
+        let size = mobileMP4 == nil ? http.flatMap(MediaFileSize.bytes(from:)) : nil
+        finish(size.map(Result.available) ?? .unavailable)
         completionHandler(.cancel)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard let mobileMP4, checkingMP4Header else { finish(nil); return }
+        guard let mobileMP4, checkingMP4Header else { finish(.unavailable); return }
         mp4Header.append(data.prefix(Self.mp4HeaderLength - mp4Header.count))
         guard mp4Header.count == Self.mp4HeaderLength else { return }
-        finish(mp4Header.dropFirst(4).prefix(4).elementsEqual("ftyp".utf8) ? mobileMP4.bytes : nil)
+        finish(mp4Header.dropFirst(4).prefix(4).elementsEqual("ftyp".utf8) ? .available(mobileMP4.bytes) : .unavailable)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        finish(nil)
+        finish(.unavailable)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -201,7 +226,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         guard mobileMP4 == nil, redirects <= 5, let url = request.url, url.scheme == "https",
               (try? MediaDiscovery.validatedURL(url.absoluteString)) != nil,
               MediaDiscovery.kind(for: url) != .stream else {
-            finish(nil)
+            finish(.unavailable)
             completionHandler(nil)
             return
         }
@@ -219,11 +244,11 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
             completionHandler(.performDefaultHandling, nil)
         } else {
             completionHandler(.cancelAuthenticationChallenge, nil)
-            finish(nil)
+            finish(.unavailable)
         }
         #else
         completionHandler(.cancelAuthenticationChallenge, nil)
-        finish(nil)
+        finish(.unavailable)
         #endif
     }
 }

@@ -371,7 +371,7 @@ driver_status = status if status else (1 if missing else 0)
 test_summary = None
 summary_error = None
 try:
-    test_summary = source_manifest.xctest_summary(text, 160 if scheme == 'BrowserRuntimeDiagnostics' else 156, 'native runtime')
+    test_summary = source_manifest.xctest_summary(text, 161 if scheme == 'BrowserRuntimeDiagnostics' else 157, 'native runtime')
 except ValueError as error:
     summary_error = str(error)
     driver_status = driver_status or 1

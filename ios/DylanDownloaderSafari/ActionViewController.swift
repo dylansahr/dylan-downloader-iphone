@@ -212,6 +212,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         messageLabel.textColor = .white
         messageLabel.numberOfLines = 0
         messageLabel.adjustsFontForContentSizeCategory = true
+        messageLabel.accessibilityIdentifier = "DylanShareStatus"
         recoveryLabel.font = .preferredFont(forTextStyle: .body)
         recoveryLabel.textColor = .white
         recoveryLabel.numberOfLines = 0
@@ -694,6 +695,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         return " \(position + 1)/\(batchIndices.count)"
     }
 
+    private var isSharedYouTubeLink: Bool {
+        receivedLink && inputURL.map(YouTubeDiscovery.isWebsiteURL) == true
+    }
+
     private func show(_ stage: Stage, message: String) {
         self.stage = stage
         detailMessage = message
@@ -708,6 +713,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         case .savedPhotos: messageLabel.text = savedCandidateIndices.count > 1
             ? "Saved \(savedCandidateIndices.count) items to Photos." : "Saved to Photos."
         case .failed: messageLabel.text = "Couldn’t finish saving. Your original has not been replaced."
+        case .empty where isSharedYouTubeLink: messageLabel.text = message
         case .empty: messageLabel.text = sharedPostURL != nil
             ? "This post needs another lookup. Open X in Kimiko to use its separate sign-in and find the media."
             : sharedArtworkURL != nil
@@ -743,7 +749,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         batchButton.isEnabled = !working && !remaining.isEmpty
         batchButton.configuration?.title = "Save all \(remaining.count) to Photos"
         choices.isHidden = !(stage == .choices || stage == .empty || stage == .failed)
-        recoveryLabel.isHidden = (!receivedLink && sharedPostURL == nil && sharedArtworkURL == nil) || (stage != .empty && stage != .failed)
+        recoveryLabel.isHidden = isSharedYouTubeLink || (stage != .empty && stage != .failed)
+            || (!receivedLink && sharedPostURL == nil && sharedArtworkURL == nil)
         if sharedPostURL != nil {
             recoveryLabel.text = "Open the post in Kimiko. Sign in if needed, play the video, then tap Find media."
         } else if sharedArtworkURL != nil {
