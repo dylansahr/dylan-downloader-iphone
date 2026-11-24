@@ -69,6 +69,21 @@ final class MediaFileSizeTests: XCTestCase {
         await fulfillment(of: [stopped], timeout: 2)
     }
 
+    func testSizeAppearsWhenServerOnlySupportsRangedGET() async {
+        let checked = expectation(description: "HEAD and one-byte GET")
+        checked.expectedFulfillmentCount = 2
+        MediaSizeFixtureProtocol.configure { request in
+            if request.httpMethod == "GET" {
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Range"), "bytes=0-0")
+            } else { XCTAssertEqual(request.httpMethod, "HEAD") }
+            checked.fulfill()
+        }
+        let candidate = MediaCandidate(url: URL(string: "https://media.example.test/range-only")!, title: "Photo", kind: .image)
+        let size = await MediaFileSizeProbe.lookup(candidate, configuration: configuration())
+        XCTAssertEqual(size, 41_375)
+        await fulfillment(of: [checked], timeout: 2)
+    }
+
     func testStreamPlaylistSizeIsNeverShownAsVideoSize() async {
         MediaSizeFixtureProtocol.configure { _ in XCTFail("A playlist's byte length is not a movie size.") }
         let stream = MediaCandidate(url: URL(string: "https://video.twimg.com/master.m3u8")!, title: "Stream", kind: .stream)
@@ -228,8 +243,16 @@ private final class MediaSizeFixtureProtocol: URLProtocol, @unchecked Sendable {
         Self.lock.unlock()
         callback?(request)
         guard let url = request.url, url.lastPathComponent != "stall" else { return }
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
-            headerFields: ["Content-Length": "1000000000", "Content-Type": "video/mp4"])!
+        let status: Int
+        let headers: [String: String]
+        if url.lastPathComponent == "range-only" {
+            status = request.httpMethod == "GET" ? 206 : 405
+            headers = ["Content-Type": "image/png", "Content-Length": "1", "Content-Range": "bytes 0-0/41375"]
+        } else {
+            status = 200
+            headers = ["Content-Length": "1000000000", "Content-Type": "video/mp4"]
+        }
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocolDidFinishLoading(self)
     }

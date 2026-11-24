@@ -4,20 +4,45 @@ import FoundationNetworking
 #endif
 
 enum MediaFileSize {
+    static func knownBytes(for candidate: MediaCandidate) -> Int64? {
+        guard candidate.kind != .stream, candidate.xOriginalPhotoURL == nil,
+              let count = candidate.byteCount, count > 0 else { return nil }
+        return count
+    }
+
+    static func needsLookup(_ candidate: MediaCandidate) -> Bool {
+        candidate.isDownloadable && candidate.kind != .stream && knownBytes(for: candidate) == nil
+    }
+
     static func label(_ bytes: Int64?) -> String {
         guard let bytes, bytes > 0 else { return "Size unavailable" }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     static func bytes(from response: HTTPURLResponse) -> Int64? {
-        guard response.statusCode == 200, let url = response.url,
-              url.scheme == "https", url.user == nil, url.password == nil,
+        guard response.statusCode == 200, isMediaResponse(response),
+              response.value(forHTTPHeaderField: "Content-Range") == nil,
               let raw = response.value(forHTTPHeaderField: "Content-Length"),
-              let count = Int64(raw.trimmingCharacters(in: .whitespaces)), count > 0,
+              let count = Int64(raw.trimmingCharacters(in: .whitespaces)), count > 0 else { return nil }
+        return count
+    }
+
+    static func bytes(fromFirstByte response: HTTPURLResponse) -> Int64? {
+        if response.statusCode == 200 { return bytes(from: response) }
+        guard response.statusCode == 206, isMediaResponse(response),
+              let range = response.value(forHTTPHeaderField: "Content-Range"), range.hasPrefix("bytes 0-0/"),
+              let count = Int64(range.dropFirst("bytes 0-0/".count)), count > 0,
+              response.value(forHTTPHeaderField: "Content-Length").map({ $0 == "1" }) ?? true else { return nil }
+        return count
+    }
+
+    fileprivate static func isMediaResponse(_ response: HTTPURLResponse) -> Bool {
+        guard let url = response.url,
+              url.scheme == "https", url.user == nil, url.password == nil,
               (response.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity",
               !["text/html", "application/xhtml+xml"].contains(DownloadPolicy.mime(response.mimeType)),
-              MediaDiscovery.kind(for: url, mimeType: response.mimeType) != .stream else { return nil }
-        return count
+              MediaDiscovery.kind(for: url, mimeType: response.mimeType) != .stream else { return false }
+        return true
     }
 
     static func refererOrigin(for candidate: MediaCandidate) -> String? {
@@ -35,11 +60,14 @@ enum MediaFileSize {
 /// Signed URLs and requesting origins stay distinct; nothing is persisted.
 actor MediaFileSizeCache {
     static let shared = MediaFileSizeCache()
+    static let parallelism = 3
     private struct Key: Hashable { let url: String; let referer: String? }
     private struct Entry { let expires: TimeInterval; let bytes: Int64? }
     private struct Pending { let id: UUID; let task: Task<Int64?, Never> }
     private var entries: [Key: Entry] = [:]
     private var pending: [Key: Pending] = [:]
+    private var queues = [Task<Int64?, Never>?](repeating: nil, count: parallelism)
+    private var nextQueue = 0
     private let now: @Sendable () -> TimeInterval
     private let lookup: @Sendable (MediaCandidate) async -> Int64?
 
@@ -52,8 +80,9 @@ actor MediaFileSizeCache {
     func bytes(for candidate: MediaCandidate) async -> Int64? {
         guard !Task.isCancelled, candidate.kind != .stream,
               MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream else { return nil }
-        if let size = candidate.byteCount, size > 0 { return size }
-        let key = Key(url: candidate.url.absoluteString, referer: MediaFileSize.refererOrigin(for: candidate))
+        if let size = MediaFileSize.knownBytes(for: candidate) { return size }
+        let address = candidate.xOriginalPhotoURL ?? candidate.url
+        let key = Key(url: address.absoluteString, referer: MediaFileSize.refererOrigin(for: candidate))
         entries = entries.filter { $0.value.expires > now() }
         if let cached = entries[key] { return cached.bytes }
         let request: Pending
@@ -63,7 +92,14 @@ actor MediaFileSizeCache {
             let lookup = self.lookup
             // A deselected row must not cancel a check another row is using.
             // The probe itself has an eight-second resource timeout.
-            request = Pending(id: UUID(), task: Task { await lookup(candidate) })
+            let predecessor = queues[nextQueue]
+            let task = Task {
+                _ = await predecessor?.value
+                return await lookup(candidate)
+            }
+            queues[nextQueue] = task
+            nextQueue = (nextQueue + 1) % Self.parallelism
+            request = Pending(id: UUID(), task: task)
             pending[key] = request
         }
         let result = await request.task.value
@@ -81,7 +117,7 @@ actor MediaFileSizeCache {
 /// uses a GET and cancels once the first bytes confirm the MP4 header.
 final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     enum Result: Equatable, Sendable {
-        case available(Int64), accessDenied, rateLimited, unavailable
+        case available(Int64), accessDenied, rateLimited, tryFirstByte, unavailable
 
         var byteCount: Int64? {
             guard case .available(let count) = self else { return nil }
@@ -92,6 +128,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     private static let mp4HeaderLength = 12
     private let lock = NSLock()
     private let mobileMP4: (url: URL, mimeType: String, bytes: Int64)?
+    private let firstByteOnly: Bool
     private var continuation: CheckedContinuation<Result, Never>?
     private var session: URLSession?
     private var cancelled = false
@@ -99,18 +136,22 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     private var checkingMP4Header = false
     private var mp4Header = Data()
 
-    private init(mobileMP4: (URL, String, Int64)? = nil) {
+    private init(mobileMP4: (URL, String, Int64)? = nil, firstByteOnly: Bool = false) {
         self.mobileMP4 = mobileMP4
+        self.firstByteOnly = firstByteOnly
     }
 
     static func lookup(_ candidate: MediaCandidate, configuration: URLSessionConfiguration? = nil) async -> Int64? {
+        let address = candidate.xOriginalPhotoURL ?? candidate.url
         guard !Task.isCancelled, candidate.kind != .stream,
               MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream,
-              candidate.url.scheme == "https",
-              (try? MediaDiscovery.validatedURL(candidate.url.absoluteString)) != nil else { return nil }
-        let result = await MediaFileSizeProbe().lookup(candidate.url, referer: MediaFileSize.refererOrigin(for: candidate),
-                                                        configuration: configuration)
-        return result.byteCount
+              address.scheme == "https",
+              (try? MediaDiscovery.validatedURL(address.absoluteString)) != nil else { return nil }
+        let referer = MediaFileSize.refererOrigin(for: candidate)
+        let result = await MediaFileSizeProbe().lookup(address, referer: referer, configuration: configuration)
+        guard result == .tryFirstByte, !Task.isCancelled else { return result.byteCount }
+        let ranged = await MediaFileSizeProbe(firstByteOnly: true).lookup(address, referer: referer, configuration: configuration)
+        return ranged.byteCount
     }
 
     static func checkYouTubeMP4(_ url: URL, mimeType: String, bytes: Int64,
@@ -145,7 +186,8 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         self.session = session
         self.continuation = continuation
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.httpMethod = mobileMP4 == nil ? "HEAD" : "GET"
+        request.httpMethod = mobileMP4 == nil && !firstByteOnly ? "HEAD" : "GET"
+        if firstByteOnly { request.setValue("bytes=0-0", forHTTPHeaderField: "Range") }
         request.httpShouldHandleCookies = false
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue(referer, forHTTPHeaderField: "Referer")
@@ -179,7 +221,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         let http = response as? HTTPURLResponse
-        if let mobileMP4, let http, http.url == mobileMP4.url {
+        if let mobileMP4, let http, let url = http.url, YouTubeDiscovery.isSameMobileFile(url, as: mobileMP4.url) {
             switch http.statusCode {
             case 401, 403:
                 finish(.accessDenied)
@@ -193,7 +235,8 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
                 break
             }
         }
-        if let mobileMP4, let http, http.url == mobileMP4.url, http.statusCode == 200,
+        if let mobileMP4, let http, let url = http.url,
+           YouTubeDiscovery.isSameMobileFile(url, as: mobileMP4.url), http.statusCode == 200,
            DownloadPolicy.mime(http.mimeType) == mobileMP4.mimeType,
            http.value(forHTTPHeaderField: "Content-Range") == nil,
            (http.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity",
@@ -204,8 +247,14 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         }
         // Resolve once before cancelling the request; its completion callback
         // cannot replace a valid header result with a cancellation error.
-        let size = mobileMP4 == nil ? http.flatMap(MediaFileSize.bytes(from:)) : nil
-        finish(size.map(Result.available) ?? .unavailable)
+        if mobileMP4 == nil, let http {
+            let size = firstByteOnly ? MediaFileSize.bytes(fromFirstByte: http) : MediaFileSize.bytes(from: http)
+            let canTryFirstByte = !firstByteOnly && ([405, 501].contains(http.statusCode)
+                || (http.statusCode == 200 && MediaFileSize.isMediaResponse(http) && http.value(forHTTPHeaderField: "Content-Length") == nil))
+            finish(size.map(Result.available) ?? (canTryFirstByte ? .tryFirstByte : .unavailable))
+        } else {
+            finish(.unavailable)
+        }
         completionHandler(.cancel)
     }
 
@@ -223,15 +272,22 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         redirects += 1
-        guard mobileMP4 == nil, redirects <= 5, let url = request.url, url.scheme == "https",
+        guard redirects <= 5, let url = request.url, url.scheme == "https",
               (try? MediaDiscovery.validatedURL(url.absoluteString)) != nil,
-              MediaDiscovery.kind(for: url) != .stream else {
+              MediaDiscovery.kind(for: url) != .stream,
+              mobileMP4.map({ YouTubeDiscovery.isSameMobileFile(url, as: $0.url) }) ?? true else {
             finish(.unavailable)
             completionHandler(nil)
             return
         }
         var safe = request
-        safe.httpMethod = "HEAD"
+        safe.httpMethod = firstByteOnly || mobileMP4 != nil ? "GET" : "HEAD"
+        if firstByteOnly { safe.setValue("bytes=0-0", forHTTPHeaderField: "Range") }
+        if mobileMP4 != nil {
+            safe.setValue(YouTubeDiscovery.mobileReferer, forHTTPHeaderField: "Referer")
+            safe.setValue(YouTubeDiscovery.mobileUserAgent, forHTTPHeaderField: "User-Agent")
+            safe.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        }
         safe.httpShouldHandleCookies = false
         for header in ["Cookie", "Authorization", "Proxy-Authorization"] { safe.setValue(nil, forHTTPHeaderField: header) }
         completionHandler(safe)

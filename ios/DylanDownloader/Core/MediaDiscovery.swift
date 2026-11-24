@@ -77,6 +77,15 @@ enum MediaDiscovery {
         return .file
     }
 
+    static func isPlausibleVideoReference(_ url: URL, mimeType: String?) -> Bool {
+        let mime = DownloadPolicy.mime(mimeType)
+        let pathKind = kind(for: url)
+        return !["text/html", "application/xhtml+xml"].contains(mime)
+            && !["htm", "html", "xhtml"].contains(url.pathExtension.lowercased())
+            && ![.image, .audio].contains(pathKind)
+            && !mime.hasPrefix("image/") && (!mime.hasPrefix("audio/") || kind(for: url, mimeType: mimeType) == .stream)
+    }
+
     static func isInstagramReelURL(_ url: URL) -> Bool { instagramReelID(for: url) != nil }
 
     static func isFacebookVideoURL(_ url: URL) -> Bool {
@@ -548,6 +557,7 @@ enum MediaDiscovery {
                   let resolved = resolve(raw, relativeTo: baseURL) else { return }
             let inferred = kind(for: resolved, mimeType: mime)
             let resolvedKind = inferred == .stream ? MediaKind.stream : (suggestedKind ?? inferred)
+            if resolvedKind == .video, !isPlausibleVideoReference(resolved, mimeType: mime) { return }
             var candidate = MediaCandidate(url: resolved,
                                            title: DownloadPolicy.cleanTitle(candidateTitle ?? pageTitle, fallback: title(for: resolved)),
                                            kind: resolvedKind, sourcePageURL: safePageURL, mimeType: mime,

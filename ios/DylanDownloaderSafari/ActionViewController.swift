@@ -73,7 +73,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     var fixtureSaveOriginal: ((URL) async throws -> String)?
     var fixtureDisableAutomaticPhotoSave = false
     var fixturePreviewLoader: ((URL) async -> UIImage?)?
-    var fixtureSizeLookup: ((MediaCandidate) async -> Int64?)?
+    var fixtureSizeLookup: (@MainActor (MediaCandidate) async -> Int64?)?
+
+    private func fixtureBytes(for candidate: MediaCandidate) async -> Int64? {
+        await fixtureSizeLookup?(candidate)
+    }
     #endif
 
     private let background = UIColor(red: 0.03, green: 0.10, blue: 0.14, alpha: 1)
@@ -286,6 +290,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     private func readSharedPage() {
         guard !hasFinished else { return }
+        sizeTask?.cancel()
         dismissPostBrowser(animated: false)
         dismissArtworkBrowser(animated: false)
         sharedPostURL = nil
@@ -324,6 +329,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         #if DYLAN_SHARE_RUNTIME_TESTS
         items = fixtureSharedItems ?? items
         #endif
+        needsSafariFinalization = items.contains { item in
+            item.attachments?.contains { $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier) } == true
+        }
         lookup = Task { @MainActor [weak self] in
             defer {
                 if self?.lookupID == operationID {
@@ -337,7 +345,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 guard self?.hasFinished == false, self?.lookupID == operationID else { return }
                 switch input {
                 case .page(let page):
-                    self?.needsSafariFinalization = true
                     self?.inputURL = page.pageURL
                     if SoundCloudTrack.accepts(page.pageURL) { self?.openAudioTrack(page.pageURL); return }
                     self?.sharedPostURL = XPostDiscovery.isPostURL(page.pageURL) ? page.pageURL : nil
@@ -593,34 +600,47 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             : page.explanation
         show(downloadable.isEmpty ? .empty : .choices, message: explanation)
         loadPreview()
-        checkSelectedSizes()
+        checkVisibleSizes()
     }
 
     private func sizeLabel(for candidate: MediaCandidate) -> String {
-        if let bytes = candidate.byteCount ?? sizes[candidate.id] { return MediaFileSize.label(bytes) }
-        if candidate.kind == .stream || checkedSizes.contains(candidate.id) { return "Size unavailable" }
-        let selected = selectedAssetIndices.contains { result?.candidates[$0].id == candidate.id }
-        return selected ? "Checking size…" : "Select to check size"
+        if let bytes = MediaFileSize.knownBytes(for: candidate) ?? sizes[candidate.id] { return MediaFileSize.label(bytes) }
+        if !MediaFileSize.needsLookup(candidate) || checkedSizes.contains(candidate.id) { return "Size unavailable" }
+        return "Checking size…"
     }
 
-    private func checkSelectedSizes() {
+    private func checkVisibleSizes() {
         sizeTask?.cancel()
         guard let page = result, stage == .choices || stage == .failed else { return }
-        let candidates = selectedAssetIndices.sorted().map { page.candidates[$0] }
+        let indices = page.candidates.indices.filter {
+            let candidate = page.candidates[$0]
+            return MediaFileSize.needsLookup(candidate) && !checkedSizes.contains(candidate.id)
+        }
         sizeTask = Task { @MainActor [weak self] in
-            for candidate in candidates {
-                guard !Task.isCancelled, let self, !self.hasFinished else { return }
-                guard candidate.xOriginalPhotoURL == nil, !self.checkedSizes.contains(candidate.id) else { continue }
-                let bytes: Int64?
-                #if DYLAN_SHARE_RUNTIME_TESTS
-                bytes = await self.fixtureSizeLookup?(candidate)
-                #else
-                bytes = await MediaFileSizeCache.shared.bytes(for: candidate)
-                #endif
-                guard !Task.isCancelled, self.result?.pageURL == page.pageURL else { return }
-                self.sizes[candidate.id] = bytes
-                self.checkedSizes.insert(candidate.id)
-                self.updateControls()
+            await withTaskGroup(of: (Int, Int64?).self) { group in
+                var remaining = indices.makeIterator()
+                func enqueueNext() {
+                    guard let index = remaining.next() else { return }
+                    let candidate = page.candidates[index]
+                    group.addTask { [weak self] in
+                        #if DYLAN_SHARE_RUNTIME_TESTS
+                        let bytes = await self?.fixtureBytes(for: candidate)
+                        #else
+                        let bytes = await MediaFileSizeCache.shared.bytes(for: candidate)
+                        #endif
+                        return (index, bytes)
+                    }
+                }
+                for _ in 0..<MediaFileSizeCache.parallelism { enqueueNext() }
+                for await (index, bytes) in group {
+                    guard !Task.isCancelled, let self, !self.hasFinished,
+                          self.result?.pageURL == page.pageURL else { group.cancelAll(); return }
+                    let candidate = page.candidates[index]
+                    self.sizes[candidate.id] = bytes
+                    self.checkedSizes.insert(candidate.id)
+                    self.choiceButtons[index].configuration?.subtitle = self.choiceSubtitle(for: candidate, index: index)
+                    enqueueNext()
+                }
             }
         }
     }
@@ -657,7 +677,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     private func choiceSubtitle(for candidate: MediaCandidate, index: Int) -> String {
         let description = showDetails ? detail(for: candidate, index: index) : candidate.choiceSubtitle
-        return candidate.xOriginalPhotoURL == nil ? description + " · " + sizeLabel(for: candidate) : description
+        return description + " · " + sizeLabel(for: candidate)
     }
 
     private func detail(for candidate: MediaCandidate, index: Int) -> String {
@@ -687,7 +707,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         if stage == .failed { show(.choices, message: "Choose the source you want, then try the download again.") }
         else { updateControls() }
         loadPreview()
-        checkSelectedSizes()
     }
 
     private var batchProgress: String {
@@ -696,7 +715,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private var isSharedYouTubeLink: Bool {
-        receivedLink && inputURL.map(YouTubeDiscovery.isWebsiteURL) == true
+        inputURL.map(YouTubeDiscovery.isWebsiteURL) == true
     }
 
     private func show(_ stage: Stage, message: String) {
@@ -828,7 +847,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             selectedAssetIndices = Set(selectedIndex.map { [$0] } ?? [])
             show(.choices, message: "Choose another item, or save all remaining originals. Already saved items are marked.")
             loadPreview()
-            checkSelectedSizes()
+            checkVisibleSizes()
             return
         }
         if stage == .empty {
@@ -1068,9 +1087,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 || kind == .video && MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream
         }
         guard batchActive, canPrefetch(page.candidates[index]) else { return }
-        // One video can download during a GIF conversion. Keep its bytes
-        // on disk and let the ordered save pipeline run a single encoder.
-        let aheadLimit = kind == .video ? 1 : DownloadPolicy.maximumConcurrentDownloads - 1
+        // Video-only batches can fill the transfer slots. Keep just one
+        // ahead while the ordered save pipeline runs the GIF encoder.
+        let needsConversion = batchFormat == .gif || batchFormat == .both || (batchFormat == .automatic
+            && batchIndices.contains { page.candidates[$0].isVideoAnimation })
+        let aheadLimit = kind == .video && needsConversion ? 1 : DownloadPolicy.maximumConcurrentDownloads - 1
         let next = batchIndices.drop(while: { $0 != index }).dropFirst()
         for position in next.prefix(while: { canPrefetch(page.candidates[$0]) }) {
             guard prefetchedDownloads.count < aheadLimit else { break }
@@ -1125,6 +1146,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             transfer = nil
             file = nil
             show(.failed, message: Self.message(for: error) + " You can try again or choose another source.")
+            checkVisibleSizes()
         }
     }
 

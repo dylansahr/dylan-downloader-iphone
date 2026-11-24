@@ -155,10 +155,9 @@ struct MediaCandidateRow: View {
     @State private var checkedSize = false
 
     private var sizeLabel: String {
-        if candidate.xOriginalPhotoURL != nil { return candidate.choiceSubtitle }
-        if let bytes = candidate.byteCount ?? checkedByteCount { return MediaFileSize.label(bytes) }
-        if candidate.kind == .stream || checkedSize { return "Size unavailable" }
-        return isSelected ? "Checking size…" : "Select to check size"
+        if let bytes = MediaFileSize.knownBytes(for: candidate) ?? checkedByteCount { return MediaFileSize.label(bytes) }
+        if !MediaFileSize.needsLookup(candidate) || checkedSize { return "Size unavailable" }
+        return "Checking size…"
     }
 
     var body: some View {
@@ -208,8 +207,10 @@ struct MediaCandidateRow: View {
         .accessibilityLabel("\(candidate.ddTitle), \(candidate.ddTypeLabel), \(candidate.quality?.displayLabel ?? ""), \(sizeLabel)")
         .accessibilityValue(!candidate.isDownloadable ? "Unsupported playback stream" : (isSelected ? "Selected" : "Not selected"))
         .accessibilityHint(!candidate.isDownloadable ? "This stream format is unsupported." : "Double tap to change selection.")
-        .task(id: isSelected) {
-            guard isSelected, !checkedSize, candidate.xOriginalPhotoURL == nil else { return }
+        .task(id: candidate) {
+            checkedByteCount = nil
+            checkedSize = false
+            guard MediaFileSize.needsLookup(candidate) else { return }
             let bytes = await MediaFileSizeCache.shared.bytes(for: candidate)
             guard !Task.isCancelled else { return }
             checkedByteCount = bytes

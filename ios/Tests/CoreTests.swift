@@ -6,6 +6,20 @@ import FoundationNetworking
 @testable import DylanDownloaderCore
 
 final class CoreTests: XCTestCase {
+    func testVideoReferencesRejectHTMLAndKeepOnlyOneCopyOfTheSameHTTPFile() {
+        let page = URL(string: "https://example.test/video")!
+        let html = """
+            <video src="/watch.html"></video>
+            <video><source src="/still.jpg" type="video/mp4"><source src="/preview" type="text/html">
+            <source src="/movie.mp4?sig=a%2Bb" type="video/mp4"></video>
+            <a href="/movie.mp4?sig=a%2Bb#t=5">Same file</a>
+            <a href="/movie.mp4?sig=other">Different signed file</a>
+            """
+        let candidates = MediaDiscovery.candidates(in: html, pageURL: page)
+        XCTAssertEqual(Set(candidates.map(\.url.absoluteString)),
+                       ["https://example.test/movie.mp4?sig=a%2Bb", "https://example.test/movie.mp4?sig=other"])
+    }
+
     private let page = URL(string: "https://example.com/posts/one/index.html")!
     private let tinyGIF = Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")!
 

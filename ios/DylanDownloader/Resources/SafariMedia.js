@@ -294,6 +294,7 @@ var ExtensionPreprocessingJS = new (function () {
         let url;
         try { url = new URL(raw, doc.baseURI); } catch (_) { return; }
         if (!['https:', 'http:', 'blob:'].includes(url.protocol)) return;
+        if (url.protocol !== 'blob:') url.hash = '';
         if (reelOnly) {
           const type = typeof mime === 'string' ? mime.split(';')[0].trim().toLowerCase() : '';
           const stream = url.protocol === 'blob:' || /\.(m3u8?|mpd)$/i.test(url.pathname) || /mpegurl|dash\+xml/.test(type);
@@ -583,13 +584,13 @@ var ExtensionPreprocessingJS = new (function () {
         (host.endsWith('fb.watch') || /^\/(?:share\/[rv]\/|reels?\/|watch\/?$|(?:[A-Za-z0-9._-]+\/)?videos\/)/.test(page.pathname))) {
       return Object.assign(base, scanGeneric(true));
     }
+    if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'].includes(host)) return base;
     return Object.assign(base, scanGeneric(false));
   };
-  this.finalize = function () {
-    if (this._cancelPending) this._cancelPending();
-  };
+  // A previous share can finalize after the next share has started. Each
+  // invocation owns its timer and completes its own preprocessing callback.
+  this.finalize = function () {};
   this.run = function (args) {
-    if (this._cancelPending) this._cancelPending();
     let result;
     try { result = this.scan(); }
     catch (_) {
@@ -597,16 +598,10 @@ var ExtensionPreprocessingJS = new (function () {
     }
     const initial = result;
     let attempts = 0, finished = false, timer = null;
-    const cancel = () => {
-      finished = true;
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-      if (this._cancelPending === cancel) this._cancelPending = null;
-    };
-    this._cancelPending = cancel;
     const finish = value => {
       if (finished) return;
-      cancel();
+      finished = true;
+      if (timer !== null) clearTimeout(timer);
       args.completionFunction(value);
     };
     const needsSource = value => value.mode === 'xPost' &&

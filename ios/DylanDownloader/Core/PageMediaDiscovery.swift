@@ -289,6 +289,7 @@ enum PageMediaDiscovery {
                let hintedKind = MediaKind(rawValue: hint), hintedKind != .stream {
                 kind = hintedKind
             }
+            if kind == .video, !MediaDiscovery.isPlausibleVideoReference(url, mimeType: mime) { continue }
             let title = DownloadPolicy.cleanTitle(String((row["title"] as? String ?? "").prefix(300)))
             let source = (row["sourceURL"] as? String).flatMap { try? MediaDiscovery.validatedURL($0) } ?? pageURL
             let quality = kind == .video || kind == .stream || url.pathExtension.lowercased() == "gif"

@@ -82,6 +82,16 @@ enum XGIFConverter {
             }
             let writer = try GIFFrameWriter(url: gif, width: width, height: height)
             let colorSpace = CGColorSpaceCreateDeviceRGB()
+            let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+            let orientationCanvas: CGContext?
+            if transform.isIdentity { orientationCanvas = nil }
+            else {
+                guard let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: colorSpace, bitmapInfo: info) else {
+                    throw ConversionError.decodeFailed
+                }
+                orientationCanvas = canvas
+            }
             guard reader.startReading() else { throw ConversionError.decodeFailed }
             var written = 0
             var progressGate = DownloadProgressGate()
@@ -120,7 +130,8 @@ enum XGIFConverter {
                     let ticks = endTicks - startTicks
                     guard start >= first, end > start, ticks.isFinite,
                           ticks >= 1, ticks <= 65_535 else { throw ConversionError.unsupportedTiming }
-                    let image = try frameImage(buffer, transform: transform, bounds: bounds, colorSpace: colorSpace)
+                    let image = try frameImage(buffer, transform: transform, bounds: bounds, colorSpace: colorSpace,
+                                               bitmapInfo: info, orientationCanvas: orientationCanvas)
                     try writer.add(image, delayCentiseconds: Int(ticks))
                     written += 1
                     if !throttleProgress || progressGate.shouldReport(received: Int64(written), expected: Int64(expectedFrames)) {
@@ -144,7 +155,8 @@ enum XGIFConverter {
     }
 
     private static func frameImage(_ buffer: CVPixelBuffer, transform: CGAffineTransform,
-                                   bounds: CGRect, colorSpace: CGColorSpace) throws -> CGImage {
+                                   bounds: CGRect, colorSpace: CGColorSpace, bitmapInfo: UInt32,
+                                   orientationCanvas: CGContext?) throws -> CGImage {
         guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { throw ConversionError.decodeFailed }
         let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
         let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
@@ -168,17 +180,15 @@ enum XGIFConverter {
             CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
             throw ConversionError.decodeFailed
         }
-        let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         guard let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                                 bytesPerRow: rowBytes, space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: info),
+                                 bytesPerRow: rowBytes, space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else {
             throw ConversionError.decodeFailed
         }
-        if transform.isIdentity { return image }
-        guard let oriented = CGContext(data: nil, width: Int(bounds.width.rounded()), height: Int(bounds.height.rounded()),
-                bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace, bitmapInfo: info) else {
-            throw ConversionError.decodeFailed
-        }
+        guard let oriented = orientationCanvas else { return image }
+        oriented.clear(CGRect(x: 0, y: 0, width: CGFloat(oriented.width), height: CGFloat(oriented.height)))
+        oriented.saveGState()
+        defer { oriented.restoreGState() }
         oriented.translateBy(x: -bounds.minX, y: -bounds.minY)
         oriented.concatenate(transform)
         oriented.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))

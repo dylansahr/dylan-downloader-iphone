@@ -1202,7 +1202,8 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
     private func accepts(_ url: URL) -> Bool {
         switch source {
         case .hls: return HLSDownloadPolicy.isTrustedResourceURL(url)
-        case .youTube(_, let mobileURL): return mobileURL.map { $0 == url } ?? YouTubeDiscovery.isDownloadURL(url)
+        case .youTube(_, let mobileURL):
+            return mobileURL.map { YouTubeDiscovery.isSameMobileFile(url, as: $0) } ?? YouTubeDiscovery.isDownloadURL(url)
         case .reddit(let id):
             return RedditPostDiscovery.videoID(for: url) == id
                 && (RedditPostDiscovery.isManifestURL(url) || RedditPostDiscovery.isTrackURL(url))

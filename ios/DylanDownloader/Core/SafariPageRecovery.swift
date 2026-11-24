@@ -5,6 +5,7 @@ import Foundation
 /// retained if that lookup fails; it must never become a false "no video".
 enum SafariPageRecovery {
     static func needsPublicVideoLookup(_ page: PageMediaResult) -> Bool {
+        if YouTubeDiscovery.isWebsiteURL(page.pageURL) { return true }
         guard page.mode == .xPost, XPostDiscovery.isPostURL(page.pageURL),
               !page.candidates.contains(where: isDownloadableVideo) else { return false }
         return page.candidates.isEmpty || page.xVideoCount > 0
@@ -16,6 +17,13 @@ enum SafariPageRecovery {
         lookup: @Sendable (URL) async throws -> PageMediaResult = { try await SharedLinkDiscovery.inspect($0) }
     ) async throws -> PageMediaResult {
         try Task.checkCancellation()
+        if YouTubeDiscovery.isWebsiteURL(page.pageURL) {
+            guard let id = YouTubeDiscovery.videoID(for: page.pageURL) else { throw YouTubeDiscoveryError.chooseVideo }
+            let found = try await lookup(page.pageURL)
+            try Task.checkCancellation()
+            guard YouTubeDiscovery.videoID(for: found.pageURL) == id else { throw YouTubeDiscoveryError.unavailable }
+            return try SharedLinkDiscovery.result(from: found.candidates, requestedURL: page.pageURL)
+        }
         if RedditPostDiscovery.isWebsiteURL(page.pageURL) { return try await lookup(page.pageURL) }
         guard needsPublicVideoLookup(page), let postID = XPostDiscovery.postID(for: page.pageURL) else { return page }
         do {

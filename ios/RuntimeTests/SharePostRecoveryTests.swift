@@ -73,7 +73,7 @@ final class SharePostRecoveryTests: XCTestCase {
     private let recoveryTitle = "Open X in Kimiko"
 
     @MainActor
-    func testFileSizeAppearsForTheSelectedSourceBeforeDownloading() async throws {
+    func testFileSizesAppearBeforeSelectingOrDownloadingEitherSource() async throws {
         let fixture = SharePostRecoveryBrowserFixture()
         let controller = makeController(browserFixture: fixture)
         let otherURL = URL(string: "https://video.twimg.com/other.mp4")!
@@ -90,14 +90,14 @@ final class SharePostRecoveryTests: XCTestCase {
         }
         controller.loadViewIfNeeded()
         try await waitUntil { (try? self.button("SafariMediaChoice1", in: controller.view)) != nil }
-        XCTAssertTrue(probes.isEmpty)
         let first = try button("SafariMediaChoice0", in: controller.view)
-        first.sendActions(for: .touchUpInside)
         try await waitUntil { first.configuration?.subtitle?.contains("1 GB") == true }
         let second = try button("SafariMediaChoice1", in: controller.view)
-        second.sendActions(for: .touchUpInside)
         try await waitUntil { second.configuration?.subtitle?.contains("Size unavailable") == true }
-        XCTAssertEqual(probes, [mediaURL, otherURL])
+        XCTAssertEqual(probes.count, 2)
+        XCTAssertEqual(Set(probes), Set([mediaURL, otherURL]))
+        XCTAssertFalse(try button("SafariDownloadPrimary", in: controller.view).isEnabled)
+        second.sendActions(for: .touchUpInside)
         XCTAssertTrue(try button("SafariDownloadPrimary", in: controller.view).isEnabled)
         XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, 0)
     }

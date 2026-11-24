@@ -5,6 +5,27 @@ import Foundation
 final class SafariPageRecoveryTests: XCTestCase {
     private let post = URL(string: "https://x.com/example/status/2114152161034600804")!
 
+    func testYouTubeShareRequiresExactVideoInsteadOfSafariThumbnail() async throws {
+        let watch = URL(string: "https://www.youtube.com/watch?v=AbCdEfGh123")!
+        let poster = MediaCandidate(url: URL(string: "https://i.ytimg.com/vi/AbCdEfGh123/default.jpg")!,
+                                    title: "Thumbnail", kind: .image, sourcePageURL: watch)
+        let snapshot = PageMediaResult(pageURL: watch, candidates: [poster], mode: .generic, explanation: "Photos", capped: false)
+        let file = MediaCandidate(url: URL(string: "https://rr1---sn-fixture.googlevideo.com/videoplayback?sig=fixture")!,
+                                  title: "Video", kind: .video, sourcePageURL: watch, mimeType: "video/mp4")
+        let found = PageMediaResult(pageURL: watch, candidates: [file, poster], mode: .generic, explanation: "Video", capped: false)
+        let result = try await SafariPageRecovery.resolve(snapshot) { shared in
+            XCTAssertEqual(shared, watch)
+            return found
+        }
+        XCTAssertEqual(result.candidates.map(\.url), [file.url])
+        do {
+            _ = try await SafariPageRecovery.resolve(snapshot) { _ in throw YouTubeDiscoveryError.fileAccessDenied }
+            XCTFail("A thumbnail must never hide a refused YouTube video lookup.")
+        } catch let error as YouTubeDiscoveryError {
+            XCTAssertEqual(error, .fileAccessDenied)
+        }
+    }
+
     func testPendingPlayerRecoversOneExactPostFileWithoutChangingSignedURL() async throws {
         let original = pendingPage()
         let signed = URL(string: "https://video.twimg.com/ext_tw_video/42/pu/vid/1280x720/video.mp4?sig=a%2Bb%26c")!

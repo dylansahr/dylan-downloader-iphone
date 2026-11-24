@@ -207,6 +207,9 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
             guard let url = request.url else { throw DownloaderError.invalidURL }
             _ = try MediaDiscovery.validatedURL(url.absoluteString)
             guard MediaDiscovery.kind(for: url) != .stream else { throw DownloaderError.unsupportedStream }
+            if YouTubeDiscovery.isMobileFile(candidate), !YouTubeDiscovery.isSameMobileFile(url, as: candidate.url) {
+                throw DownloaderError.invalidResponse
+            }
             lock.lock()
             redirects += 1
             let allowed = redirects <= 5 && !finished

@@ -8,6 +8,19 @@ import FoundationNetworking
 /// Synthetic public-player response fixtures. No account, player JavaScript,
 /// media download, signature transformation or third-party service is used.
 final class YouTubeDiscoveryTests: XCTestCase {
+    func testCDNRedirectMustPreserveExactMobileFileIdentity() {
+        let query = "?id=fixture-video&itag=18&c=MWEB&mime=video%2Fmp4&clen=65536&sig=original"
+        let address = "https://rr2---sn-fixture.googlevideo.com/videoplayback"
+        let original = url("https://rr1---sn-fixture.googlevideo.com/videoplayback" + query)
+        XCTAssertTrue(YouTubeDiscovery.isSameMobileFile(url(address + query + "&redirect_counter=1"), as: original))
+        for redirect in [address + query + "&id", address + query + "&range=0-8",
+                         address + query.replacingOccurrences(of: "itag=18", with: "itag=22"),
+                         address + query.replacingOccurrences(of: "id=fixture-video", with: "id=other-video"),
+                         "https://googlevideo.com.example.test/videoplayback" + query] {
+            XCTAssertFalse(YouTubeDiscovery.isSameMobileFile(url(redirect), as: original))
+        }
+    }
+
     private let id = "AbCdEfGhI_1"
     private var post: URL { url("https://www.youtube.com/watch?v=\(id)&si=share") }
     private let signed = "https://rr1---sn-fixture.googlevideo.com/videoplayback?id=fixture&sig=a%2Bb%26c&itag=22&expire=9999999999"

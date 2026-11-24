@@ -556,6 +556,24 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         isScanning = true
         let generation = UUID()
         scanGeneration = generation
+        if YouTubeDiscovery.isWebsiteURL(pageURL) {
+            scanTask = Task { @MainActor [weak self] in
+                let result: Result<PageMediaResult, Error>
+                do { result = .success(try await SharedLinkDiscovery.inspect(pageURL)) }
+                catch { result = .failure(error) }
+                guard let self, !Task.isCancelled,
+                      self.scanGeneration == generation, self.currentURL == pageURL else { return }
+                self.scanTask = nil
+                self.isScanning = false
+                switch result {
+                case .success(let page): self.receivePageSnapshot(page)
+                case .failure(let error):
+                    self.showCandidates = false
+                    self.errorMessage = SharedLinkDiscovery.message(for: error)
+                }
+            }
+            return
+        }
         if PixivPostDiscovery.postID(for: pageURL) != nil {
             inspectPixivPage(pageURL, generation: generation)
             return

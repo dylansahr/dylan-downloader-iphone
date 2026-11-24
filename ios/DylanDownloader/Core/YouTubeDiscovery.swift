@@ -285,6 +285,24 @@ enum YouTubeDiscovery {
             && signatures.count == 1 && signatures[0]?.isEmpty == false
     }
 
+    /// A CDN may relocate a media file. Accept the server's supplied URL
+    /// only for the same video ID, format, media type and advertised length.
+    static func isSameMobileFile(_ url: URL, as original: URL) -> Bool {
+        if url == original { return true }
+        guard let old = URLComponents(url: original, resolvingAgainstBaseURL: false)?.queryItems,
+              let new = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
+        func value(_ key: String, in items: [URLQueryItem]) -> String? {
+            let values = items.filter { $0.name.lowercased() == key }.map(\.value)
+            guard values.count == 1, let value = values[0], !value.isEmpty else { return nil }
+            return value
+        }
+        guard let id = value("id", in: old), let format = value("itag", in: old),
+              let mime = value("mime", in: old), let size = value("clen", in: old).flatMap(Int64.init),
+              isSignedMobileMP4URL(original, mimeType: mime, bytes: size),
+              isSignedMobileMP4URL(url, mimeType: mime, bytes: size) else { return false }
+        return value("id", in: new) == id && value("itag", in: new) == format
+    }
+
     private struct AdaptiveFile {
         let url: URL
         let bytes: Int64
