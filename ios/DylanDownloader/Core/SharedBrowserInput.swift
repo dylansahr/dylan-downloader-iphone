@@ -156,10 +156,10 @@ enum SharedBrowserInput {
                         guard error == nil,
                               let envelope = item as? [String: Any],
                               let payload = envelope[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: Any] else {
-                            self.recoverPageInput(error: InputError.invalidPage); return
+                            self.finish(.failure(InputError.invalidPage)); return
                         }
                         do { self.finish(.success(.page(try PageMediaDiscovery.parse(payload)))) }
-                        catch { self.recoverPageInput(error: error) }
+                        catch { self.finish(.failure(error)) }
                     }
                 }
                 return
@@ -174,14 +174,6 @@ enum SharedBrowserInput {
                 return
             }
             startReadingLinks()
-        }
-
-        private func recoverPageInput(error: Error) {
-            if providers.contains(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }) {
-                startReadingLinks()
-            } else {
-                finish(.failure(error))
-            }
         }
 
         func startReadingLinks() {

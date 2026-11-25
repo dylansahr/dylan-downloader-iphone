@@ -63,7 +63,7 @@
     "DylanDownloader/Core/RedditDASHVideo.swift": "5a8a97b383f4b975e91de83c7274aad2e5b99751801b48e1be3854dd58619848",
     "DylanDownloader/Core/RedditPostDiscovery.swift": "65e16c6b9f00f841329d2f9cabb247da80e311d78439192b56895e199d08be2c",
     "DylanDownloader/Core/SafariPageRecovery.swift": "8c3df4c74fffad0f88cf8b1092d03039d653303c59c5c1e07b9d7f71fbd30dfd",
-    "DylanDownloader/Core/SharedBrowserInput.swift": "bad9953f301f6b7dca07f8f08ea20a2d6aea3d19bdfa4010437c1a6bf205f0e8",
+    "DylanDownloader/Core/SharedBrowserInput.swift": "1d7ac0bb9fabc8cc5fcd5edd206bd7e057ba9b1f784f928062c7b2b419c54572",
     "DylanDownloader/Core/SharedLinkDiscovery.swift": "069ac157250938b03c2fb16029f932116482bd8bbb8d53928fefe10cdcb1b895",
     "DylanDownloader/Core/SoundCloudTrack.swift": "94acf84936e9fb785713e72f9fb3bed06b34ec69c5c198fd97b3b66986d9d7c8",
     "DylanDownloader/Core/UgoiraGIFConverter.swift": "32246a05e61eed230829aee38690514e237fc642a1c676aaba0efea9edeb7313",
@@ -151,5 +151,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "139208af17fde70c4fe997a9135dfc8fa0fe77fccb01426873a088f2d0c18868"
   },
-  "sourceTreeSHA256": "ca91348a28f53d8f668a4a96d06be1f0683425b7412da12121ee3809c250d04a"
+  "sourceTreeSHA256": "7ebd3011a0d8521773ebb718bc8cfb1267a38d31031a29289cb53de3eab36a55"
 }
