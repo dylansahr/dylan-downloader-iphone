@@ -117,7 +117,7 @@
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "0933fe99e7591bd2507141e6bea76e25cf9202a1d2c929eba809074f2eea0863",
-    "SOURCE-SHA256SUMS.txt": "9390a15badb5b4e7e0086c2da18710a8c3b1b3e3dda692173c8b44e5d153f5b1",
+    "SOURCE-SHA256SUMS.txt": "f213017b96322a39afdea2d5b36204636f040a150d757355a21d405589ee5e6e",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "7e61ae278976db1175415877132ca8c98fdd4319c86c239580a10ffd4ce039d4",
     "Tests/ExperienceTests.swift": "25ead8db9851e47d030666c5a18ca3b3f5d08b3a056c08181724a90455d474fe",
@@ -144,12 +144,12 @@
     "scripts/inspect_ipa.py": "9ccf21a3b9af77e006734b0c919d72a379f5b5673c49101b77250b57c08c0a47",
     "scripts/prepare-audio-codecs.sh": "43ddc6565a23a65d3d672b2357429b9e1768828780faf39e8bfc600586190b45",
     "scripts/render_icon_previews.py": "8be5e046c3b215ffc92bf9eedab0c2b745b3f9c5f5aa3bc8a56f7bd3572234d3",
-    "scripts/source_manifest.py": "65993832a974f924ff93427824fd4023a07f9838f627f04660c69856e2e07dff",
-    "scripts/test-browser-runtime.sh": "d51f99135423f95d4cfc5c721ab6005143cbd6dae2459d576e95465ac5b4b6c8",
+    "scripts/source_manifest.py": "3bd809866ca963463b96859a8a53ef8624d68ccfa9ca9c0a8178679dba5101a8",
+    "scripts/test-browser-runtime.sh": "3dd3cf0bb52443fb1e952b754277ecf890db38b6d59c2c50f942995d529cda5d",
     "scripts/validate_project.py": "a378f438d2f162bee947dffa949f46cc3656c51f4fe0068a09e301c4d9829ec1",
     "scripts/verify.sh": "1a7fe0937ae144dcc33a2db4ee682c05c89904cdcccaf6294b3a33091aa611a3",
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
-    "scripts/write_build_record.py": "139208af17fde70c4fe997a9135dfc8fa0fe77fccb01426873a088f2d0c18868"
+    "scripts/write_build_record.py": "0c37dd520dd95e0fc75c0d5316b6a3396d12b85b5ddc36729dc6c0db68f85a65"
   },
-  "sourceTreeSHA256": "89e48892fa40ae56f9b228f30105d88748698685ef71babd8f1d72799ede2951"
+  "sourceTreeSHA256": "613b8e58c580b195b27afc6d26b960a2a43ee3091b33125f0ae8989afbae2ac6"
 }
