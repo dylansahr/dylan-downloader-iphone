@@ -86,12 +86,21 @@ runtime_id="$(cat "$output_dir/selected-runtime.txt")"
 device_type="$(cat "$output_dir/selected-device.txt")"
 simulator_id="$(xcrun simctl create "DylanBrowserRuntime-local-$(date -u +%Y%m%dT%H%M%SZ)-$$" "$device_type" "$runtime_id")"
 cleanup() {
-  xcrun simctl shutdown "$simulator_id" >/dev/null 2>&1 || true
-  xcrun simctl delete "$simulator_id" >/dev/null 2>&1 || true
+  python3 - "$simulator_id" <<'PYCLEANUP' || true
+import subprocess
+import sys
+
+simulator = sys.argv[1]
+for command in ('shutdown', 'delete'):
+    try:
+        subprocess.run(['xcrun', 'simctl', command, simulator], timeout=45,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        print(f'Disposable simulator {command} exceeded 45 seconds.', file=sys.stderr)
+PYCLEANUP
 }
 trap cleanup EXIT
 printf '%s\n' "$simulator_id" > "$output_dir/disposable-simulator-id.txt"
-xcrun simctl boot "$simulator_id"
 python3 - "$simulator_id" "$output_dir/simulator-boot.log" <<'PY'
 from pathlib import Path
 import subprocess
@@ -99,16 +108,17 @@ import sys
 
 simulator, log_name = sys.argv[1:]
 log = Path(log_name)
-for attempt in (1, 2):
+# First boot on a hosted runner can take longer because iOS migrates its data.
+for attempt, timeout in enumerate((420, 240), start=1):
     attempt_log = log.with_name(log.stem + '-attempt-' + str(attempt) + log.suffix)
     status = 0
     with attempt_log.open('w') as output:
         try:
             result = subprocess.run(['xcrun', 'simctl', 'bootstatus', simulator, '-b'],
-                                    stdout=output, stderr=subprocess.STDOUT, timeout=180)
+                                    stdout=output, stderr=subprocess.STDOUT, timeout=timeout)
             status = result.returncode
         except subprocess.TimeoutExpired:
-            output.write('\nThe disposable simulator did not finish booting within 180 seconds.\n')
+            output.write(f'\nThe disposable simulator did not finish booting within {timeout} seconds.\n')
             status = 124
     boot_output = attempt_log.read_text(errors='replace')
     print(boot_output, end='', flush=True)
@@ -119,9 +129,13 @@ for attempt in (1, 2):
         break
     if attempt == 2:
         raise SystemExit('The disposable simulator did not boot cleanly after one restart; refusing to run fixtures.')
-    print('Restarting only the newly created simulator after its failed first boot.', flush=True)
-    subprocess.run(['xcrun', 'simctl', 'shutdown', simulator], check=True, timeout=30)
-    subprocess.run(['xcrun', 'simctl', 'boot', simulator], check=True, timeout=30)
+    print('Restarting the disposable simulator after its failed first boot.', flush=True)
+    try:
+        subprocess.run(['xcrun', 'simctl', 'shutdown', simulator], check=True, timeout=90)
+    except subprocess.TimeoutExpired:
+        raise SystemExit('Stopping the disposable simulator exceeded 90 seconds.') from None
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f'Stopping the disposable simulator failed with status {error.returncode}.') from None
 PY
 
 # Each attempt owns its output directory and keeps its evidence on failure.
