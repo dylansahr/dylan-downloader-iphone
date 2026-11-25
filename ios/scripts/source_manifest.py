@@ -25,7 +25,7 @@ PROJECT_FILES = (
 )
 # Expected totals on macOS. The fixture scheme excludes the four live probes.
 XCTEST_COUNTS = {
-    "CoreTests": 240,
+    "CoreTests": 241,
     "BrowserRuntimeTests": 159,
     "BrowserRuntimeDiagnostics": 163,
 }

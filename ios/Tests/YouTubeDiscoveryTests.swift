@@ -440,6 +440,68 @@ final class YouTubeDiscoveryTests: XCTestCase {
         }
     }
 
+    func testYouTubeAppShareChecksHigherMobileTracksBeforeACombinedFile() async throws {
+        let shared = url("https://youtu.be/\(id)?is=share")
+        let desktopURL = signed + "&file=desktop"
+        let combinedURL = signed + "&c=MWEB&mime=video%2Fmp4&clen=128000&n=combined"
+        let videoURL = signed + "&c=MWEB&mime=video%2Fmp4&clen=2000000&n=high-video"
+        let audioURL = signed + "&c=MWEB&mime=audio%2Fmp4&clen=128000&n=audio"
+        let desktopFile = format(desktopURL, width: 640, height: 268)
+        var combined = format(combinedURL, width: 640, height: 268)
+        combined["contentLength"] = "128000"
+        var video = adaptiveVideo()
+        video["url"] = videoURL
+        video["width"] = 3440
+        video["height"] = 1440
+        var audio = adaptiveAudio()
+        audio["url"] = audioURL
+        var playbackOnly = video
+        playbackOnly.removeValue(forKey: "url")
+        let desktopPage = try page(adaptivePlayer(video: playbackOnly, audio: [], combined: [desktopFile]))
+        let mobilePage = try page(adaptivePlayer(video: video, audio: [audio], combined: [combined]))
+        let header = Data([0, 0, 0, 24] + Array("ftypisom".utf8))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [YouTubeWatchFixtureProtocol.self]
+
+        for status in [200, 403] {
+            YouTubeWatchFixtureProtocol.configure { request in
+                XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                switch request.url?.absoluteString {
+                case "https://www.youtube.com/watch?v=\(self.id)":
+                    return (200, ["Content-Type": "text/html"], desktopPage)
+                case "https://m.youtube.com/watch?v=\(self.id)&app=m":
+                    return (200, ["Content-Type": "text/html"], mobilePage)
+                case videoURL:
+                    return (status, ["Content-Type": "video/mp4", "Content-Length": "2000000"], header)
+                case audioURL:
+                    return (status, ["Content-Type": "audio/mp4", "Content-Length": "128000"], header)
+                case combinedURL:
+                    return (403, ["Content-Type": "text/html"], Data())
+                default:
+                    XCTFail("Unexpected request for a different source.")
+                    return (404, [:], Data())
+                }
+            }
+
+            let result = try await YouTubeDiscovery.inspect(shared, configuration: configuration)
+            XCTAssertEqual(result.candidates.map(\.url.absoluteString), status == 200 ? [videoURL, desktopURL] : [desktopURL])
+            let checked = try XCTUnwrap(result.candidates.first)
+            if status == 200 {
+                XCTAssertEqual(checked.quality?.width, 3440)
+                XCTAssertEqual(checked.quality?.height, 1440)
+                XCTAssertEqual(checked.quality?.frameRate, 60)
+                XCTAssertEqual(checked.youTubeTracks?.audioURL.absoluteString, audioURL)
+                XCTAssertTrue(YouTubeDiscovery.canSavePair(checked))
+                XCTAssertFalse(result.explanation.contains("playback only"))
+                XCTAssertFalse(YouTubeWatchFixtureProtocol.requests.contains("GET " + combinedURL))
+                XCTAssertEqual(try SharedLinkDiscovery.result(from: result.candidates, requestedURL: shared).candidates, result.candidates)
+            } else {
+                XCTAssertTrue(result.explanation.contains("playback only"))
+            }
+        }
+    }
+
     func testMobileShareChecksSeparateVideoAndAudioWhenTheCombinedFileIsUnavailable() async throws {
         enum Expected { case combined, pair, unavailable }
         let shared = url("https://youtu.be/\(id)?si=fixture")
@@ -448,7 +510,7 @@ final class YouTubeDiscoveryTests: XCTestCase {
         let combinedURL = signed + "&c=MWEB&mime=video%2Fmp4&clen=128000&n=combined"
         let videoURL = signed + "&c=MWEB&mime=video%2Fmp4&clen=2000000&n=video%2Bsource"
         let audioURL = signed + "&c=MWEB&mime=audio%2Fmp4&clen=128000&n=audio%2Bsource"
-        var combined = format(combinedURL)
+        var combined = format(combinedURL, width: 1920, height: 1080, fps: 60)
         combined["contentLength"] = "128000"
         var video = adaptiveVideo()
         video["url"] = videoURL

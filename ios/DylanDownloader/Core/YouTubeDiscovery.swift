@@ -41,6 +41,7 @@ enum YouTubeDiscovery {
     private struct ParsedVideo {
         let page: PageMediaResult
         let mobileTrackPairs: [URL: [YouTubeTrackPair]]
+        let advertisedQualities: [MediaQuality]
     }
 
     static func fileExplanation(for candidates: [MediaCandidate]) -> String {
@@ -89,45 +90,68 @@ enum YouTubeDiscovery {
         // mobile page lookup while keeping the desktop results first.
         async let prefetchedMobile: Data? = url.host?.lowercased() == "youtu.be"
             ? YouTubePageLoader.fetch(mobile, configuration: configuration) : nil
+        let desktop: ParsedVideo?
+        let desktopError: YouTubeDiscoveryError?
         do {
             let data = try await YouTubePageLoader.fetch(watch, configuration: configuration)
             try Task.checkCancellation()
-            return try result(in: data, for: url)
+            let parsed = try parse(in: data, for: url, mobilePage: nil)
+            guard higherSeparateQualityReported(in: parsed.advertisedQualities, than: parsed.page.candidates) else {
+                return parsed.page
+            }
+            desktop = parsed
+            desktopError = nil
         } catch let error as YouTubeDiscoveryError
                     where [.playerStreamOnly, .playerProcessingRequired, .responseTooLarge].contains(error) {
+            desktop = nil
+            desktopError = error
+        }
+
+        do {
             let mobileData: Data
             if let prefetched = try await prefetchedMobile { mobileData = prefetched }
             else { mobileData = try await YouTubePageLoader.fetch(mobile, configuration: configuration) }
-            return try await inspectMobile(mobileData, for: url, mobilePage: mobile,
-                                           originalError: error, configuration: configuration)
+            let resolved = try await inspectMobile(mobileData, for: url, mobilePage: mobile,
+                                                  originalError: desktopError, configuration: configuration)
+            guard let desktop else { return resolved.page }
+            return resolvedPage(desktop.page.pageURL,
+                                candidates: desktop.page.candidates + resolved.page.candidates,
+                                advertisedQualities: desktop.advertisedQualities + resolved.advertisedQualities,
+                                capped: desktop.page.capped || resolved.page.capped)
+        } catch {
+            try Task.checkCancellation()
+            // A failed mobile lookup must leave a usable desktop source available.
+            if let desktop { return desktop.page }
+            throw error
         }
     }
 
-    private static func inspectMobile(_ data: Data, for url: URL, mobilePage: URL, originalError: YouTubeDiscoveryError,
-                                      configuration: URLSessionConfiguration?) async throws -> PageMediaResult {
+    private static func inspectMobile(_ data: Data, for url: URL, mobilePage: URL,
+                                      originalError: YouTubeDiscoveryError?,
+                                      configuration: URLSessionConfiguration?) async throws
+        -> (page: PageMediaResult, advertisedQualities: [MediaQuality]) {
         try Task.checkCancellation()
         let parsed: ParsedVideo
         do {
             parsed = try parse(in: data, for: url, mobilePage: mobilePage)
         } catch let error as YouTubeDiscoveryError where [.playerStreamOnly, .playerProcessingRequired, .unsupportedPlayback].contains(error) {
-            throw originalError
+            throw originalError ?? error
         }
 
         let result = parsed.page
         var candidates = result.candidates.filter { !isMobileFile($0) && !isMobileTrackPair($0) }
         do {
-            let file = try await checkedMobileCandidate(in: parsed, allowTrackPairs: candidates.isEmpty,
-                                                        configuration: configuration)
+            let file = try await checkedMobileCandidate(in: parsed, configuration: configuration)
             candidates.append(file)
         } catch is YouTubeDiscoveryError where !candidates.isEmpty {
             // An unavailable mobile file cannot invalidate an existing direct source.
         }
-        if candidates == result.candidates { return result }
-        return PageMediaResult(pageURL: result.pageURL, candidates: MediaQuality.orderedCandidates(candidates),
-                               mode: result.mode, explanation: fileExplanation(for: candidates), capped: result.capped)
+        let page = resolvedPage(result.pageURL, candidates: candidates, advertisedQualities: parsed.advertisedQualities,
+                                capped: result.capped)
+        return (page, parsed.advertisedQualities)
     }
 
-    private static func checkedMobileCandidate(in parsed: ParsedVideo, allowTrackPairs: Bool,
+    private static func checkedMobileCandidate(in parsed: ParsedVideo,
                                                configuration: URLSessionConfiguration?) async throws -> MediaCandidate {
         var checks: [URL: MediaFileSizeProbe.Result] = [:]
         func isAvailable(_ url: URL, mimeType: String, bytes: Int64) async throws -> Bool {
@@ -142,23 +166,17 @@ enum YouTubeDiscovery {
         }
 
         let combined = parsed.page.candidates.lazy.filter(isMobileFile).prefix(mobileFormatLimit)
-        for file in combined {
-            if let bytes = file.byteCount, try await isAvailable(file.url, mimeType: "video/mp4", bytes: bytes) {
-                return file
-            }
-        }
-        if allowTrackPairs {
-            let videos = parsed.page.candidates.lazy.filter(isMobileTrackPair).prefix(mobileFormatLimit)
-            for var file in videos {
-                guard let pairs = parsed.mobileTrackPairs[file.url], let first = pairs.first,
-                      try await isAvailable(file.url, mimeType: "video/mp4", bytes: first.videoBytes) else { continue }
-                for pair in pairs {
-                    if try await isAvailable(pair.audioURL, mimeType: "audio/mp4", bytes: pair.audioBytes) {
-                        file.byteCount = pair.totalBytes
-                        file.youTubeTracks = pair
-                        return file
-                    }
+        let videos = parsed.page.candidates.lazy.filter(isMobileTrackPair).prefix(mobileFormatLimit)
+        for var file in MediaQuality.orderedCandidates(Array(combined) + Array(videos)) {
+            if let pairs = parsed.mobileTrackPairs[file.url], let first = pairs.first {
+                guard try await isAvailable(file.url, mimeType: "video/mp4", bytes: first.videoBytes) else { continue }
+                for pair in pairs where try await isAvailable(pair.audioURL, mimeType: "audio/mp4", bytes: pair.audioBytes) {
+                    file.byteCount = pair.totalBytes
+                    file.youTubeTracks = pair
+                    return file
                 }
+            } else if let bytes = file.byteCount, try await isAvailable(file.url, mimeType: "video/mp4", bytes: bytes) {
+                return file
             }
         }
         throw checks.values.contains(.accessDenied) ? YouTubeDiscoveryError.fileAccessDenied : .mobileFileUnavailable
@@ -238,14 +256,24 @@ enum YouTubeDiscovery {
             throw needsPlayerProcessing || adaptiveNeedsProcessing
                 ? YouTubeDiscoveryError.playerProcessingRequired : .unsupportedPlayback
         }
-        var explanation = fileExplanation(for: output)
-        if higherSeparateQualityReported(in: adaptive, than: output) {
+        let advertised = adaptive.compactMap { format -> MediaQuality? in
+            guard DownloadPolicy.mime(format["mimeType"] as? String).hasPrefix("video/") else { return nil }
+            return MediaQuality.from(payload: format)
+        }
+        let page = resolvedPage(sourcePage, candidates: output, advertisedQualities: advertised)
+        return ParsedVideo(page: page, mobileTrackPairs: tracks.mobilePairs, advertisedQualities: advertised)
+    }
+
+    private static func resolvedPage(_ page: URL, candidates: [MediaCandidate], advertisedQualities: [MediaQuality],
+                                     capped: Bool = false) -> PageMediaResult {
+        var urls: Set<String> = []
+        let ordered = MediaQuality.orderedCandidates(candidates.filter { urls.insert($0.url.absoluteString).inserted })
+        var explanation = fileExplanation(for: ordered)
+        if higherSeparateQualityReported(in: advertisedQualities, than: ordered) {
             explanation += " YouTube lists some higher qualities for playback only."
         }
-        let ordered = MediaQuality.orderedCandidates(output)
-        let page = PageMediaResult(pageURL: sourcePage, candidates: Array(ordered.prefix(DownloadPolicy.maximumCandidates)),
-                                   mode: .generic, explanation: explanation, capped: ordered.count > DownloadPolicy.maximumCandidates)
-        return ParsedVideo(page: page, mobileTrackPairs: tracks.mobilePairs)
+        return PageMediaResult(pageURL: page, candidates: Array(ordered.prefix(DownloadPolicy.maximumCandidates)),
+                               mode: .generic, explanation: explanation, capped: capped || ordered.count > DownloadPolicy.maximumCandidates)
     }
 
     static func canSavePair(_ candidate: MediaCandidate) -> Bool {
@@ -432,15 +460,13 @@ enum YouTubeDiscovery {
         return list.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    private static func higherSeparateQualityReported(in formats: [[String: Any]], than candidates: [MediaCandidate]) -> Bool {
+    private static func higherSeparateQualityReported(in qualities: [MediaQuality], than candidates: [MediaCandidate]) -> Bool {
         func area(_ quality: MediaQuality?) -> Int64 {
             Int64(quality?.width ?? 0) * Int64(quality?.height ?? 0)
         }
         let maximumArea = candidates.map { area($0.quality) }.max() ?? 0
         let maximumFPS = candidates.filter { area($0.quality) == maximumArea }.compactMap { $0.quality?.frameRate }.max() ?? 0
-        return formats.contains { format in
-            guard DownloadPolicy.mime(format["mimeType"] as? String).hasPrefix("video/"),
-                  let quality = MediaQuality.from(payload: format) else { return false }
+        return qualities.contains { quality in
             return area(quality) > maximumArea || (area(quality) == maximumArea && (quality.frameRate ?? 0) > maximumFPS)
         }
     }
