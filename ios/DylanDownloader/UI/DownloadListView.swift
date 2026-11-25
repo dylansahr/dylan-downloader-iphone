@@ -111,7 +111,7 @@ struct DownloadListView: View {
                             let fileURL = downloads.fileURL(for: item)
                             DownloadItemCard(
                                 item: item,
-                                hasFile: fileURL != nil,
+                                fileURL: fileURL,
                                 canSaveToPhotos: fileURL.map(PhotoLibrarySaver.canSave) ?? false,
                                 isSavingToPhotos: photoSave.savingID == item.id || downloads.savingPhotoID == item.id,
                                 savedToPhotos: item.savedToPhotos == true || photoSave.savedIDs.contains(item.id),
@@ -208,7 +208,7 @@ struct DownloadListView: View {
 
 private struct DownloadItemCard: View {
     let item: DownloadItem
-    let hasFile: Bool
+    let fileURL: URL?
     let canSaveToPhotos: Bool
     let isSavingToPhotos: Bool
     let savedToPhotos: Bool
@@ -223,6 +223,7 @@ private struct DownloadItemCard: View {
     let openBrowser: () -> Void
 
     private var isActive: Bool { item.status == .queued || item.status == .downloading }
+    private var hasFile: Bool { fileURL != nil }
 
     private var statusLabel: String {
         if isSavingToPhotos { return "Saving to Photos" }
@@ -248,7 +249,7 @@ private struct DownloadItemCard: View {
         DDPanel {
             VStack(alignment: .leading, spacing: 17) {
                 HStack(alignment: .top, spacing: 13) {
-                    MediaPreview(candidate: item.candidate)
+                    MediaPreview(candidate: item.candidate, localVideo: fileURL, allowRemoteVideo: false)
                     VStack(alignment: .leading, spacing: 7) {
                         Text(item.filename ?? item.candidate.ddTitle)
                             .font(.subheadline.weight(.semibold))

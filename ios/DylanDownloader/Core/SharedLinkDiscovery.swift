@@ -71,6 +71,7 @@ enum SharedLinkDiscovery {
         let requestedYouTubeID = YouTubeDiscovery.videoID(for: requested)
         let requestedPixivID = PixivPostDiscovery.postID(for: requested)
         let requestedJoyID = JoyReactorPostDiscovery.postID(for: requested)
+        let requestedXVideosID = MediaDiscovery.xVideosID(for: requested)
         let redditPost = RedditPostDiscovery.isPostLink(requested)
         var seen: Set<String> = []
         let accepted: [MediaCandidate] = candidates.compactMap { original in
@@ -82,6 +83,8 @@ enum SharedLinkDiscovery {
                 guard let checked = try? sharedURL(from: source.absoluteString), checked == source,
                       (try? validatePage(source)) != nil else { return nil }
             }
+            if let requestedXVideosID,
+               candidate.sourcePageURL.flatMap({ MediaDiscovery.xVideosID(for: $0) }) != requestedXVideosID { return nil }
             if let requestedPixivID {
                 guard let source = candidate.sourcePageURL, PixivPostDiscovery.postID(for: source) == requestedPixivID,
                       isArtworkAttachment(candidate) else { return nil }

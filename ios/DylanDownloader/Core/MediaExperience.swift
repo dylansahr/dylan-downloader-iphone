@@ -47,6 +47,10 @@ extension MediaCandidate {
     var choiceSubtitle: String {
         if let animation = pixivAnimation { return "\(animation.frames.count) frames · GIF conversion" }
         if RedditPostDiscovery.canDownloadVideo(self) { return isVideoAnimation ? "MP4 animation" : "Video · MP4" }
+        if HLSDownloadPolicy.source(for: self) == .xVideos {
+            let resolution = quality?.compactLabel ?? "Stream"
+            return resolution + (canAssembleVideo ? " · MP4 stream" : " · Stream unavailable to save")
+        }
         if xOriginalPhotoURL != nil { return "Highest available quality" }
         if sourcePageURL.flatMap({ JoyReactorPostDiscovery.postID(for: $0) }) != nil {
             return quality?.compactLabel ?? "Source file from this post"
@@ -75,7 +79,9 @@ extension MediaCandidate {
         return assets
     }
     static func checkedPreview(_ raw: String?) -> URL? {
-        guard let raw, let url = try? MediaDiscovery.validatedURL(raw), url.scheme == "https" else { return nil }
+        guard let raw, let url = try? MediaDiscovery.validatedURL(raw), url.scheme == "https",
+              ![.video, .stream, .audio].contains(MediaDiscovery.kind(for: url)),
+              !MediaDiscovery.isPageLoadingGIF(url) else { return nil }
         return url
     }
 }
@@ -127,35 +133,80 @@ enum DownloadDiagnostics {
 #if canImport(UIKit)
 import UIKit
 import ImageIO
+import AVFoundation
+
+struct MediaPreviewSource: Hashable, Sendable {
+    let poster: URL?
+    let video: URL?
+    let referer: String?
+
+    init(_ candidate: MediaCandidate, localVideo: URL? = nil, allowRemoteVideo: Bool = true) {
+        poster = candidate.previewImageURL
+        referer = MediaFileSize.refererOrigin(for: candidate)
+        let address = localVideo ?? candidate.url
+        video = (candidate.kind == .video || localVideo != nil && candidate.canAssembleVideo)
+            && ["mp4", "m4v", "mov"].contains(address.pathExtension.lowercased())
+            && (localVideo?.isFileURL == true || allowRemoteVideo && candidate.youTubeTracks == nil && address.scheme == "https")
+            ? address : nil
+    }
+}
 
 /// Downsample static previews; never decode an entire full-resolution animation.
 actor MediaPreviewLoader {
     static let shared = MediaPreviewLoader()
-    private var images: [URL: UIImage] = [:]
+    private struct Key: Hashable { let url: URL; let referer: String? }
+    private var images: [Key: UIImage] = [:]
+    private var videoFrames: [Key: UIImage] = [:]
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
-        config.timeoutIntervalForResource = 10
+        config.timeoutIntervalForRequest = 5
+        config.timeoutIntervalForResource = 7
         return URLSession(configuration: config)
     }()
-    func image(for url: URL) async -> UIImage? {
+    func image(for source: MediaPreviewSource) async -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+        if let poster = source.poster, let image = await image(for: poster, referer: source.referer) { return image }
+        guard let video = source.video, !Task.isCancelled else { return nil }
+        let key = Key(url: video, referer: source.referer)
+        if let cached = videoFrames[key] { return cached }
+        let image: UIImage?
+        if video.isFileURL {
+            image = await Self.videoFrame(video)
+        } else if let file = await previewFile(for: video, referer: source.referer) {
+            defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            image = await Self.videoFrame(file)
+        } else {
+            image = nil
+        }
+        if let image, !Task.isCancelled {
+            if videoFrames.count >= 24 { videoFrames.removeAll() }
+            videoFrames[key] = image
+            return image
+        }
+        return nil
+    }
+
+    func image(for url: URL, referer: String? = nil) async -> UIImage? {
         guard url.scheme == "https", url.user == nil, url.password == nil else { return nil }
-        if let image = images[url] { return image }
+        let origin = PixivPostDiscovery.trustedMediaURL(url.absoluteString) != nil ? "https://www.pixiv.net/" : referer
+        let key = Key(url: url, referer: origin)
+        if let image = images[key] { return image }
         do {
             var request = URLRequest(url: url)
-            if PixivPostDiscovery.trustedMediaURL(url.absoluteString) != nil {
-                request.setValue("https://www.pixiv.net/", forHTTPHeaderField: "Referer")
-            }
-            let (file, response) = try await session.download(for: request)
-            defer { try? FileManager.default.removeItem(at: file) }
-            try Task.checkCancellation()
-            guard response.url?.scheme == "https", let http = response as? HTTPURLResponse,
-                  http.statusCode == 200, (http.mimeType ?? "").hasPrefix("image/"),
-                  let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                  size > 0, size <= 4_194_304,
-                  let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+            request.httpShouldHandleCookies = false
+            request.setValue(origin, forHTTPHeaderField: "Referer")
+            let (bytes, response) = try await session.bytes(for: request)
+            defer { bytes.task.cancel() }
+            let limit = 4_194_304
+            guard let http = response as? HTTPURLResponse, let final = http.url, final.scheme == "https",
+                  (try? MediaDiscovery.validatedURL(final.absoluteString)) == final,
+                  http.statusCode == 200, DownloadPolicy.mime(http.mimeType).hasPrefix("image/"),
+                  http.expectedContentLength <= Int64(limit),
+                  let data = try await Self.boundedBytes(bytes, limit: limit),
+                  let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceThumbnailMaxPixelSize: 320,
@@ -163,9 +214,68 @@ actor MediaPreviewLoader {
                   ] as CFDictionary) else { return nil }
             let image = UIImage(cgImage: thumbnail)
             if images.count >= 24 { images.removeAll() }
-            images[url] = image
+            images[key] = image
             return image
         } catch { return nil }
+    }
+
+    private func previewFile(for url: URL, referer: String?) async -> URL? {
+        let limit = 1_048_576
+        guard (try? MediaDiscovery.validatedURL(url.absoluteString)) == url else { return nil }
+        do {
+            var request = URLRequest(url: url)
+            request.httpShouldHandleCookies = false
+            request.setValue(referer, forHTTPHeaderField: "Referer")
+            request.setValue("bytes=0-\(limit - 1)", forHTTPHeaderField: "Range")
+            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            let (bytes, response) = try await session.bytes(for: request)
+            defer { bytes.task.cancel() }
+            guard let http = response as? HTTPURLResponse, let final = http.url,
+                  final.scheme == "https", (try? MediaDiscovery.validatedURL(final.absoluteString)) == final,
+                  [200, 206].contains(http.statusCode), http.expectedContentLength <= Int64(limit),
+                  (http.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity",
+                  DownloadPolicy.mime(http.mimeType).hasPrefix("video/") || DownloadPolicy.mime(http.mimeType) == "application/octet-stream",
+                  http.statusCode == 200 || http.value(forHTTPHeaderField: "Content-Range")?.hasPrefix("bytes 0-") == true else { return nil }
+            guard let data = try await Self.boundedBytes(bytes, limit: limit),
+                  data.count >= 12, data.dropFirst(4).prefix(4).elementsEqual("ftyp".utf8) else { return nil }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("KimikoPreview-" + UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let file = folder.appendingPathComponent("preview." + url.pathExtension)
+            do {
+                try data.write(to: file)
+                return file
+            } catch {
+                try? FileManager.default.removeItem(at: folder)
+                return nil
+            }
+        } catch { return nil }
+    }
+
+    private static func boundedBytes(_ bytes: URLSession.AsyncBytes, limit: Int) async throws -> Data? {
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else { return nil }
+            data.append(byte)
+        }
+        try Task.checkCancellation()
+        return data.isEmpty ? nil : data
+    }
+
+    private static func videoFrame(_ url: URL) async -> UIImage? {
+        let asset = AVURLAsset(url: url)
+        guard (try? await asset.load(.hasProtectedContent)) == false, !Task.isCancelled else { return nil }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 480, height: 480)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
+        for time in [CMTime(seconds: 0.5, preferredTimescale: 600), .zero] {
+            if let result = try? await generator.image(at: time), !Task.isCancelled {
+                return UIImage(cgImage: result.image)
+            }
+            if Task.isCancelled { break }
+        }
+        return nil
     }
 }
 #endif

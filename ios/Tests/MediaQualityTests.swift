@@ -1,5 +1,8 @@
 import XCTest
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import DylanDownloaderCore
 
 /// Synthetic metadata only. These fixtures do not visit a page or probe media.
@@ -116,6 +119,58 @@ final class MediaQualityTests: XCTestCase {
         XCTAssertEqual(found.first?.url.absoluteString, "https://cdn.example.test/source.mp4")
     }
 
+    func testPageGIFsAndVideoPostersAreBoundToTheirSources() {
+        let html = """
+        <video poster="/first.webp">
+          <source src="/clip/1080p.mp4" label="1080p">
+          <source src="/clip/360p.mp4" label="360p">
+        </video>
+        <video src="/other.mp4" poster="/other.jpg"></video>
+        <img src="/ajax-loader.gif" data-gif="/art/animated.gif">
+        <img src="/unnamed.gif" width="1" height="1">
+        <div style="background-image:url('/art/banner.gif')"></div>
+        <img src="/art/loading-screen.gif">
+        """
+        let candidates = MediaDiscovery.candidates(in: html, pageURL: page, videosOnly: true)
+        XCTAssertEqual(candidates.filter { $0.kind == .video }.map(\.previewImageURL?.lastPathComponent), ["first.webp", "first.webp", "other.jpg"])
+        XCTAssertEqual(candidates.filter(\.isOriginalGIF).map(\.url.lastPathComponent), ["animated.gif", "banner.gif", "loading-screen.gif"])
+    }
+
+    func testPlayerLiteralsAndVerifiedHigherRendition() async throws {
+        let page = url("https://www.xvideos.com/video.fixture123/sample")
+        let master = url("https://hls-fixture.xvideos-cdn.com/fixture/index.m3u8?sig=master%2Bexact")
+        let html = """
+        <script>
+        html5player.setVideoUrlHigh('https://hls-fixture.xvideos-cdn.com/fixture/movie-360p.mp4');
+        html5player.setVideoUrlLow('https://hls-fixture.xvideos-cdn.com/fixture/movie-240p.mp4');
+        html5player.setVideoHLS('\(master.absoluteString)');
+        html5player.setThumbUrl('https://hls-fixture.xvideos-cdn.com/fixture/poster.jpg');
+        </script>
+        <img src="/spinner.gif" data-lazy-src="/gallery/scene.gif">
+        """
+        let found = MediaDiscovery.candidates(in: html, pageURL: page, videosOnly: true)
+        XCTAssertEqual(found.filter { $0.kind == .video }.compactMap(\.quality?.height), [360, 240])
+        XCTAssertEqual(found.first { $0.kind == .stream }?.url, master)
+        XCTAssertEqual(found.first?.previewURL?.lastPathComponent, "poster.jpg")
+        XCTAssertEqual(found.filter(\.isOriginalGIF).map(\.url.lastPathComponent), ["scene.gif"])
+        XCTAssertTrue(MediaDiscovery.candidates(in: html, pageURL: page, requestedURL: url("https://www.xvideos.com/video.other/sample")).isEmpty)
+        XCTAssertFalse(MediaDiscovery.candidates(in: html, pageURL: self.page).contains(where: { $0.url == master }))
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [RenditionFixtureProtocol.self]
+        let result = try await MediaDiscovery.resolveBrowserPageQuality(
+            PageMediaResult(pageURL: page, candidates: found, mode: .generic, explanation: "Fixture", capped: false),
+            configuration: config)
+        let stream = try XCTUnwrap(result.candidates.first(where: \.canAssembleVideo))
+        XCTAssertEqual(stream.quality?.height, 720)
+        XCTAssertEqual(stream.hlsVariantURL?.absoluteString, "https://hls-fixture.xvideos-cdn.com/fixture/hd.m3u8?sig=keep%2Bthis")
+        XCTAssertEqual(stream.previewURL?.lastPathComponent, "poster.jpg")
+        XCTAssertEqual(result.candidates.first?.quality?.height, 1080)
+        XCTAssertFalse(try XCTUnwrap(result.candidates.first).isDownloadable, "The higher transport-stream rendition cannot be saved by the MP4 assembler.")
+        let linkResult = try SharedLinkDiscovery.result(from: result.candidates, requestedURL: page)
+        XCTAssertEqual(linkResult.candidates.first(where: \.canAssembleVideo), stream)
+    }
+
     func testSnapchatVideoRecognitionIsRestrictedToExactHostsAndVideoPaths() {
         for text in ["https://snapchat.com/t/Fixture123", "https://www.snapchat.com/spotlight/fixture-id?share=1", "https://story.snapchat.com/spotlight/fixture-id"] {
             XCTAssertTrue(MediaDiscovery.isSnapchatVideoURL(url(text)))
@@ -165,4 +220,56 @@ final class MediaQualityTests: XCTestCase {
     }
 
     private func url(_ text: String) -> URL { URL(string: text)! }
+}
+
+private final class RenditionFixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        XCTAssertEqual(url.host, "hls-fixture.xvideos-cdn.com")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        let body: String
+        switch url.lastPathComponent {
+        case "index.m3u8":
+            body = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720
+            hd.m3u8?sig=keep%2Bthis
+            #EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080
+            transport.m3u8
+            """
+        case "hd.m3u8":
+            XCTAssertEqual(url.query, "sig=keep%2Bthis")
+            body = """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:2
+            #EXT-X-MAP:URI="init.mp4"
+            #EXTINF:2.0,
+            first.m4s
+            #EXT-X-ENDLIST
+            """
+        case "transport.m3u8":
+            body = """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:2
+            #EXTINF:2.0,
+            first.ts
+            #EXT-X-ENDLIST
+            """
+        default:
+            XCTFail("Discovery must request only the advertised playlists.")
+            client?.urlProtocol(self, didFailWithError: URLError(.resourceUnavailable))
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "application/vnd.apple.mpegurl"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

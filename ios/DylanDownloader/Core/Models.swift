@@ -23,6 +23,9 @@ struct MediaCandidate: Identifiable, Hashable, Codable, Sendable {
     // rendered into an actual GIF before any Photos save is offered.
     var pixivAnimation: PixivAnimation? = nil
     var youTubeTracks: YouTubeTrackPair? = nil
+    // The master is the candidate URL. Keep the exact advertised rendition
+    // separately so audio groups can be rechecked when downloading.
+    var hlsVariantURL: URL? = nil
 
     var formatLabel: String {
         if pixivAnimation != nil { return "UGOIRA → GIF" }

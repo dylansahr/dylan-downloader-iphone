@@ -674,9 +674,12 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
             return
         }
         webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
-            Task { @MainActor in
-                guard let self, self.scanGeneration == generation, self.currentURL == pageURL else { return }
-                self.isScanning = false
+            guard let self, self.scanGeneration == generation, self.currentURL == pageURL else { return }
+            self.scanTask = Task { @MainActor [weak self] in
+                guard let self, !Task.isCancelled, self.scanGeneration == generation, self.currentURL == pageURL else { return }
+                defer {
+                    if self.scanGeneration == generation { self.isScanning = false; self.scanTask = nil }
+                }
                 switch result {
                 case .failure:
                     self.errorMessage = publicDiscoveryError?.localizedDescription
@@ -698,7 +701,9 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
                         self.showCandidates = false
                         return
                     }
-                    self.receivePageSnapshot(snapshot, publicDiscoveryError: publicDiscoveryError)
+                    let resolved = (try? await MediaDiscovery.resolveBrowserPageQuality(snapshot)) ?? snapshot
+                    guard !Task.isCancelled, self.scanGeneration == generation, self.currentURL == pageURL else { return }
+                    self.receivePageSnapshot(resolved, publicDiscoveryError: publicDiscoveryError)
                 }
             }
         }

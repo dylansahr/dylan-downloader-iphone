@@ -1,6 +1,5 @@
 import Foundation
 
-/// The Safari action accepts only a manifest exposed by the selected X post.
 /// A supported URL is a capability hint, not proof that its playlist or codecs
 /// can be saved. Every subsequently fetched resource passes the same boundary.
 enum HLSDownloadPolicy {
@@ -9,24 +8,46 @@ enum HLSDownloadPolicy {
     static let maximumDuration: Double = 14_400
     static let maximumURLBytes = 8_192
 
-    static func canDownload(_ candidate: MediaCandidate) -> Bool {
-        guard candidate.kind == .stream,
-              let page = candidate.sourcePageURL, XPostDiscovery.isPostURL(page),
-              candidate.url.pathExtension.lowercased() == "m3u8" else { return false }
-        return isTrustedResourceURL(candidate.url)
+    enum Source: Sendable {
+        case x, xVideos
+
+        var referer: String {
+            switch self {
+            case .x: return "https://x.com/"
+            case .xVideos: return "https://www.xvideos.com/"
+            }
+        }
     }
 
-    static func isTrustedResourceURL(_ url: URL) -> Bool {
+    static func source(for candidate: MediaCandidate) -> Source? {
+        guard candidate.kind == .stream,
+              let page = candidate.sourcePageURL,
+              candidate.url.pathExtension.lowercased() == "m3u8" else { return nil }
+        if XPostDiscovery.isPostURL(page), isTrustedResourceURL(candidate.url) { return .x }
+        if MediaDiscovery.xVideosID(for: page) != nil, isTrustedResourceURL(candidate.url, source: .xVideos) { return .xVideos }
+        return nil
+    }
+
+    static func canDownload(_ candidate: MediaCandidate) -> Bool {
+        switch source(for: candidate) {
+        case .x: return true
+        case .xVideos: return candidate.hlsVariantURL.map { isTrustedResourceURL($0, source: .xVideos) } == true
+        case nil: return false
+        }
+    }
+
+    static func isTrustedResourceURL(_ url: URL, source: Source = .x) -> Bool {
         let raw = url.absoluteString
         guard !raw.isEmpty, raw.utf8.count <= maximumURLBytes,
               !raw.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
               parts.fragment == nil, parts.port == nil || parts.port == 443,
-              let host = parts.host?.lowercased(),
-              ["video.twimg.com", "video-s.twimg.com"].contains(host),
-              !parts.path.isEmpty else { return false }
-        return true
+              let host = parts.host?.lowercased(), !parts.path.isEmpty else { return false }
+        switch source {
+        case .x: return ["video.twimg.com", "video-s.twimg.com"].contains(host)
+        case .xVideos: return MediaDiscovery.isXVideosCDN(url)
+        }
     }
 }
 
@@ -79,16 +100,19 @@ struct HLSMasterPlaylist: Sendable, Equatable {
     let variants: [HLSVariant]
     let audioRenditions: [HLSAudioRendition]
 
-    /// Resolution is the primary quality signal, followed by declared peak
-    /// bitrate, average bitrate and stable manifest order. No URL is guessed.
-    func preferredVariant() throws -> HLSVariant {
-        let candidates = variants.enumerated().filter { _, variant in
+    var videoVariants: [HLSVariant] {
+        variants.filter { variant in
             guard variant.resolution == nil, let codecs = variant.codecs else { return true }
             let audioPrefixes = ["mp4a", "ac-3", "ec-3", "opus", "flac", "alac"]
             let names = codecs.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
             return !names.allSatisfy { name in audioPrefixes.contains { name == $0 || name.hasPrefix($0 + ".") } }
         }
-        guard let selected = candidates.max(by: { lhs, rhs in
+    }
+
+    /// Resolution is the primary quality signal, followed by declared peak
+    /// bitrate, average bitrate and stable manifest order. No URL is guessed.
+    func preferredVariant() throws -> HLSVariant {
+        guard let selected = videoVariants.enumerated().max(by: { lhs, rhs in
             let l = lhs.element, r = rhs.element
             if (l.resolution?.pixelArea ?? 0) != (r.resolution?.pixelArea ?? 0) {
                 return (l.resolution?.pixelArea ?? 0) < (r.resolution?.pixelArea ?? 0)
@@ -133,7 +157,7 @@ enum HLSPlaylistError: LocalizedError, Equatable {
         case .tooLarge:
             return "This video playlist exceeds the supported size or duration. No file was saved."
         case .untrustedURL:
-            return "The video playlist points outside the supported secure X video source. No file was saved."
+            return "The video playlist points outside its supported source. No file was saved."
         case .livePlaylist:
             return "This stream is live or has not exposed its complete ending. This version saves completed videos only."
         case .encrypted:
@@ -150,17 +174,17 @@ enum HLSPlaylist: Sendable, Equatable {
     case master(HLSMasterPlaylist)
     case media(HLSMediaPlaylist)
 
-    static func parse(_ data: Data, url: URL) throws -> HLSPlaylist {
-        guard HLSDownloadPolicy.isTrustedResourceURL(url) else { throw HLSPlaylistError.untrustedURL }
+    static func parse(_ data: Data, url: URL, source: HLSDownloadPolicy.Source = .x) throws -> HLSPlaylist {
+        guard HLSDownloadPolicy.isTrustedResourceURL(url, source: source) else { throw HLSPlaylistError.untrustedURL }
         guard !data.isEmpty, data.count <= HLSDownloadPolicy.maximumManifestBytes else { throw HLSPlaylistError.tooLarge }
         // Foundation may remove a UTF-8 BOM while decoding. Validate the wire
         // bytes first so that the playlist policy is consistent across hosts.
         guard !data.starts(with: [0xEF, 0xBB, 0xBF]),
-              let source = String(data: data, encoding: .utf8),
-              !source.unicodeScalars.contains(where: {
+              let text = String(data: data, encoding: .utf8),
+              !text.unicodeScalars.contains(where: {
                   ($0.value < 32 && $0.value != 10 && $0.value != 13) || $0.value == 127
               }) else { throw invalid("The playlist is not valid UTF-8 text.") }
-        let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
         guard !normalized.contains("\r") else { throw invalid("The playlist has invalid line endings.") }
         let lines = normalized.components(separatedBy: "\n")
         guard lines.count <= 16_384, lines.allSatisfy({ $0.utf8.count <= 16_384 }) else { throw HLSPlaylistError.tooLarge }
@@ -168,10 +192,11 @@ enum HLSPlaylist: Sendable, Equatable {
         let body = Array(lines.dropFirst())
         guard !body.contains("#EXTM3U") else { throw invalid("The HLS header is repeated.") }
         let master = body.contains { $0.hasPrefix("#EXT-X-STREAM-INF:") || $0.hasPrefix("#EXT-X-MEDIA:") }
-        return master ? .master(try parseMaster(body, base: url)) : .media(try parseMedia(body, base: url))
+        return master ? .master(try parseMaster(body, base: url, source: source))
+            : .media(try parseMedia(body, base: url, source: source))
     }
 
-    private static func parseMaster(_ lines: [String], base: URL) throws -> HLSMasterPlaylist {
+    private static func parseMaster(_ lines: [String], base: URL, source: HLSDownloadPolicy.Source) throws -> HLSMasterPlaylist {
         var variants: [HLSVariant] = []
         var renditions: [HLSAudioRendition] = []
         var pending: [String: String]?
@@ -191,7 +216,7 @@ enum HLSPlaylist: Sendable, Equatable {
                     throw invalid("The codec list is empty or malformed.")
                 }
                 if let audio = attributes["AUDIO"], audio.isEmpty { throw invalid("The audio group identifier is empty.") }
-                variants.append(HLSVariant(url: try resourceURL(line, base: base), bandwidth: bandwidth,
+                variants.append(HLSVariant(url: try resourceURL(line, base: base, source: source), bandwidth: bandwidth,
                                            averageBandwidth: average, resolution: resolution,
                                            codecs: codecs, audioGroup: attributes["AUDIO"]))
                 continue
@@ -209,7 +234,7 @@ enum HLSPlaylist: Sendable, Equatable {
                 }
                 let group = try required("GROUP-ID", fields)
                 let name = try required("NAME", fields)
-                let uri = try fields["URI"].map { try resourceURL($0, base: base) }
+                let uri = try fields["URI"].map { try resourceURL($0, base: base, source: source) }
                 if type == "SUBTITLES", uri == nil { throw invalid("A subtitle rendition is missing its URI.") }
                 if type == "CLOSED-CAPTIONS", uri != nil { throw invalid("A closed-caption rendition cannot have a URI.") }
                 guard type == "AUDIO" else { continue }
@@ -236,6 +261,9 @@ enum HLSPlaylist: Sendable, Equatable {
                 _ = try positiveInteger(value(line))
             } else if line == "#EXT-X-INDEPENDENT-SEGMENTS" {
                 continue
+            } else if source == .xVideos && line.hasPrefix("#EXT-X-I-FRAME-STREAM-INF:") {
+                guard pending == nil else { throw invalid("A stream variant is missing its URI.") }
+                continue
             } else {
                 try rejectUnsupportedTag(line)
                 throw invalid("A media-playlist tag appeared in a master playlist.")
@@ -247,7 +275,7 @@ enum HLSPlaylist: Sendable, Equatable {
         return result
     }
 
-    private static func parseMedia(_ lines: [String], base: URL) throws -> HLSMediaPlaylist {
+    private static func parseMedia(_ lines: [String], base: URL, source: HLSDownloadPolicy.Source) throws -> HLSMediaPlaylist {
         var initialization: HLSResource?
         var segments: [HLSSegment] = []
         var pendingDuration: Double?
@@ -260,7 +288,7 @@ enum HLSPlaylist: Sendable, Equatable {
             if !line.hasPrefix("#") {
                 guard !ended, let duration = pendingDuration else { throw invalid("A segment URI is missing its duration.") }
                 guard segments.count < HLSDownloadPolicy.maximumSegments else { throw HLSPlaylistError.tooLarge }
-                let uri = try resourceURL(line, base: base)
+                let uri = try resourceURL(line, base: base, source: source)
                 let range = try resolvedRange(pendingRange, url: uri, previous: segments.last?.resource)
                 total += duration
                 guard total.isFinite, total <= HLSDownloadPolicy.maximumDuration else { throw HLSPlaylistError.tooLarge }
@@ -283,7 +311,7 @@ enum HLSPlaylist: Sendable, Equatable {
                 guard pendingDuration == nil, pendingRange == nil else { throw invalid("An initialization map interrupts a segment.") }
                 let fields = try attributes(value(line))
                 guard Set(fields.keys).isSubset(of: ["URI", "BYTERANGE"]) else { throw invalid("The initialization map has unknown attributes.") }
-                let uri = try resourceURL(required("URI", fields), base: base)
+                let uri = try resourceURL(required("URI", fields), base: base, source: source)
                 let raw = try fields["BYTERANGE"].map(rawRange)
                 let range = try resolvedRange(raw, url: uri, previous: initialization)
                 let resource = HLSResource(url: uri, byteRange: range)
@@ -357,12 +385,12 @@ enum HLSPlaylist: Sendable, Equatable {
         return HLSByteRange(offset: offset, length: raw.length)
     }
 
-    private static func resourceURL(_ raw: String, base: URL) throws -> URL {
+    private static func resourceURL(_ raw: String, base: URL, source: HLSDownloadPolicy.Source) throws -> URL {
         guard !raw.isEmpty, raw.utf8.count <= HLSDownloadPolicy.maximumURLBytes,
               !raw.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0) }),
               !raw.contains("\\"), !raw.contains("{$"), validPercentEscapes(raw),
               let url = URL(string: raw, relativeTo: base)?.absoluteURL,
-              HLSDownloadPolicy.isTrustedResourceURL(url) else { throw HLSPlaylistError.untrustedURL }
+              HLSDownloadPolicy.isTrustedResourceURL(url, source: source) else { throw HLSPlaylistError.untrustedURL }
         // Foundation resolves relative paths under RFC 3986. Queries explicitly
         // present in the URI survive unchanged; a parent signature is never
         // invented or appended to an unrelated child resource.

@@ -295,6 +295,7 @@ var ExtensionPreprocessingJS = new (function () {
         try { url = new URL(raw, doc.baseURI); } catch (_) { return; }
         if (!['https:', 'http:', 'blob:'].includes(url.protocol)) return;
         if (url.protocol !== 'blob:') url.hash = '';
+        if (/^(?:(?:(?:ajax|image|img|video)[-_])?(?:loading|loader|spinner|preloader|placeholder)(?:[-_]?(?:[0-9]+|small|large|dark|light|white|black))?|(?:1x1|spacer|blank|transparent|pixel|tracking[-_]pixel))\.gif$/i.test(url.pathname.split('/').pop())) return;
         if (reelOnly) {
           const type = typeof mime === 'string' ? mime.split(';')[0].trim().toLowerCase() : '';
           const stream = url.protocol === 'blob:' || /\.(m3u8?|mpd)$/i.test(url.pathname) || /mpegurl|dash\+xml/.test(type);
@@ -307,6 +308,8 @@ var ExtensionPreprocessingJS = new (function () {
         if (seen.has(url.href)) {
           const row = items[seen.get(url.href)];
           row.quality = Object.assign({}, qualityFields, row.quality || {});
+          if (!row.poster && poster) row.poster = poster;
+          if (!row.assetGroup && assetGroup) row.assetGroup = assetGroup;
           return;
         }
         if (items.length >= limit) { capped = true; return; }
@@ -347,9 +350,42 @@ var ExtensionPreprocessingJS = new (function () {
       for (const doc of docs.slice(0, 10)) {
         let playerNumber = 0;
         const pageTitle = doc.title || '';
+        const absolute = raw => {
+          if (!raw || typeof raw !== 'string' || raw.length > 8192) return '';
+          try { return new URL(raw, doc.baseURI).href; } catch (_) { return ''; }
+        };
+        const ogPoster = absolute(doc.querySelector('meta[property="og:image:secure_url"],meta[property="og:image"],meta[name="twitter:image"]')?.getAttribute('content'));
+        if (doc === document && /^(?:www\.|m\.)?xvideos\.com$/i.test(doc.location.hostname) &&
+            /^\/video\.?[a-z0-9]{1,40}(?:\/[^/]{0,400})?\/?$/i.test(doc.location.pathname)) {
+          const fields = new Map();
+          for (const script of Array.from(doc.querySelectorAll('script:not([src])')).slice(0, 80)) {
+            const body = script.textContent || '';
+            if (body.length > 524288) continue;
+            const calls = /\bhtml5player\s*\.\s*(setVideoUrlHigh|setVideoUrlLow|setVideoHLS|setThumbUrl)\s*\(\s*(?:"((?:[^"\\\r\n]|\\.)*)"|'((?:[^'\\\r\n]|\\.)*)')\s*\)/g;
+            let call, remaining = 32;
+            while (remaining-- > 0 && (call = calls.exec(body))) {
+              const value = (call[2] || call[3] || '').replace(/\\\//g, '/').replace(/\\u0026/gi, '&');
+              try {
+                if (!value || value.includes('\\')) continue;
+                const url = new URL(absolute(value));
+                if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+                    !/(^|\.)xvideos-cdn\.com$/i.test(url.hostname)) continue;
+                if (fields.has(call[1]) && fields.get(call[1]) !== url.href) fields.set(call[1], '');
+                else fields.set(call[1], url.href);
+              } catch (_) {}
+            }
+          }
+          const poster = fields.get('setThumbUrl') || ogPoster;
+          for (const key of ['setVideoUrlHigh', 'setVideoUrlLow', 'setVideoHLS']) {
+            const source = fields.get(key);
+            if (source && (key === 'setVideoHLS' ? /\.m3u8$/i : /\.mp4$/i).test(new URL(source).pathname)) {
+              add(source, 'video', pageTitle, '', doc, {}, poster);
+            }
+          }
+        }
         for (const node of Array.from(doc.querySelectorAll('video, audio')).slice(0, 300)) {
           const group = String(docs.indexOf(doc)) + ':' + String(playerNumber++);
-          const preview = (() => { const raw = node.getAttribute('poster'); if (!raw) return ''; try { return new URL(raw, doc.baseURI).href; } catch (_) { return ''; } })();
+          const preview = absolute(node.getAttribute('poster'));
           const kind = node.tagName.toLowerCase() === 'audio' ? 'audio' : 'video';
           const title = node.getAttribute('title') || node.getAttribute('aria-label') || pageTitle;
           add(node.currentSrc, kind, title, node.getAttribute('type'), doc, nodeQuality(node, node.currentSrc, doc), preview, group);
@@ -363,7 +399,7 @@ var ExtensionPreprocessingJS = new (function () {
         for (const node of Array.from(doc.querySelectorAll('meta[property], meta[name]')).slice(0, 500)) {
           const key = (node.getAttribute('property') || node.getAttribute('name') || '').toLowerCase();
           if (/^(og:video(?::url|:secure_url)?|twitter:player:stream)$/.test(key) && !/html/i.test(ogVideoType)) {
-            add(node.getAttribute('content'), 'video', pageTitle, ogVideoType, doc);
+            add(node.getAttribute('content'), 'video', pageTitle, ogVideoType, doc, {}, ogPoster);
           } else if (/^og:audio(?::url|:secure_url)?$/.test(key)) {
             add(node.getAttribute('content'), 'audio', pageTitle, '', doc);
           } else if (/^(og:image(?::url|:secure_url)?|twitter:image(?::src)?)$/.test(key)) {
@@ -377,8 +413,10 @@ var ExtensionPreprocessingJS = new (function () {
           const type = Array.isArray(value['@type']) ? value['@type'].join(' ') : String(value['@type'] || '');
           const kind = /VideoObject/i.test(type) ? 'video' : /AudioObject/i.test(type) ? 'audio' : /ImageObject/i.test(type) ? 'image' : 'file';
           const sources = value.contentUrl || value.contentURL;
+          const images = Array.isArray(value.thumbnailUrl) ? value.thumbnailUrl.slice(0, 8) : [value.thumbnailUrl];
+          const poster = kind === 'video' ? images.map(absolute).find(Boolean) || '' : '';
           for (const source of (Array.isArray(sources) ? sources : [sources]).slice(0, 100)) {
-            add(source, kind, value.name || pageTitle, value.encodingFormat, doc, boundedQuality(value));
+            add(source, kind, value.name || pageTitle, value.encodingFormat, doc, boundedQuality(value), poster);
           }
           if (kind === 'image') add(value.url, 'image', value.name || pageTitle, value.encodingFormat, doc);
           for (const key of Object.keys(value).slice(0, 100)) walkJSON(value[key], depth + 1);
@@ -399,17 +437,32 @@ var ExtensionPreprocessingJS = new (function () {
           if (rel.includes('image_src')) add(node.getAttribute('href'), 'image', pageTitle, node.getAttribute('type'), doc);
           if (rel.includes('enclosure')) add(node.getAttribute('href'), 'file', pageTitle, node.getAttribute('type'), doc, nodeQuality(node, node.getAttribute('href'), doc));
         }
-        for (const node of Array.from(doc.querySelectorAll('picture source[srcset]')).slice(0, 300)) {
-          addSrcset(node.getAttribute('srcset'), pageTitle, node.getAttribute('type'), doc);
+        for (const node of Array.from(doc.querySelectorAll('picture source[srcset],picture source[data-srcset]')).slice(0, 300)) {
+          addSrcset(node.getAttribute('data-srcset') || node.getAttribute('srcset'), pageTitle, node.getAttribute('type'), doc);
         }
         for (const node of Array.from(doc.querySelectorAll('img')).slice(0, 600)) {
           const title = node.getAttribute('alt') || node.getAttribute('title') || pageTitle;
-          add(node.getAttribute('data-original'), 'image', title, '', doc);
-          add(node.getAttribute('data-full'), 'image', title, '', doc);
-          addSrcset(node.getAttribute('srcset') || node.getAttribute('data-srcset'), title, '', doc);
+          for (const key of ['data-original', 'data-full', 'data-gif', 'data-lazy-src', 'data-src']) {
+            add(node.getAttribute(key), 'image', title, '', doc);
+          }
+          addSrcset(node.getAttribute('data-srcset') || node.getAttribute('srcset'), title, '', doc);
+          const width = node.naturalWidth || Number(node.getAttribute('width'));
+          const height = node.naturalHeight || Number(node.getAttribute('height'));
+          const current = absolute(node.currentSrc || node.getAttribute('src'));
+          if (width > 0 && width <= 2 && height > 0 && height <= 2 && /\.gif$/i.test(current.split(/[?#]/)[0])) continue;
           add(node.currentSrc, 'image', title, '', doc);
           add(node.getAttribute('src'), 'image', title, '', doc);
-          add(node.getAttribute('data-src'), 'image', title, '', doc);
+        }
+        if (!reelOnly) {
+          for (const node of Array.from(doc.querySelectorAll('[style]')).slice(0, 500)) {
+            const image = node.style.backgroundImage;
+            if (!image || image.length > 8192) continue;
+            const references = image.matchAll(/\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^()\s]+))\s*\)/gi);
+            for (const entry of references) {
+              const address = absolute(entry[1] || entry[2] || entry[3]);
+              if (/\.gif(?:[?#]|$)/i.test(address)) add(address, 'image', pageTitle, 'image/gif', doc);
+            }
+          }
         }
         if (filePattern.test(doc.location.href)) add(doc.location.href, 'file', pageTitle, doc.contentType, doc);
       }

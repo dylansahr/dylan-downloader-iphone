@@ -102,7 +102,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let diagnosticsButton = UIButton(type: .system)
     private let previewImage = UIImageView()
     private var previewTask: Task<Void, Never>?
-    private var previewURL: URL?
+    private var previewSource: MediaPreviewSource?
     private var sizeTask: Task<Void, Never>?
     private var sizes: [String: Int64] = [:]
     private var checkedSizes: Set<String> = []
@@ -280,7 +280,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         previewImage.contentMode = .scaleAspectFit
         previewImage.clipsToBounds = true
         previewImage.isHidden = true
-        previewImage.heightAnchor.constraint(equalToConstant: 160).isActive = true
+        previewImage.accessibilityIdentifier = "SafariMediaPreview"
+        previewImage.accessibilityLabel = "Media preview"
+        previewImage.isAccessibilityElement = true
+        let previewHeight = previewImage.heightAnchor.constraint(equalToConstant: 160)
+        previewHeight.priority = .defaultHigh
+        previewHeight.isActive = true
         let arrangedViews: [UIView] = [previewImage, titleLabel, sourceLabel, inputLabel, messageLabel, spinner, choices, recoveryLabel, progressView, progressLabel, detailsLabel]
         for item in arrangedViews {
             stack.addArrangedSubview(item)
@@ -296,7 +301,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         sharedPostURL = nil
         sharedArtworkURL = nil
         inputURL = nil
-        previewURL = nil
+        previewSource = nil
         previewTask?.cancel()
         previewImage.image = nil
         previewImage.isHidden = true
@@ -377,6 +382,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     ], mode: .generic, explanation: "A complete video file was shared.", capped: false)
                     self?.selectedIndex = 0
                     self?.show(.ready, message: "Save the shared original unchanged, or choose the optional GIF conversion.")
+                    self?.loadPreview()
                 case .link(let url):
                     self?.inputURL = url
                     if SoundCloudTrack.accepts(url) { self?.openAudioTrack(url); return }
@@ -582,7 +588,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                                    candidates: MediaCandidate.selectableAssets(in: MediaQuality.orderedCandidates(original.candidates)),
                                    mode: original.mode, explanation: original.explanation, capped: original.capped,
                                    xVideoState: original.xVideoState, xVideoCount: original.xVideoCount, xDiscovery: original.xDiscovery)
-        previewTask?.cancel()
         result = page
         selectedIndex = nil
         selectedAssetIndices = []
@@ -657,7 +662,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             configuration.baseBackgroundColor = panel
             configuration.baseForegroundColor = .white
             configuration.cornerStyle = .medium
-            configuration.title = candidate.isCover == true ? "Cover image" : candidate.isAnimation ? "GIF animation" : candidate.kind == .image ? "Photo \(index + 1)" : "Video \(index + 1)"
+            if candidate.isCover == true { configuration.title = "Cover image" }
+            else if candidate.isAnimation { configuration.title = "GIF animation" }
+            else if candidate.kind == .image { configuration.title = "Photo \(index + 1)" }
+            else if HLSDownloadPolicy.source(for: candidate) == .xVideos {
+                configuration.title = candidate.isDownloadable ? "High-quality video" : "Stream quality"
+            } else { configuration.title = "Video \(index + 1)" }
             configuration.subtitle = choiceSubtitle(for: candidate, index: index)
             configuration.titleLineBreakMode = .byWordWrapping
             configuration.subtitleLineBreakMode = .byWordWrapping
@@ -701,9 +711,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
               canDownload(page.candidates[sender.tag]) else { return }
         if !selectedAssetIndices.insert(sender.tag).inserted { selectedAssetIndices.remove(sender.tag) }
         selectedIndex = sender.tag
-        if !selectedAssetIndices.contains(sender.tag), let remaining = selectedAssetIndices.first {
-            selectedIndex = remaining
-        }
         if stage == .failed { show(.choices, message: "Choose the source you want, then try the download again.") }
         else { updateControls() }
         loadPreview()
@@ -909,27 +916,29 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         diagnosticsButton.setTitle("Diagnostics copied", for: .normal)
     }
     private func loadPreview() {
-        guard let url = selectedCandidate?.previewImageURL else {
-            previewTask?.cancel(); previewURL = nil
+        guard let candidate = selectedCandidate else {
+            previewTask?.cancel(); previewSource = nil
             previewImage.image = nil; previewImage.isHidden = true
             return
         }
-        guard previewURL != url else { return }
+        let source = MediaPreviewSource(candidate, localVideo: file?.url)
+        guard source != previewSource else { return }
         previewTask?.cancel()
-        previewURL = url
-        previewImage.image = UIImage(systemName: "photo")
-        previewImage.tintColor = muted
-        previewImage.isHidden = false
+        previewSource = source
+        previewImage.image = nil
+        previewImage.isHidden = true
+        guard source.poster != nil || source.video != nil else { return }
         previewTask = Task { @MainActor [weak self] in
             let image: UIImage?
             #if DYLAN_SHARE_RUNTIME_TESTS
-            if let loader = self?.fixturePreviewLoader { image = await loader(url) }
-            else { image = await MediaPreviewLoader.shared.image(for: url) }
+            if let loader = self?.fixturePreviewLoader, let url = source.poster ?? source.video { image = await loader(url) }
+            else { image = await MediaPreviewLoader.shared.image(for: source) }
             #else
-            image = await MediaPreviewLoader.shared.image(for: url)
+            image = await MediaPreviewLoader.shared.image(for: source)
             #endif
-            guard !Task.isCancelled, let self, !self.hasFinished, self.previewURL == url else { return }
-            if let image { self.previewImage.image = image }
+            guard !Task.isCancelled, let self, !self.hasFinished, self.previewSource == source else { return }
+            self.previewImage.image = image
+            self.previewImage.isHidden = image == nil
         }
     }
 
@@ -1139,7 +1148,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             if shouldSave {
                 if saveAsGIFWhenReady { saveAsGIFToPhotos(saveOriginalToo: saveVideoAndGIFWhenReady) }
                 else { saveToPhotos() }
-            }
+            } else { loadPreview() }
         case .failure(let error):
             batchActive = false
             transfer?.cleanup()

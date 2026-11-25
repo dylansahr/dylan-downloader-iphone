@@ -102,6 +102,49 @@ final class HLSVideoDownloadTests: XCTestCase {
         try await verifyYouTubeTrackPair(mobile: true)
     }
 
+    func testSelectedAdvertisedRenditionKeepsCompleteVideoAndAudio() async throws {
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let base = try XCTUnwrap(URL(string: "https://hls-fixture.xvideos-cdn.com/fixtures/\(fixture.identifier)/"))
+        let master = base.appendingPathComponent("master.m3u8")
+        let rendition = try XCTUnwrap(URL(string: "video.m3u8?sig=fixture%2Bsignature", relativeTo: base)?.absoluteURL)
+        let manifest = """
+        #EXTM3U
+        #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Tone",DEFAULT=YES,URI="audio.m3u8"
+        #EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=320x180
+        unavailable.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=150000,RESOLUTION=160x90,AUDIO="audio"
+        video.m3u8?sig=fixture%2Bsignature
+        """
+        HLSFixtureURLProtocol.register(.data(Data(manifest.utf8), status: 200,
+                                            headers: ["Content-Type": "application/vnd.apple.mpegurl"]), for: master)
+        for name in HLSFixtureMedia.names {
+            let data = try XCTUnwrap(HLSFixtureMedia.data(name))
+            let url = name == "video.m3u8" ? rendition : base.appendingPathComponent(name)
+            HLSFixtureURLProtocol.register(.data(data, status: 200, headers: [
+                "Content-Type": name.hasSuffix("m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4"
+            ]), for: url)
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HLSFixtureURLProtocol.self]
+        let candidate = MediaCandidate(url: master, title: "Fixture", kind: .stream,
+                                       sourcePageURL: URL(string: "https://www.xvideos.com/video.fixture123/sample"),
+                                       hlsVariantURL: rendition)
+        let output = try await HLSVideoDownload.download(candidate: candidate, directory: fixture.directory,
+                                                         progress: { _, _ in }, configuration: configuration)
+        let movie = AVURLAsset(url: output)
+        let video = try await movie.loadTracks(withMediaType: .video)
+        let audio = try await movie.loadTracks(withMediaType: .audio)
+        let firstVideo = try XCTUnwrap(video.first)
+        let size = try await firstVideo.load(.naturalSize)
+        XCTAssertEqual(size, CGSize(width: 160, height: 90))
+        XCTAssertEqual(audio.count, 1)
+        let requests = HLSFixtureURLProtocol.requests(for: fixture.identifier).filter { $0.url?.host == base.host }
+        XCTAssertTrue(requests.contains { $0.url == rendition })
+        XCTAssertFalse(requests.contains { $0.url?.lastPathComponent == "unavailable.m3u8" })
+        XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil })
+    }
+
     private func verifyYouTubeTrackPair(mobile: Bool) async throws {
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }

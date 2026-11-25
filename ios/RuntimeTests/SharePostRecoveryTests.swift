@@ -354,6 +354,41 @@ final class SharePostRecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testTappingPosterlessVideosRequestsTheFrameForThatRow() async throws {
+        let controller = makeController(browserFixture: SharePostRecoveryBrowserFixture())
+        let first = try XCTUnwrap(URL(string: "https://media.example.test/first.mp4"))
+        let second = try XCTUnwrap(URL(string: "https://media.example.test/second.mp4"))
+        var requests: [URL] = []
+        controller.fixturePreviewLoader = { address in
+            requests.append(address)
+            return UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+                (address == first ? UIColor.red : UIColor.blue).setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+            }
+        }
+        controller.fixtureSharedLinkLookup = { url in
+            PageMediaResult(pageURL: url, candidates: [first, second].map {
+                MediaCandidate(url: $0, title: "Fixture", kind: .video)
+            }, mode: .generic, explanation: "Fixture", capped: false)
+        }
+        let host = try await SharePostRecoveryWindow.make(controller)
+        defer { host.close() }
+        try await waitUntil { (try? self.button("SafariMediaChoice1", in: controller.view)) != nil }
+        func preview(in view: UIView) -> UIImageView? {
+            if view.accessibilityIdentifier == "SafariMediaPreview" { return view as? UIImageView }
+            return view.subviews.lazy.compactMap { preview(in: $0) }.first
+        }
+        let image = try XCTUnwrap(preview(in: controller.view))
+        XCTAssertTrue(image.isHidden)
+        try button("SafariMediaChoice0", in: controller.view).sendActions(for: .touchUpInside)
+        try await waitUntil { requests == [first] && !image.isHidden && image.image != nil }
+        let firstImage = try XCTUnwrap(image.image)
+        try button("SafariMediaChoice1", in: controller.view).sendActions(for: .touchUpInside)
+        try await waitUntil { requests == [first, second] && !image.isHidden && image.image !== firstImage }
+        XCTAssertNotNil(image.image)
+    }
+
+    @MainActor
     private func makeController(browserFixture: SharePostRecoveryBrowserFixture) -> ActionViewController {
         let item = NSExtensionItem()
         item.attachments = [NSItemProvider(item: postURL as NSURL, typeIdentifier: UTType.url.identifier)]

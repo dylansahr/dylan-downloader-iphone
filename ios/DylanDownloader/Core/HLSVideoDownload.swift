@@ -69,13 +69,16 @@ enum HLSVideoDownload {
             return try await downloadYouTubePair(candidate, pair: pair, total: total, directory: directory,
                                                  progress: progress, configuration: configuration)
         }
-        guard HLSDownloadPolicy.canDownload(candidate) else { throw HLSVideoDownloadError.unsupportedContainer }
+        guard HLSDownloadPolicy.canDownload(candidate), let source = HLSDownloadPolicy.source(for: candidate) else {
+            throw HLSVideoDownloadError.unsupportedContainer
+        }
         try Task.checkCancellation()
         let workspace = directory.appendingPathComponent("HLS-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
-        let output = directory.appendingPathComponent("X-video-" + UUID().uuidString + ".mp4")
+        let prefix = source == .x ? "X-video-" : "Video-"
+        let output = directory.appendingPathComponent(prefix + UUID().uuidString + ".mp4")
         let workers = (0..<3).map { _ in
-            HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration)
+            HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration, source: .hls(source))
         }
         defer {
             for worker in workers { worker.close() }
@@ -83,8 +86,8 @@ enum HLSVideoDownload {
         }
         do {
             return try await withTaskCancellationHandler(operation: {
-                let coordinator = HLSAssemblyCoordinator(workers: workers, workspace: workspace, progress: progress)
-                let selection = try await coordinator.select(candidate.url)
+                let coordinator = HLSAssemblyCoordinator(workers: workers, workspace: workspace, source: source, progress: progress)
+                let selection = try await coordinator.select(candidate.url, rendition: candidate.hlsVariantURL)
                 guard selection.video.initialization != nil,
                       selection.audio.map({ $0.initialization != nil }) ?? true else {
                     throw HLSVideoDownloadError.unsupportedContainer
@@ -218,15 +221,17 @@ enum HLSVideoDownload {
     private final class HLSAssemblyCoordinator {
         let workers: [HLSHTTPClient]
         let workspace: URL
+        let source: HLSDownloadPolicy.Source
         let progress: @Sendable (Int64, Int64) -> Void
         var totalBytes: Int64 = 0
         var manifestCount = 0
         var visited: Set<URL> = []
 
-        init(workers: [HLSHTTPClient], workspace: URL,
+        init(workers: [HLSHTTPClient], workspace: URL, source: HLSDownloadPolicy.Source,
              progress: @escaping @Sendable (Int64, Int64) -> Void) {
             self.workers = workers
             self.workspace = workspace
+            self.source = source
             self.progress = progress
         }
 
@@ -241,18 +246,28 @@ enum HLSVideoDownload {
                                                     maximumBytes: maximumManifestBytes) { _ in }
             defer { try? FileManager.default.removeItem(at: path) }
             // Relative URLs are resolved against the actual final response URL.
-            return try HLSPlaylist.parse(Data(contentsOf: path), url: fetched.responseURL)
+            return try HLSPlaylist.parse(Data(contentsOf: path), url: fetched.responseURL, source: source)
         }
 
-        func select(_ initialURL: URL) async throws -> Selection {
+        func select(_ initialURL: URL, rendition: URL?) async throws -> Selection {
             var current = initialURL
+            var requestedRendition = rendition
             var audioURL: URL?
             var requiresAudio = false
             var allowsSilentVideo = false
             for _ in 0..<4 {
                 switch try await playlist(current) {
                 case .master(let master):
-                    let variant = try master.preferredVariant()
+                    let variant: HLSVariant
+                    if let requested = requestedRendition {
+                        guard let match = master.variants.first(where: { $0.url == requested }) else {
+                            throw HLSPlaylistError.noVideoVariant
+                        }
+                        variant = match
+                        requestedRendition = nil
+                    } else {
+                        variant = try master.preferredVariant()
+                    }
                     if let rendition = try master.audioRendition(for: variant) {
                         requiresAudio = true
                         if let existing = audioURL, let next = rendition.url, existing != next {
@@ -271,6 +286,7 @@ enum HLSVideoDownload {
                     }
                     current = variant.url
                 case .media(let video):
+                    guard requestedRendition == nil else { throw HLSPlaylistError.noVideoVariant }
                     let audio: HLSMediaPlaylist?
                     if let audioURL {
                         guard case .media(let result) = try await playlist(audioURL) else {
@@ -1125,11 +1141,11 @@ private final class HLSExportOperation: @unchecked Sendable {
 /// bound applies while data arrives, including chunked/unknown-length replies.
 private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     enum Source {
-        case hls, youTube(String, mobileURL: URL?), reddit(String)
+        case hls(HLSDownloadPolicy.Source), youTube(String, mobileURL: URL?), reddit(String)
 
         var referrer: String {
             switch self {
-            case .hls: return "https://x.com/"
+            case .hls(let source): return source.referer
             case .youTube(_, let mobileURL):
                 return mobileURL == nil ? "https://www.youtube.com/" : YouTubeDiscovery.mobileReferer
             case .reddit: return "https://www.reddit.com/"
@@ -1180,7 +1196,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
     private var current: RequestState?
     private var cancelled = false
 
-    init(configuration: URLSessionConfiguration, source: Source = .hls) {
+    init(configuration: URLSessionConfiguration, source: Source) {
         self.source = source
         super.init()
         configuration.httpCookieStorage = nil
@@ -1201,7 +1217,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
 
     private func accepts(_ url: URL) -> Bool {
         switch source {
-        case .hls: return HLSDownloadPolicy.isTrustedResourceURL(url)
+        case .hls(let scope): return HLSDownloadPolicy.isTrustedResourceURL(url, source: scope)
         case .youTube(_, let mobileURL):
             return mobileURL.map { YouTubeDiscovery.isSameMobileFile(url, as: $0) } ?? YouTubeDiscovery.isDownloadURL(url)
         case .reddit(let id):

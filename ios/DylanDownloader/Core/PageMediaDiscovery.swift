@@ -292,16 +292,19 @@ enum PageMediaDiscovery {
             if kind == .video, !MediaDiscovery.isPlausibleVideoReference(url, mimeType: mime) { continue }
             let title = DownloadPolicy.cleanTitle(String((row["title"] as? String ?? "").prefix(300)))
             let source = (row["sourceURL"] as? String).flatMap { try? MediaDiscovery.validatedURL($0) } ?? pageURL
+            if kind == .image, MediaDiscovery.isPageLoadingGIF(url, mimeType: mime) { continue }
             let quality = kind == .video || kind == .stream || url.pathExtension.lowercased() == "gif"
                 ? MediaQuality.from(payload: row["quality"] as? [String: Any] ?? [:], url: url) : nil
-            var candidate = MediaCandidate(url: url, title: title, kind: kind, sourcePageURL: source, mimeType: mime, quality: quality,
+            let candidate = MediaCandidate(url: url, title: title, kind: kind, sourcePageURL: source, mimeType: mime, quality: quality,
                                            previewURL: MediaCandidate.checkedPreview(row["poster"] as? String))
             if let index = seen[url.absoluteString] {
                 let richer = result[index].quality.map { $0.merged(with: quality) } ?? quality
+                let preview = result[index].previewURL ?? candidate.previewURL
                 if result[index].kind == .file && candidate.kind != .file {
-                    candidate.quality = richer
                     result[index] = candidate
-                } else { result[index].quality = richer }
+                }
+                result[index].quality = richer
+                result[index].previewURL = preview
                 continue
             }
             seen[url.absoluteString] = result.count
@@ -316,6 +319,9 @@ enum PageMediaDiscovery {
         var chosenGroups: Set<String> = []
         return ordered.filter { candidate in
             guard let group = groups[candidate.url.absoluteString] else { return true }
+            // Keep the master alongside the current MP4 until its actual
+            // renditions can be checked. The direct file remains a fallback.
+            if HLSDownloadPolicy.source(for: candidate) == .xVideos { return true }
             // Unsupported blob/DASH rows must not hide a usable file for the same player.
             if !candidate.isDownloadable, ordered.contains(where: { groups[$0.url.absoluteString] == group && $0.isDownloadable }) { return false }
             return chosenGroups.insert(group).inserted

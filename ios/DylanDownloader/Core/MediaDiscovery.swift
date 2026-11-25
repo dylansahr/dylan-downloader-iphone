@@ -475,7 +475,122 @@ enum MediaDiscovery {
             if requestedReelURL != nil || isInstagramReelURL(finalURL) { throw InstagramReelDiscoveryError.noVideo }
             throw ArtworkLookupFailure.wrapping(DownloaderError.noMedia, for: finalURL)
         }
-        return found
+        guard let id = xVideosID(for: finalURL) else { return found }
+        return try await resolveXVideosQuality(in: found, pageID: id)
+    }
+
+    static func resolveBrowserPageQuality(_ page: PageMediaResult,
+                                          configuration: URLSessionConfiguration? = nil) async throws -> PageMediaResult {
+        guard let id = xVideosID(for: page.pageURL) else { return page }
+        var candidates = page.candidates
+        if !candidates.contains(where: {
+            HLSDownloadPolicy.source(for: $0) == .xVideos && $0.sourcePageURL.flatMap(xVideosID(for:)) == id
+        }) {
+            do {
+                let lookup = try await SharedLinkDiscovery.inspect(page.pageURL)
+                try Task.checkCancellation()
+                if xVideosID(for: lookup.pageURL) == id {
+                    let discovered = Dictionary(uniqueKeysWithValues: lookup.candidates.map { ($0.id, $0) })
+                    candidates = candidates.map { observed in
+                        guard let publicSource = discovered[observed.id] else { return observed }
+                        var candidate = observed
+                        candidate.previewURL = candidate.previewURL ?? publicSource.previewURL
+                        candidate.quality = candidate.quality.map { $0.merged(with: publicSource.quality) } ?? publicSource.quality
+                        return candidate
+                    }
+                    let observed = Set(candidates.map(\.id))
+                    candidates += lookup.candidates.filter { !observed.contains($0.id) }
+                        .prefix(max(0, DownloadPolicy.maximumCandidates - candidates.count))
+                }
+            } catch is CancellationError { throw CancellationError() }
+            catch { try Task.checkCancellation() }
+        } else {
+            candidates = try await resolveXVideosQuality(in: candidates, pageID: id, configuration: configuration)
+        }
+        return PageMediaResult(pageURL: page.pageURL, candidates: candidates, mode: page.mode,
+                               explanation: page.explanation, capped: page.capped)
+    }
+
+    private static func resolveXVideosQuality(in candidates: [MediaCandidate], pageID: String,
+                                             configuration: URLSessionConfiguration? = nil) async throws -> [MediaCandidate] {
+        guard let master = candidates.first(where: {
+            HLSDownloadPolicy.source(for: $0) == .xVideos && $0.hlsVariantURL == nil
+                && $0.sourcePageURL.flatMap(xVideosID(for:)) == pageID
+        }) else { return candidates }
+        do {
+            let response = try await BoundedPageLoader.fetchXVideosManifest(master.url, configuration: configuration)
+            guard let url = response.response.url else { return candidates }
+            let parsed = try HLSPlaylist.parse(response.data, url: url, source: .xVideos)
+            guard case .master(let playlist) = parsed else { return candidates }
+            let ordered = xVideosRenditions(in: playlist, original: master)
+            // The existing MP4 assembler requires fragmented MP4 VOD. A
+            // master can also advertise MPEG-TS, live or encrypted variants.
+            let checked = Array(ordered.prefix(3))
+            let supported = await withTaskGroup(of: Int?.self, returning: Set<Int>.self) { group in
+                for (index, candidate) in checked.enumerated() {
+                    guard let videoURL = candidate.hlsVariantURL,
+                          let variant = playlist.variants.first(where: { $0.url == videoURL }) else { continue }
+                    group.addTask {
+                        do {
+                            guard try await xVideosFMP4Playlist(videoURL, configuration: configuration),
+                                  try await xVideosFMP4Playlist(playlist.audioRendition(for: variant)?.url,
+                                                                configuration: configuration) else { return nil }
+                            return index
+                        } catch { return nil }
+                    }
+                }
+                var accepted: Set<Int> = []
+                for await index in group { if let index { accepted.insert(index) } }
+                return accepted
+            }
+            try Task.checkCancellation()
+            if let index = supported.min() {
+                var results = candidates.map { $0.id == master.id ? checked[index] : $0 }
+                // Preserve evidence of a higher advertised rendition even
+                // when the lower one is the best that can be saved here.
+                if index != 0, let highest = ordered.first, let address = highest.hlsVariantURL,
+                   !results.contains(where: { $0.url == address }), results.count < DownloadPolicy.maximumCandidates {
+                    results.append(MediaCandidate(url: address, title: highest.title, kind: .stream,
+                                                  sourcePageURL: highest.sourcePageURL, mimeType: highest.mimeType,
+                                                  quality: highest.quality, previewURL: highest.previewURL))
+                }
+                return MediaQuality.orderedCandidates(results)
+            }
+            // List the reported resolution even if Kimiko cannot save its
+            // container. Other complete sources remain selectable.
+            if var highest = ordered.first {
+                highest.hlsVariantURL = nil
+                return MediaQuality.orderedCandidates(candidates.map { $0.id == master.id ? highest : $0 })
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+        }
+        return candidates
+    }
+
+    private static func xVideosRenditions(in playlist: HLSMasterPlaylist, original: MediaCandidate) -> [MediaCandidate] {
+        let candidates = playlist.videoVariants.map { variant -> MediaCandidate in
+            var candidate = original
+            candidate.hlsVariantURL = variant.url
+            if let resolution = variant.resolution {
+                candidate.quality = MediaQuality(width: resolution.width, height: resolution.height, frameRate: nil,
+                                                 bitrate: variant.averageBandwidth ?? variant.bandwidth, origin: .reported)
+            } else {
+                candidate.quality = MediaQuality.from(url: variant.url)
+            }
+            return candidate
+        }
+        return MediaQuality.orderedCandidates(candidates)
+    }
+
+    private static func xVideosFMP4Playlist(_ address: URL?, configuration: URLSessionConfiguration?) async throws -> Bool {
+        guard let address else { return true }
+        let response = try await BoundedPageLoader.fetchXVideosManifest(address, configuration: configuration)
+        guard let url = response.response.url,
+              case .media(let playlist) = try HLSPlaylist.parse(response.data, url: url, source: .xVideos) else { return false }
+        return playlist.initialization != nil
     }
 
     /// Use only after a successful `inspect` call, never for browser DOM rows.
@@ -501,6 +616,8 @@ enum MediaDiscovery {
                            videosOnly: Bool = false) -> [MediaCandidate] {
         guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes,
               let safePageURL = try? validatedURL(pageURL.absoluteString) else { return [] }
+        if let requestedURL, let id = xVideosID(for: requestedURL),
+           xVideosID(for: safePageURL) != id { return [] }
         if let requestedURL, let id = PixivPostDiscovery.postID(for: requestedURL),
            PixivPostDiscovery.postID(for: safePageURL) != id { return [] }
         if let requestedURL, JoyReactorPostDiscovery.postID(for: requestedURL) != nil,
@@ -551,18 +668,20 @@ enum MediaDiscovery {
         var output: [MediaCandidate] = []
         var seen: [String: Int] = [:]
         func append(_ raw: String?, kind suggestedKind: MediaKind?, mime: String? = nil,
-                    title candidateTitle: String? = nil, quality: MediaQuality? = nil) {
+                    title candidateTitle: String? = nil, quality: MediaQuality? = nil,
+                    preview: URL? = nil, dimensions: (Int?, Int?) = (nil, nil),
+                    literalURL: URL? = nil) {
             if isVideoPage, suggestedKind == .image || suggestedKind == .audio { return }
-            guard let raw = raw,
-                  let resolved = resolve(raw, relativeTo: baseURL) else { return }
+            guard let resolved = literalURL ?? raw.flatMap({ resolve($0, relativeTo: baseURL) }) else { return }
             let inferred = kind(for: resolved, mimeType: mime)
             let resolvedKind = inferred == .stream ? MediaKind.stream : (suggestedKind ?? inferred)
             if resolvedKind == .video, !isPlausibleVideoReference(resolved, mimeType: mime) { return }
+            if resolvedKind == .image, isPageLoadingGIF(resolved, mimeType: mime, width: dimensions.0, height: dimensions.1) { return }
             var candidate = MediaCandidate(url: resolved,
                                            title: DownloadPolicy.cleanTitle(candidateTitle ?? pageTitle, fallback: title(for: resolved)),
                                            kind: resolvedKind, sourcePageURL: safePageURL, mimeType: mime,
                                            quality: resolvedKind == .video || resolvedKind == .stream || resolved.pathExtension.lowercased() == "gif"
-                                            ? (quality ?? MediaQuality.from(url: resolved)) : nil)
+                                            ? (quality ?? MediaQuality.from(url: resolved)) : nil, previewURL: preview)
             if isVideoPage {
                 // Filter before inserting or counting a row. Covers and page
                 // images cannot exhaust the cap before the video is reached.
@@ -575,8 +694,10 @@ enum MediaDiscovery {
             }
             if let index = seen[candidate.id] {
                 let richer = output[index].quality.map { $0.merged(with: candidate.quality) } ?? candidate.quality
+                let poster = output[index].previewURL ?? candidate.previewURL
                 if output[index].kind == .file && candidate.kind != .file { output[index] = candidate }
                 output[index].quality = richer
+                output[index].previewURL = poster
                 return
             }
             guard output.count < DownloadPolicy.maximumCandidates else { return }
@@ -592,6 +713,15 @@ enum MediaDiscovery {
             }
         }
         let mediaTitle = metadata["og:title"]?.first ?? pageTitle
+        let pagePoster = (metadata["og:image:secure_url"] ?? []) + (metadata["og:image"] ?? [])
+            + (metadata["og:image:url"] ?? []) + (metadata["twitter:image"] ?? [])
+        let ogPoster = pagePoster.lazy.compactMap { previewURL($0, relativeTo: baseURL) }.first
+        if xVideosID(for: safePageURL) != nil {
+            let player = xVideosPlayer(in: rawMarkup, pageURL: safePageURL)
+            for url in player.sources {
+                append(nil, kind: kind(for: url), title: mediaTitle, preview: player.poster ?? ogPoster, literalURL: url)
+            }
+        }
         let facebookSources = facebookVideoSources(in: html, pageURL: safePageURL)
         for source in facebookSources {
             // These are decoded JSON strings, not HTML attributes. A second
@@ -615,7 +745,7 @@ enum MediaDiscovery {
                 let inferred = kind(for: url, mimeType: mime)
                 if inferred == .video || inferred == .stream {
                     append(value, kind: inferred, mime: mime, title: mediaTitle,
-                           quality: key.hasPrefix("og:") ? ogQuality : nil)
+                           quality: key.hasPrefix("og:") ? ogQuality : nil, preview: ogPoster)
                 }
             }
         }
@@ -628,27 +758,37 @@ enum MediaDiscovery {
         }
 
         var mediaContext: MediaKind?
+        var mediaPoster: URL?
         for tag in tagMatches {
             guard let name = capture(tag, 2, in: markup)?.lowercased() else { continue }
             let closing = capture(tag, 1, in: markup) == "/"
-            if closing { if name == "video" || name == "audio" { mediaContext = nil }; continue }
+            if closing {
+                if name == "video" || name == "audio" { mediaContext = nil; mediaPoster = nil }
+                continue
+            }
             let attrs = htmlAttributes(capture(tag, 3, in: markup) ?? "")
             switch name {
             case "video", "audio":
                 mediaContext = name == "video" ? .video : .audio
+                mediaPoster = name == "video" ? previewURL(attrs["poster"], relativeTo: baseURL) : nil
                 // HTML width/height on <video> describe its layout, not the
                 // coded source. Explicit data-quality metadata is separate.
                 let qualityAttrs = attrs.filter { !["width", "height"].contains($0.key) }
-                append(attrs["src"], kind: mediaContext, mime: attrs["type"], quality: MediaQuality.from(attributes: qualityAttrs))
+                append(attrs["src"], kind: mediaContext, mime: attrs["type"],
+                       quality: MediaQuality.from(attributes: qualityAttrs), preview: mediaPoster)
                 if name == "video" { append(attrs["poster"], kind: .image, title: pageTitle + " · poster") }
             case "source":
-                append(attrs["src"], kind: mediaContext, mime: attrs["type"], quality: MediaQuality.from(attributes: attrs))
-                for source in srcset(attrs["srcset"]) { append(source, kind: .image, mime: attrs["type"]) }
+                append(attrs["src"], kind: mediaContext, mime: attrs["type"],
+                       quality: MediaQuality.from(attributes: attrs), preview: mediaPoster)
+                for source in srcset(attrs["data-srcset"] ?? attrs["srcset"]) { append(source, kind: .image, mime: attrs["type"]) }
             case "img":
                 let imageTitle = attrs["alt"].flatMap { $0.isEmpty ? nil : $0 } ?? pageTitle
-                append(attrs["src"], kind: .image, title: imageTitle)
-                append(attrs["data-src"], kind: .image, title: imageTitle)
-                for source in srcset(attrs["srcset"] ?? attrs["data-srcset"]) { append(source, kind: .image, title: imageTitle) }
+                for key in ["data-original", "data-full", "data-gif", "data-lazy-src", "data-src"] {
+                    append(attrs[key], kind: .image, title: imageTitle)
+                }
+                for source in srcset(attrs["data-srcset"] ?? attrs["srcset"]) { append(source, kind: .image, title: imageTitle) }
+                append(attrs["src"], kind: .image, title: imageTitle,
+                       dimensions: (attrs["width"].flatMap { Int($0) }, attrs["height"].flatMap { Int($0) }))
             case "link":
                 let rel = (attrs["rel"] ?? "").lowercased().split(separator: " ")
                 if rel.contains("image_src") { append(attrs["href"], kind: .image) }
@@ -658,6 +798,14 @@ enum MediaDiscovery {
                     append(href, kind: nil, title: attrs["title"], quality: MediaQuality.from(attributes: attrs))
                 }
             default: break
+            }
+            if let style = attrs["style"], style.utf8.count <= 8_192 {
+                let references = matches(pattern: #"(?i)\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^()\s]+))\s*\)"#, in: style)
+                for reference in references.prefix(8) {
+                    guard let raw = capture(reference, 1, in: style) ?? capture(reference, 2, in: style) ?? capture(reference, 3, in: style),
+                          let url = resolve(raw, relativeTo: baseURL), url.pathExtension.lowercased() == "gif" else { continue }
+                    append(nil, kind: .image, mime: "image/gif", literalURL: url)
+                }
             }
         }
 
@@ -671,9 +819,11 @@ enum MediaDiscovery {
             let candidateTitle = object["name"] as? String ?? object["headline"] as? String ?? pageTitle
             let mime = object["encodingFormat"] as? String
             let quality = MediaQuality.from(payload: object)
+            let thumbnail = (object["thumbnailUrl"] as? [String]) ?? (object["thumbnailUrl"] as? String).map { [$0] } ?? []
+            let poster = candidateKind == .video ? thumbnail.prefix(8).lazy.compactMap { previewURL($0, relativeTo: baseURL) }.first : nil
             let content = object["contentUrl"] ?? object["contentURL"]
-            if let value = content as? String { append(value, kind: candidateKind, mime: mime, title: candidateTitle, quality: quality) }
-            if let values = content as? [String] { for value in values { append(value, kind: candidateKind, mime: mime, title: candidateTitle, quality: quality) } }
+            if let value = content as? String { append(value, kind: candidateKind, mime: mime, title: candidateTitle, quality: quality, preview: poster) }
+            if let values = content as? [String] { for value in values { append(value, kind: candidateKind, mime: mime, title: candidateTitle, quality: quality, preview: poster) } }
             if candidateKind == .image, let url = object["url"] as? String { append(url, kind: .image, mime: mime, title: candidateTitle) }
             for key in object.keys.sorted() {
                 if let child = object[key], child is [String: Any] || child is [Any] { walkJSON(child, depth: depth + 1) }
@@ -718,6 +868,61 @@ enum MediaDiscovery {
               !url.path.hasPrefix("/rsrc.php"),
               kind(for: url) != .video, kind(for: url) != .stream else { return nil }
         return MediaCandidate(url: url, title: "Facebook photo", kind: .image, sourcePageURL: page)
+    }
+
+    static func xVideosID(for url: URL) -> String? {
+        guard url.scheme == "https", url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443,
+              ["xvideos.com", "www.xvideos.com", "m.xvideos.com"].contains(url.host?.lowercased() ?? ""),
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath else { return nil }
+        return firstCapture(pattern: #"^/video\.?([a-zA-Z0-9]{1,40})(?:/[^/]{0,400})?/?$"#, in: path)
+    }
+
+    static func isXVideosCDN(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased(), host == "xvideos-cdn.com" || host.hasSuffix(".xvideos-cdn.com") else { return false }
+        return url.absoluteString.utf8.count <= 8_192
+            && url.scheme == "https" && url.user == nil && url.password == nil
+            && (url.port == nil || url.port == 443) && url.fragment == nil
+    }
+
+    private static func xVideosPlayer(in html: String, pageURL: URL) -> (sources: [URL], poster: URL?) {
+        let calls = #"\bhtml5player\s*\.\s*(setVideoUrlHigh|setVideoUrlLow|setVideoHLS|setThumbUrl)\s*\(\s*(?:"((?:[^"\\\r\n]|\\.)*)"|'((?:[^'\\\r\n]|\\.)*)')\s*\)"#
+        var fields: [String: Set<URL>] = [:]
+        for script in matches(pattern: "(?is)<script\\b[^>]*>(.*?)</script\\s*>", in: html).prefix(80) {
+            guard let body = capture(script, 1, in: html), body.utf8.count <= 524_288 else { continue }
+            for call in matches(pattern: calls, in: body).prefix(32) {
+                guard let key = capture(call, 1, in: body),
+                      let raw = capture(call, 2, in: body) ?? capture(call, 3, in: body),
+                      raw.utf8.count <= 8_192 else { continue }
+                let value = raw.replacingOccurrences(of: #"\/"#, with: "/")
+                    .replacingOccurrences(of: #"\u0026"#, with: "&", options: .caseInsensitive)
+                guard !value.isEmpty, !value.contains("\\"),
+                      let url = URL(string: value, relativeTo: pageURL)?.absoluteURL,
+                      let checked = try? validatedURL(url.absoluteString), isXVideosCDN(checked) else { continue }
+                fields[key, default: []].insert(checked)
+            }
+        }
+        func unique(_ key: String) -> URL? {
+            guard let values = fields[key], values.count == 1 else { return nil }
+            return values.first
+        }
+        let videos = ["setVideoUrlHigh", "setVideoUrlLow"].compactMap(unique).filter { $0.pathExtension.lowercased() == "mp4" }
+        let hls = unique("setVideoHLS").flatMap { $0.pathExtension.lowercased() == "m3u8" ? $0 : nil }
+        let poster = unique("setThumbUrl").flatMap { MediaCandidate.checkedPreview($0.absoluteString) }
+        return (videos + (hls.map { [$0] } ?? []), poster)
+    }
+
+    static func isPageLoadingGIF(_ url: URL, mimeType: String? = nil, width: Int? = nil, height: Int? = nil) -> Bool {
+        guard url.pathExtension.lowercased() == "gif" || DownloadPolicy.mime(mimeType) == "image/gif" else { return false }
+        if let width, let height, (1...2).contains(width), (1...2).contains(height) { return true }
+        let name = url.deletingPathExtension().lastPathComponent.lowercased()
+        return name.range(of: #"^(?:(?:(?:ajax|image|img|video)[-_])?(?:loading|loader|spinner|preloader|placeholder)(?:[-_]?(?:[0-9]+|small|large|dark|light|white|black))?|(?:1x1|spacer|blank|transparent|pixel|tracking[-_]pixel))$"#,
+                          options: .regularExpression) != nil
+    }
+
+    private static func previewURL(_ raw: String?, relativeTo base: URL) -> URL? {
+        guard let raw, let url = resolve(raw, relativeTo: base) else { return nil }
+        return MediaCandidate.checkedPreview(url.absoluteString)
     }
 
     static func title(for url: URL) -> String {
@@ -849,6 +1054,7 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
     private var redirects = 0
     private var requiredJSONRequest: URLRequest?
     private var redditRequest: RedditPageRequest?
+    private var readsXVideosManifest = false
     private var artworkContext = ArtworkLookupFailure.Context()
 
     static func fetch(_ url: URL) async throws -> PageFetchResult {
@@ -866,6 +1072,20 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         loader.requiredJSONRequest = request
         return try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { loader.start(request, continuation: $0) }
+        }, onCancel: { loader.cancel() })
+    }
+
+    static func fetchXVideosManifest(_ url: URL, configuration: URLSessionConfiguration?) async throws -> PageFetchResult {
+        guard HLSDownloadPolicy.isTrustedResourceURL(url, source: .xVideos) else { throw HLSPlaylistError.untrustedURL }
+        let loader = BoundedPageLoader()
+        loader.readsXVideosManifest = true
+        var request = URLRequest(url: url)
+        request.setValue(HLSDownloadPolicy.Source.xVideos.referer, forHTTPHeaderField: "Referer")
+        request.setValue("application/vnd.apple.mpegurl,application/x-mpegURL,*/*;q=0.3", forHTTPHeaderField: "Accept")
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation {
+                loader.start(request, configuration: configuration, continuation: $0)
+            }
         }, onCancel: { loader.cancel() })
     }
 
@@ -888,8 +1108,8 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         if cancelled { lock.unlock(); continuation.resume(throwing: CancellationError()); return }
         self.continuation = continuation
         let configuration = (suppliedConfiguration?.copy() as? URLSessionConfiguration) ?? .ephemeral
-        configuration.timeoutIntervalForRequest = 25
-        configuration.timeoutIntervalForResource = 45
+        configuration.timeoutIntervalForRequest = readsXVideosManifest ? 5 : 25
+        configuration.timeoutIntervalForResource = readsXVideosManifest ? 7 : 45
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
@@ -939,6 +1159,9 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         }
         do {
             _ = try MediaDiscovery.validatedURL(url.absoluteString)
+            if readsXVideosManifest, !HLSDownloadPolicy.isTrustedResourceURL(url, source: .xVideos) {
+                throw HLSPlaylistError.untrustedURL
+            }
             if requiredJSONRequest == nil { try observeArtworkURL(url) }
         }
         catch { completionHandler(.cancel); finish(.failure(error)); return }
@@ -969,6 +1192,14 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         let mime = DownloadPolicy.mime(response.mimeType)
         let kind = MediaDiscovery.kind(for: url, mimeType: mime)
         let isHTML = mime == "text/html" || mime == "application/xhtml+xml"
+        if readsXVideosManifest {
+            guard !isHTML, !mime.hasPrefix("image/"),
+                  response.expectedContentLength <= Int64(HLSDownloadPolicy.maximumManifestBytes) else {
+                completionHandler(.cancel); finish(.failure(DownloaderError.invalidResponse)); return
+            }
+            completionHandler(.allow)
+            return
+        }
         let attachment = response.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment") == true
         if redditRequest == nil && !isHTML && (kind != .file || attachment || ["application/octet-stream", "application/pdf", "application/zip"].contains(mime)) {
             completionHandler(.cancel)
@@ -982,11 +1213,12 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive incoming: Data) {
-        if requiredJSONRequest == nil, redditRequest == nil, let response = response, data.isEmpty, DownloadDiskStore.sniffKind(incoming) != nil {
+        if !readsXVideosManifest, requiredJSONRequest == nil, redditRequest == nil, let response = response, data.isEmpty, DownloadDiskStore.sniffKind(incoming) != nil {
             finish(.success(PageFetchResult(response: response, data: incoming.prefix(24), isDirectFile: true)))
             return
         }
-        let remaining = DownloadPolicy.maximumHTMLBytes - data.count
+        let limit = readsXVideosManifest ? HLSDownloadPolicy.maximumManifestBytes : DownloadPolicy.maximumHTMLBytes
+        let remaining = limit - data.count
         if redditRequest?.readsHTML == true, let response, incoming.count >= remaining {
             // The post precedes the discussion. Keep a bounded prefix so a
             // long comment thread cannot prevent reading its exact media tags.
@@ -1016,6 +1248,9 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         do {
             if let observed = response.url { try observeArtworkURL(observed) }
             guard let url = request.url else { throw DownloaderError.invalidResponse }
+            if readsXVideosManifest, !HLSDownloadPolicy.isTrustedResourceURL(url, source: .xVideos) {
+                throw HLSPlaylistError.untrustedURL
+            }
             if let redditRequest, !redditRequest.allows(url, redirecting: true) {
                 throw RedditDiscoveryError.unavailable
             }

@@ -263,8 +263,12 @@ func ddBytes(_ bytes: Int64) -> String {
 
 struct MediaPreview: View {
     let candidate: MediaCandidate
+    var localVideo: URL? = nil
+    var allowRemoteVideo = true
     @State private var image: UIImage?
-    private var url: URL? { candidate.previewImageURL }
+    private var source: MediaPreviewSource {
+        MediaPreviewSource(candidate, localVideo: localVideo, allowRemoteVideo: allowRemoteVideo)
+    }
     var body: some View {
         Group {
             if let image { Image(uiImage: image).resizable().scaledToFill() }
@@ -272,12 +276,10 @@ struct MediaPreview: View {
         }
         .frame(width: 88, height: 66).clipped().clipShape(RoundedRectangle(cornerRadius: 10))
         .accessibilityLabel("Media preview")
-        .task(id: url) {
+        .task(id: source) {
             image = nil
-            if let url {
-                let result = await MediaPreviewLoader.shared.image(for: url)
-                if !Task.isCancelled { image = result }
-            }
+            let result = await MediaPreviewLoader.shared.image(for: source)
+            if !Task.isCancelled { image = result }
         }
     }
 }
