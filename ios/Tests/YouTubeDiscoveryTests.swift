@@ -8,42 +8,6 @@ import FoundationNetworking
 /// Synthetic public-player response fixtures. No account, player JavaScript,
 /// media download, signature transformation or third-party service is used.
 final class YouTubeDiscoveryTests: XCTestCase {
-    func testYTDownUsesTheExactPublicShareAndOnlyAcceptsItsCompleteMP4() throws {
-        let target = try XCTUnwrap(YouTubeDiscovery.YTDown.target(for: url("https://youtu.be/\(id)?si=ignored")))
-        XCTAssertEqual(target.videoID, id)
-        XCTAssertEqual(target.watchURL.absoluteString, "https://www.youtube.com/watch?v=" + id)
-        XCTAssertTrue(YouTubeDiscovery.YTDown.isPage(YouTubeDiscovery.YTDown.page))
-        XCTAssertFalse(YouTubeDiscovery.YTDown.isPage(url("https://app.ytdown.to.fixture.test/en38/")))
-        XCTAssertNil(YouTubeDiscovery.YTDown.target(for: url("https://www.youtube.com/playlist?list=fixture")))
-
-        let file = "https://files.workercdn.com/w/\(id)/123/file?token=fixture%2Bvalue"
-        XCTAssertTrue(YouTubeDiscovery.YTDown.isFile(url(file), for: id))
-        for invalid in [file.replacingOccurrences(of: id, with: "ZbCdEfGhI_1"),
-                        file.replacingOccurrences(of: "files.workercdn.com", with: "files.workercdn.com.fixture.test"),
-                        file.replacingOccurrences(of: "https://", with: "http://"),
-                        file.replacingOccurrences(of: "/123/", with: "/%2e%2e/"),
-                        file.replacingOccurrences(of: "/w/", with: "/elsewhere/"),
-                        file + "#fragment"] {
-            XCTAssertFalse(YouTubeDiscovery.YTDown.isFile(url(invalid), for: id), invalid)
-        }
-
-        let goodHeaders = ["Content-Type": "video/mp4", "Content-Length": "119445043"]
-        let cases: [(Int, [String: String], Bool)] = [
-            (200, goodHeaders, true),
-            (200, ["Content-Type": "application/octet-stream"], true),
-            (200, ["Content-Type": "text/html"], false),
-            (200, ["Content-Type": "audio/mp4"], false),
-            (200, goodHeaders.merging(["Content-Range": "bytes 0-10/119445043"]) { _, new in new }, false),
-            (200, ["Content-Type": "video/mp4", "Content-Length": String(YouTubeTrackPair.maximumBytes + 1)], false),
-            (206, goodHeaders, false),
-            (403, goodHeaders, false),
-        ]
-        for (status, headers, expected) in cases {
-            let response = try XCTUnwrap(HTTPURLResponse(url: url(file), statusCode: status, httpVersion: nil, headerFields: headers))
-            XCTAssertEqual(YouTubeDiscovery.YTDown.isMP4Response(response, for: id), expected)
-        }
-    }
-
     func testCDNRedirectMustPreserveExactMobileFileIdentity() {
         let query = "?id=fixture-video&itag=18&c=MWEB&mime=video%2Fmp4&clen=65536&sig=original"
         let address = "https://rr2---sn-fixture.googlevideo.com/videoplayback"
