@@ -406,6 +406,90 @@ final class YouTubeDiscoveryTests: XCTestCase {
         }
     }
 
+    func testYouTubeAppShareVerifiesCombinedMP4WhenThePlayerOmitsItsLength() async throws {
+        let shared = url("https://youtu.be/\(id)?si=fixture")
+        let watch = url("https://www.youtube.com/watch?v=\(id)")
+        let mobile = url("https://m.youtube.com/watch?v=\(id)&app=m")
+        let raw = signed.replacingOccurrences(of: "itag=22", with: "itag=18")
+            + "&c=MWEB&mime=video%2Fmp4&n=original%2Bvalue"
+        let combined = url(raw)
+        let redirected = url(raw.replacingOccurrences(of: "rr1---", with: "rr2---"))
+        XCTAssertFalse(YouTubeDiscovery.isSameMobileFile(redirected, as: combined))
+
+        var desktop = player(formats: [])
+        desktop["streamingData"] = ["serverAbrStreamingUrl": signed + "&sabr=1"]
+        let desktopPage = try page(desktop)
+        var mp4 = format(raw, width: 640, height: 268)
+        mp4["itag"] = 18
+        let mobilePage = try page(player(formats: [mp4]))
+        let sample = Data([0, 0, 0, 24] + Array("ftypisom".utf8)) + Data(repeating: 0, count: 32)
+        let complete = ["Content-Type": "video/mp4", "Content-Length": String(sample.count)]
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [YouTubeWatchFixtureProtocol.self]
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let disk = try DownloadDiskStore(documentsURL: root, applicationSupportURL: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let cases: [(Int, [String: String], Data, YouTubeDiscoveryError?)] = [
+            (200, complete, sample, nil),
+            (403, ["Content-Type": "text/html"], Data(), .fileAccessDenied),
+            (200, ["Content-Type": "video/mp4"], sample, .mobileFileUnavailable),
+            (200, ["Content-Type": "video/mp4", "Content-Length": "11"], sample, .mobileFileUnavailable),
+            (200, ["Content-Type": "video/mp4", "Content-Length": String(YouTubeTrackPair.maximumBytes + 1)],
+             sample, .mobileFileUnavailable),
+            (200, ["Content-Type": "audio/mp4", "Content-Length": String(sample.count)], sample, .mobileFileUnavailable),
+            (206, ["Content-Type": "video/mp4", "Content-Range": "bytes 0-11/44", "Content-Length": "12"],
+             sample.prefix(12), .mobileFileUnavailable),
+            (200, complete, Data("<html>Access denied</html>".utf8), .mobileFileUnavailable),
+        ]
+        for (status, headers, body, expectedError) in cases {
+            YouTubeWatchFixtureProtocol.configure { request in
+                XCTAssertEqual(request.httpMethod, "GET")
+                switch request.url {
+                case watch: return (200, ["Content-Type": "text/html"], desktopPage)
+                case mobile: return (200, ["Content-Type": "text/html"], mobilePage)
+                case combined:
+                    XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+                    XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                    XCTAssertNil(request.value(forHTTPHeaderField: "Range"))
+                    return (status, headers, body)
+                default:
+                    XCTFail("Unexpected source")
+                    return (404, [:], Data())
+                }
+            }
+            do {
+                let result = try await YouTubeDiscovery.inspect(shared, configuration: configuration)
+                XCTAssertNil(expectedError)
+                let found = try XCTUnwrap(result.candidates.first)
+                XCTAssertEqual(result.candidates.count, 1)
+                XCTAssertEqual(found.url, combined)
+                XCTAssertEqual(found.sourcePageURL, mobile)
+                XCTAssertNil(found.youTubeTracks)
+                XCTAssertEqual(found.byteCount, Int64(sample.count))
+                XCTAssertTrue(YouTubeDiscovery.isMobileFile(found))
+                XCTAssertEqual(try SharedLinkDiscovery.result(from: [found], requestedURL: shared).candidates, [found])
+
+                let file = root.appendingPathComponent("video.mp4")
+                try sample.write(to: file)
+                let item = DownloadItem(candidate: found)
+                var partialHeaders = complete
+                partialHeaders["Content-Range"] = "bytes 0-\(sample.count - 1)/\(sample.count)"
+                let partial = try XCTUnwrap(HTTPURLResponse(url: combined, statusCode: 206, httpVersion: nil, headerFields: partialHeaders))
+                XCTAssertThrowsError(try DownloadDiskStore.validate(temporaryURL: file, response: partial,
+                    expectedKind: found.kind, expectedMP4Bytes: found.byteCount))
+                let replacement = try XCTUnwrap(HTTPURLResponse(url: redirected, statusCode: 200, httpVersion: nil, headerFields: complete))
+                XCTAssertThrowsError(try disk.commit(temporaryURL: file, item: item, response: replacement))
+                let response = try XCTUnwrap(HTTPURLResponse(url: combined, statusCode: 200, httpVersion: nil, headerFields: complete))
+                XCTAssertEqual(try disk.commit(temporaryURL: file, item: item, response: response).size, Int64(sample.count))
+            } catch {
+                XCTAssertNotNil(expectedError)
+                XCTAssertEqual(error as? YouTubeDiscoveryError, expectedError)
+            }
+            XCTAssertEqual(YouTubeWatchFixtureProtocol.requests.sorted(), [watch, mobile, combined].map { "GET " + $0.absoluteString }.sorted())
+        }
+    }
+
     func testYouTubeAppShareKeepsDesktopQualityAndRecoversAnOversizedPage() async throws {
         let shared = url("https://youtu.be/\(id)?si=share")
         let mobilePage = try page(player(formats: [format(signed + "&file=mobile", width: 640, height: 360)]))

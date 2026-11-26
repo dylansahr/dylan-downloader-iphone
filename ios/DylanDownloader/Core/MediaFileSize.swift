@@ -36,6 +36,12 @@ enum MediaFileSize {
         return count
     }
 
+    static func isFullMP4Response(_ response: HTTPURLResponse, mimeType: String) -> Bool {
+        response.statusCode == 200 && DownloadPolicy.mime(response.mimeType) == mimeType
+            && response.value(forHTTPHeaderField: "Content-Range") == nil
+            && (response.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity"
+    }
+
     fileprivate static func isMediaResponse(_ response: HTTPURLResponse) -> Bool {
         guard let url = response.url,
               url.scheme == "https", url.user == nil, url.password == nil,
@@ -127,16 +133,16 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
 
     private static let mp4HeaderLength = 12
     private let lock = NSLock()
-    private let mobileMP4: (url: URL, mimeType: String, bytes: Int64)?
+    private let mobileMP4: (url: URL, mimeType: String, bytes: Int64?)?
     private let firstByteOnly: Bool
     private var continuation: CheckedContinuation<Result, Never>?
     private var session: URLSession?
     private var cancelled = false
     private var redirects = 0
-    private var checkingMP4Header = false
+    private var checkedMP4Bytes: Int64?
     private var mp4Header = Data()
 
-    private init(mobileMP4: (URL, String, Int64)? = nil, firstByteOnly: Bool = false) {
+    private init(mobileMP4: (URL, String, Int64?)? = nil, firstByteOnly: Bool = false) {
         self.mobileMP4 = mobileMP4
         self.firstByteOnly = firstByteOnly
     }
@@ -154,10 +160,15 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         return ranged.byteCount
     }
 
-    static func checkYouTubeMP4(_ url: URL, mimeType: String, bytes: Int64,
+    static func checkYouTubeMP4(_ url: URL, mimeType: String, bytes: Int64?,
                                 configuration: URLSessionConfiguration?) async -> Result {
-        guard !Task.isCancelled, bytes >= Int64(mp4HeaderLength),
-              YouTubeDiscovery.isSignedMobileMP4URL(url, mimeType: mimeType, bytes: bytes) else { return .unavailable }
+        guard !Task.isCancelled else { return .unavailable }
+        if let bytes {
+            guard bytes >= Int64(mp4HeaderLength),
+                  YouTubeDiscovery.isSignedMobileMP4URL(url, mimeType: mimeType, bytes: bytes) else { return .unavailable }
+        } else {
+            guard mimeType == "video/mp4", YouTubeDiscovery.isMobileMP4WithoutLength(url) else { return .unavailable }
+        }
         let probe = MediaFileSizeProbe(mobileMP4: (url, mimeType, bytes))
         return await probe.lookup(url, referer: YouTubeDiscovery.mobileReferer, configuration: configuration)
     }
@@ -236,14 +247,20 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
             }
         }
         if let mobileMP4, let http, let url = http.url,
-           YouTubeDiscovery.isSameMobileFile(url, as: mobileMP4.url), http.statusCode == 200,
-           DownloadPolicy.mime(http.mimeType) == mobileMP4.mimeType,
-           http.value(forHTTPHeaderField: "Content-Range") == nil,
-           (http.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity",
-           http.value(forHTTPHeaderField: "Content-Length") == nil || MediaFileSize.bytes(from: http) == mobileMP4.bytes {
-            checkingMP4Header = true
-            completionHandler(.allow)
-            return
+           YouTubeDiscovery.isSameMobileFile(url, as: mobileMP4.url),
+           MediaFileSize.isFullMP4Response(http, mimeType: mobileMP4.mimeType) {
+            let reported = MediaFileSize.bytes(from: http)
+            if let expected = mobileMP4.bytes {
+                if reported == expected || http.value(forHTTPHeaderField: "Content-Length") == nil {
+                    checkedMP4Bytes = expected
+                }
+            } else if let reported, (Int64(Self.mp4HeaderLength)...YouTubeTrackPair.maximumBytes).contains(reported) {
+                checkedMP4Bytes = reported
+            }
+            if checkedMP4Bytes != nil {
+                completionHandler(.allow)
+                return
+            }
         }
         // Resolve once before cancelling the request; its completion callback
         // cannot replace a valid header result with a cancellation error.
@@ -259,10 +276,10 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard let mobileMP4, checkingMP4Header else { finish(.unavailable); return }
+        guard let checkedMP4Bytes else { finish(.unavailable); return }
         mp4Header.append(data.prefix(Self.mp4HeaderLength - mp4Header.count))
         guard mp4Header.count == Self.mp4HeaderLength else { return }
-        finish(mp4Header.dropFirst(4).prefix(4).elementsEqual("ftyp".utf8) ? .available(mobileMP4.bytes) : .unavailable)
+        finish(mp4Header.dropFirst(4).prefix(4).elementsEqual("ftyp".utf8) ? .available(checkedMP4Bytes) : .unavailable)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

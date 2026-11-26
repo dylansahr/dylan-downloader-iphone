@@ -40,6 +40,7 @@ enum YouTubeDiscovery {
 
     private struct ParsedVideo {
         let page: PageMediaResult
+        let mobileCombinedURLs: Set<URL>
         let mobileTrackPairs: [URL: [YouTubeTrackPair]]
         let advertisedQualities: [MediaQuality]
     }
@@ -139,7 +140,9 @@ enum YouTubeDiscovery {
         }
 
         let result = parsed.page
-        var candidates = result.candidates.filter { !isMobileFile($0) && !isMobileTrackPair($0) }
+        var candidates = result.candidates.filter {
+            !parsed.mobileCombinedURLs.contains($0.url) && parsed.mobileTrackPairs[$0.url] == nil
+        }
         do {
             let file = try await checkedMobileCandidate(in: parsed, configuration: configuration)
             candidates.append(file)
@@ -154,28 +157,34 @@ enum YouTubeDiscovery {
     private static func checkedMobileCandidate(in parsed: ParsedVideo,
                                                configuration: URLSessionConfiguration?) async throws -> MediaCandidate {
         var checks: [URL: MediaFileSizeProbe.Result] = [:]
-        func isAvailable(_ url: URL, mimeType: String, bytes: Int64) async throws -> Bool {
+        func checkedBytes(_ url: URL, mimeType: String, bytes: Int64?) async throws -> Int64? {
             try Task.checkCancellation()
-            if let checked = checks[url] { return checked == .available(bytes) }
-            let response = await MediaFileSizeProbe.checkYouTubeMP4(url, mimeType: mimeType, bytes: bytes,
-                                                                   configuration: configuration)
-            try Task.checkCancellation()
-            if response == .rateLimited { throw YouTubeDiscoveryError.rateLimited }
-            checks[url] = response
-            return response == .available(bytes)
+            let response: MediaFileSizeProbe.Result
+            if let previous = checks[url] {
+                response = previous
+            } else {
+                response = await MediaFileSizeProbe.checkYouTubeMP4(url, mimeType: mimeType, bytes: bytes,
+                                                                    configuration: configuration)
+                try Task.checkCancellation()
+                if response == .rateLimited { throw YouTubeDiscoveryError.rateLimited }
+                checks[url] = response
+            }
+            guard let confirmed = response.byteCount, bytes == nil || bytes == confirmed else { return nil }
+            return confirmed
         }
 
-        let combined = parsed.page.candidates.lazy.filter(isMobileFile).prefix(mobileFormatLimit)
-        let videos = parsed.page.candidates.lazy.filter(isMobileTrackPair).prefix(mobileFormatLimit)
+        let combined = parsed.page.candidates.lazy.filter { parsed.mobileCombinedURLs.contains($0.url) }.prefix(mobileFormatLimit)
+        let videos = parsed.page.candidates.lazy.filter { parsed.mobileTrackPairs[$0.url] != nil }.prefix(mobileFormatLimit)
         for var file in MediaQuality.orderedCandidates(Array(combined) + Array(videos)) {
             if let pairs = parsed.mobileTrackPairs[file.url], let first = pairs.first {
-                guard try await isAvailable(file.url, mimeType: "video/mp4", bytes: first.videoBytes) else { continue }
-                for pair in pairs where try await isAvailable(pair.audioURL, mimeType: "audio/mp4", bytes: pair.audioBytes) {
+                guard try await checkedBytes(file.url, mimeType: "video/mp4", bytes: first.videoBytes) != nil else { continue }
+                for pair in pairs where try await checkedBytes(pair.audioURL, mimeType: "audio/mp4", bytes: pair.audioBytes) != nil {
                     file.byteCount = pair.totalBytes
                     file.youTubeTracks = pair
                     return file
                 }
-            } else if let bytes = file.byteCount, try await isAvailable(file.url, mimeType: "video/mp4", bytes: bytes) {
+            } else if let bytes = try await checkedBytes(file.url, mimeType: "video/mp4", bytes: file.byteCount) {
+                file.byteCount = bytes
                 return file
             }
         }
@@ -222,6 +231,7 @@ enum YouTubeDiscovery {
         let sourcePage = try MediaDiscovery.validatedURL(pageURL.absoluteString)
         let videoTitle = DownloadPolicy.cleanTitle(details["title"] as? String ?? "", fallback: "YouTube video · " + requestedID)
         var output: [MediaCandidate] = []
+        var mobileCombinedURLs: Set<URL> = []
         var seen: Set<String> = []
         var needsPlayerProcessing = false
         for format in formats {
@@ -234,9 +244,13 @@ enum YouTubeDiscovery {
                   let mime = format["mimeType"] as? String, hasCompleteMP4Codecs(mime),
                   let raw = format["url"] as? String, let url = URL(string: raw) else { continue }
             let bytes = completeFileSize(format["contentLength"])
-            let mobileFile = mobilePage != nil && isSignedMobileMP4URL(url, mimeType: "video/mp4", bytes: bytes)
+            let mobileFile = mobilePage != nil && (
+                isSignedMobileMP4URL(url, mimeType: "video/mp4", bytes: bytes) ||
+                (format["contentLength"] == nil && format["itag"] as? Int == 18 && isMobileMP4WithoutLength(url))
+            )
             if hasPlayerChallenge(url) && !mobileFile { needsPlayerProcessing = true; continue }
             guard isDownloadURL(url) || mobileFile, url.absoluteString == raw, seen.insert(raw).inserted else { continue }
+            if mobileFile { mobileCombinedURLs.insert(url) }
             var metadata = format
             if metadata["quality"] == nil { metadata["quality"] = format["qualityLabel"] }
             output.append(MediaCandidate(url: url, title: videoTitle + " · Video + audio",
@@ -261,7 +275,8 @@ enum YouTubeDiscovery {
             return MediaQuality.from(payload: format)
         }
         let page = resolvedPage(sourcePage, candidates: output, advertisedQualities: advertised)
-        return ParsedVideo(page: page, mobileTrackPairs: tracks.mobilePairs, advertisedQualities: advertised)
+        return ParsedVideo(page: page, mobileCombinedURLs: mobileCombinedURLs,
+                           mobileTrackPairs: tracks.mobilePairs, advertisedQualities: advertised)
     }
 
     private static func resolvedPage(_ page: URL, candidates: [MediaCandidate], advertisedQualities: [MediaQuality],
@@ -295,22 +310,34 @@ enum YouTubeDiscovery {
     static func isMobileFile(_ candidate: MediaCandidate) -> Bool {
         guard let page = candidate.sourcePageURL, page.host == "m.youtube.com",
               videoID(for: page) != nil, candidate.youTubeTracks == nil, candidate.kind == .video,
-              DownloadPolicy.mime(candidate.mimeType) == "video/mp4" else { return false }
-        return isSignedMobileMP4URL(candidate.url, mimeType: "video/mp4", bytes: candidate.byteCount)
+              DownloadPolicy.mime(candidate.mimeType) == "video/mp4", let bytes = candidate.byteCount, bytes > 0 else { return false }
+        return isSignedMobileMP4URL(candidate.url, mimeType: "video/mp4", bytes: bytes)
+            || (bytes <= YouTubeTrackPair.maximumBytes && isMobileMP4WithoutLength(candidate.url))
     }
 
     static func isSignedMobileMP4URL(_ url: URL, mimeType: String, bytes: Int64?) -> Bool {
+        guard let bytes, bytes > 0 else { return false }
+        return signedMobileMP4Parameters(url, mimeType: mimeType)?["clen"] == [String(bytes)]
+    }
+
+    // The public mobile player can omit the length for its combined MP4 (itag 18).
+    static func isMobileMP4WithoutLength(_ url: URL) -> Bool {
+        guard let fields = signedMobileMP4Parameters(url, mimeType: "video/mp4"),
+              fields["clen"] == nil, fields["itag"] == ["18"],
+              let ids = fields["id"], ids.count == 1, ids[0]?.isEmpty == false else { return false }
+        return true
+    }
+
+    private static func signedMobileMP4Parameters(_ url: URL, mimeType: String) -> [String: [String?]]? {
         guard mimeType == "video/mp4" || mimeType == "audio/mp4",
-              let bytes, bytes > 0, isMediaEndpoint(url),
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
-        func values(_ name: String) -> [String?] {
-            items.filter { $0.name.lowercased() == name }.map(\.value)
-        }
-        let queryNames = Set(items.map { $0.name.lowercased() })
-        let signatures = values("sig") + values("signature")
-        return queryNames.isDisjoint(with: ["s", "cipher", "signaturecipher", "sabr", "ump"])
-            && values("c") == ["MWEB"] && values("mime") == [mimeType] && values("clen") == [String(bytes)]
-            && signatures.count == 1 && signatures[0]?.isEmpty == false
+              isMediaEndpoint(url),
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
+        let fields = Dictionary(grouping: items, by: { $0.name.lowercased() }).mapValues { $0.map(\.value) }
+        let signatures = (fields["sig"] ?? []) + (fields["signature"] ?? [])
+        guard Set(fields.keys).isDisjoint(with: ["s", "cipher", "signaturecipher", "sabr", "ump"]),
+              fields["c"] == ["MWEB"], fields["mime"] == [mimeType],
+              signatures.count == 1, signatures[0]?.isEmpty == false else { return nil }
+        return fields
     }
 
     /// A CDN may relocate a media file. Accept the server's supplied URL

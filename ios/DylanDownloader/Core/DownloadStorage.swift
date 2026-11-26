@@ -114,8 +114,15 @@ struct DownloadDiskStore {
     }
 
     func commit(temporaryURL: URL, item: DownloadItem, response: HTTPURLResponse) throws -> SavedDownload {
+        let expectedMP4Bytes = YouTubeDiscovery.isMobileFile(item.candidate) ? item.candidate.byteCount : nil
         let size = try Self.validate(temporaryURL: temporaryURL, response: response, expectedKind: item.candidate.kind,
-                                     expectedMP4Bytes: YouTubeDiscovery.isMobileFile(item.candidate) ? item.candidate.byteCount : nil)
+                                     expectedMP4Bytes: expectedMP4Bytes)
+        // Background URLSession follows redirects. Without a signed length
+        // there is no complete identity to match against a different URL.
+        if expectedMP4Bytes != nil, YouTubeDiscovery.isMobileMP4WithoutLength(item.candidate.url),
+           response.url != item.candidate.url {
+            throw DownloaderError.invalidResponse
+        }
         let directory = jobDirectory(item.id)
         guard !isSymbolicLink(directory) else { throw DownloaderError.storageUnavailable }
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -169,8 +176,12 @@ struct DownloadDiskStore {
         try validateHeaders(response)
         guard let size = fileSize(temporaryURL), size > 0 else { throw DownloaderError.emptyFile }
         if let expectedMP4Bytes {
-            guard response.url.map(YouTubeDiscovery.isMediaEndpoint) == true else { throw DownloaderError.invalidResponse }
+            guard let url = response.url, YouTubeDiscovery.isMediaEndpoint(url) else { throw DownloaderError.invalidResponse }
             guard size == expectedMP4Bytes else { throw DownloaderError.incompleteFile }
+            if YouTubeDiscovery.isMobileMP4WithoutLength(url),
+               !MediaFileSize.isFullMP4Response(response, mimeType: "video/mp4") {
+                throw DownloaderError.incompleteFile
+            }
         }
         let handle = try FileHandle(forReadingFrom: temporaryURL)
         defer { try? handle.close() }
