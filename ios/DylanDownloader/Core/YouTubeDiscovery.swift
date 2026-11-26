@@ -271,6 +271,9 @@ enum YouTubeDiscovery {
             throw needsPlayerProcessing || adaptiveNeedsProcessing
                 ? YouTubeDiscoveryError.playerProcessingRequired : .unsupportedPlayback
         }
+        if let poster = thumbnailURL(in: details, for: requestedID) {
+            for index in output.indices { output[index].previewURL = poster }
+        }
         let advertised = adaptive.compactMap { format -> MediaQuality? in
             guard DownloadPolicy.mime(format["mimeType"] as? String).hasPrefix("video/") else { return nil }
             return MediaQuality.from(payload: format)
@@ -365,6 +368,23 @@ enum YouTubeDiscovery {
               isSignedMobileMP4URL(original, mimeType: mime, bytes: size),
               isSignedMobileMP4URL(url, mimeType: mime, bytes: size) else { return false }
         return value("id", in: new) == id && value("itag", in: new) == format
+    }
+
+    private static func thumbnailURL(in details: [String: Any], for videoID: String) -> URL? {
+        guard let data = details["thumbnail"] as? [String: Any],
+              let thumbnails = data["thumbnails"] as? [[String: Any]] else { return nil }
+        let options: [(url: URL, width: Int)] = thumbnails.prefix(12).compactMap { entry in
+            guard let raw = entry["url"] as? String, let url = URL(string: raw),
+                  let parts = secureParts(url), parts.host == "i.ytimg.com", parts.fragment == nil,
+                  parts.percentEncodedPath == parts.path,
+                  let width = entry["width"] as? Int, (1...4096).contains(width),
+                  ["jpg", "jpeg", "webp"].contains(url.pathExtension.lowercased()) else { return nil }
+            let path = url.pathComponents
+            guard path.count == 4, ["vi", "vi_webp"].contains(path[1]), path[2] == videoID else { return nil }
+            return (url, width)
+        }
+        return options.filter { $0.width >= 320 }.min(by: { $0.width < $1.width })?.url
+            ?? options.max(by: { $0.width < $1.width })?.url
     }
 
     private struct AdaptiveFile {

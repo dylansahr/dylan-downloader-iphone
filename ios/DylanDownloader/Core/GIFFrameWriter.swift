@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 /// and LZW image block are appended to the animation; decoded past frames are
 /// never retained by a multi-image ImageIO destination until finalization.
 final class GIFFrameWriter {
+    private static let bufferLimit = 128 * 1_024
     private struct EncodedFrame {
         let descriptor: [UInt8]
         let palette: Range<Int>
@@ -20,6 +21,7 @@ final class GIFFrameWriter {
     private let width: Int
     private let height: Int
     private var bytesSinceCapacityCheck = 0
+    private var writeBuffer = Data()
     private let outputDirectory: URL
     private let availableBytes: (URL) throws -> Int64?
     private(set) var frames = 0
@@ -86,6 +88,7 @@ final class GIFFrameWriter {
     func finish() throws {
         guard !finished, frames > 0 else { throw XGIFConverter.ConversionError.encodeFailed }
         try append(Data([0x3b]))
+        try flush()
         try handle.synchronize()
         try handle.close()
         finished = true
@@ -94,14 +97,27 @@ final class GIFFrameWriter {
     private func append(_ data: Data, imageData: Data? = nil) throws {
         let count = data.count + (imageData?.count ?? 0)
         if bytesSinceCapacityCheck + count >= 1_024 * 1_024 {
-            if let free = try availableBytes(outputDirectory), free < Int64(count) + 16 * 1_024 * 1_024 {
+            if let free = try availableBytes(outputDirectory), free < Int64(writeBuffer.count + count) + 16 * 1_024 * 1_024 {
                 throw XGIFConverter.ConversionError.insufficientSpace
             }
             bytesSinceCapacityCheck = 0
         }
-        try handle.write(contentsOf: data)
-        if let imageData { try handle.write(contentsOf: imageData) }
+        if count >= Self.bufferLimit {
+            try flush()
+            try handle.write(contentsOf: data)
+            if let imageData { try handle.write(contentsOf: imageData) }
+        } else {
+            if writeBuffer.count + count > Self.bufferLimit { try flush() }
+            writeBuffer.append(data)
+            if let imageData { writeBuffer.append(imageData) }
+        }
         bytesSinceCapacityCheck += count
+    }
+
+    private func flush() throws {
+        guard !writeBuffer.isEmpty else { return }
+        try handle.write(contentsOf: writeBuffer)
+        writeBuffer.removeAll(keepingCapacity: true)
     }
 
     private static func freeBytes(_ directory: URL) throws -> Int64? {

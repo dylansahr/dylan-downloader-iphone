@@ -13,8 +13,9 @@ final class ExperienceIntegrationTests: XCTestCase {
         let store = DownloadStore.fixtureStore(directory: directory, configuration: config)
         defer { store.fixtureClose() }
         let candidate = MediaCandidate(url: fixture.masterURL, title: "Synthetic app queue stream", kind: .stream,
-            sourcePageURL: URL(string: "https://x.com/fixture/status/123456789"))
+            sourcePageURL: URL(string: "https://x.com/fixture/status/123456789"), hlsVariantURL: fixture.videoURL)
         store.enqueue(candidate)
+        XCTAssertEqual(store.items.first?.candidate.hlsVariantURL, fixture.videoURL)
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(45)
         while clock.now < deadline {

@@ -868,12 +868,14 @@ final class PhotoLibrarySaveTests: XCTestCase {
         config.protocolClasses = [HLSFixtureURLProtocol.self]
         let store = DownloadStore.fixtureStore(directory: fixture.directory.appendingPathComponent("BatchQueue"), configuration: config)
         defer { store.fixtureClose() }
-        for (i, url) in urls.enumerated() {
+        let candidates = urls.enumerated().map { i, url in
             HLSFixtureURLProtocol.register(.data(i == 2 ? gif : video, status: 200,
                 headers: ["Content-Type": i == 2 ? "image/gif" : "video/mp4"]), for: url)
-            store.enqueue(MediaCandidate(url: url, title: "Animation", kind: i == 2 ? .image : .video,
-                mimeType: i == 2 ? "image/gif" : "video/mp4", animated: i == 0), asGIF: i == 0 ? nil : true)
+            return MediaCandidate(url: url, title: "Animation", kind: i == 2 ? .image : .video,
+                mimeType: i == 2 ? "image/gif" : "video/mp4", animated: i == 0)
         }
+        store.enqueue(candidates[0])
+        store.enqueue([candidates[1], candidates[2], candidates[1]], asGIF: true)
         let deadline = Date().addingTimeInterval(40)
         while store.items.filter({ $0.savedToPhotos == true }).count != 3, Date() < deadline {
             store.resumePhotosSaves()

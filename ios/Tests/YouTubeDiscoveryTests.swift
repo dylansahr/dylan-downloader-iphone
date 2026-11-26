@@ -144,9 +144,20 @@ final class YouTubeDiscoveryTests: XCTestCase {
         dubbed["url"] = signed + "&track=dub"
         dubbed["audioTrack"] = ["audioIsDefault": false, "id": "es.2"]
         dubbed["bitrate"] = 256_000
-        let response = adaptivePlayer(video: video, audio: [dubbed, audio], combined: [combined])
+        var response = adaptivePlayer(video: video, audio: [dubbed, audio], combined: [combined])
+        var details = try XCTUnwrap(response["videoDetails"] as? [String: Any])
+        let poster = url("https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
+        details["thumbnail"] = ["thumbnails": [
+            ["url": "https://i.ytimg.com/vi/OtherVideo1/default.jpg", "width": 320],
+            ["url": "https://fixture.example/vi/\(id)/default.jpg", "width": 320],
+            ["url": "https://i.ytimg.com/vi/\(id)/maxresdefault.jpg", "width": 1280],
+            ["url": "https://i.ytimg.com/vi/\(id)/default.jpg", "width": 120],
+            ["url": poster.absoluteString, "width": 480],
+        ]]
+        response["videoDetails"] = details
         let result = try YouTubeDiscovery.result(in: page(response), for: post)
         XCTAssertEqual(result.candidates.map(\.quality?.height), [1080, 360])
+        XCTAssertEqual(result.candidates.map(\.previewURL), [poster, poster])
         let choice = try XCTUnwrap(result.candidates.first)
         let pair = try XCTUnwrap(choice.youTubeTracks)
         XCTAssertEqual(choice.quality?.frameRate, 60)

@@ -367,7 +367,7 @@ private struct AddLinkView: View {
         guard !chosen.isEmpty else { return }
         cancelInspection()
         let previousIDs = Set(downloads.items.map(\.id))
-        for candidate in chosen { downloads.enqueue(candidate, asGIF: asGIF, withOriginalVideo: withOriginalVideo) }
+        downloads.enqueue(chosen, asGIF: asGIF, withOriginalVideo: withOriginalVideo)
         // Keep the link and choices if the queue refused every file. Its
         // existing notice explains a duplicate, storage error or queue limit.
         guard downloads.items.contains(where: {

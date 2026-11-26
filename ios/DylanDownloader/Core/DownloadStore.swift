@@ -102,46 +102,62 @@ final class DownloadStore: ObservableObject {
     #endif
 
     func enqueue(_ candidate: MediaCandidate, cookies: [HTTPCookie] = [], asGIF: Bool? = nil, withOriginalVideo: Bool = false) {
+        enqueue([candidate], cookies: cookies, asGIF: asGIF, withOriginalVideo: withOriginalVideo)
+    }
+
+    func enqueue(_ candidates: [MediaCandidate], cookies: [HTTPCookie] = [], asGIF: Bool? = nil, withOriginalVideo: Bool = false) {
+        guard !candidates.isEmpty else { return }
         guard disk != nil else { notice = DownloaderError.storageUnavailable.localizedDescription; return }
-        let url: URL
-        do { url = try MediaDiscovery.validatedURL(candidate.url.absoluteString) }
-        catch { notice = error.localizedDescription; return }
-        if candidate.youTubeTracks != nil && !YouTubeDiscovery.canSavePair(candidate) {
-            notice = YouTubeDiscoveryError.unsupportedPlayback.localizedDescription
-            return
+        var activeURLs = Set(items.lazy.filter { $0.status == .queued || $0.status == .downloading }.map { $0.candidate.url })
+        var queued: [DownloadItem] = []
+        var cookiesToStore: [HTTPCookie] = []
+        for candidate in candidates {
+            let url: URL
+            do { url = try MediaDiscovery.validatedURL(candidate.url.absoluteString) }
+            catch { notice = error.localizedDescription; continue }
+            if candidate.youTubeTracks != nil && !YouTubeDiscovery.canSavePair(candidate) {
+                notice = YouTubeDiscoveryError.unsupportedPlayback.localizedDescription
+                continue
+            }
+            guard (candidate.kind != .stream && MediaDiscovery.kind(for: url, mimeType: candidate.mimeType) != .stream) || candidate.canAssembleVideo else {
+                notice = DownloaderError.unsupportedStream.localizedDescription
+                continue
+            }
+            guard items.count + queued.count < DownloadPolicy.maximumRecords else {
+                notice = "Clear some finished queue records before adding more. Clearing history keeps your downloaded files."
+                break
+            }
+            guard activeURLs.insert(url).inserted else {
+                notice = "This link is already in the download queue."
+                continue
+            }
+            let normalized = MediaCandidate(url: url, title: DownloadPolicy.cleanTitle(candidate.title, fallback: MediaDiscovery.title(for: url)),
+                                            kind: candidate.kind, sourcePageURL: candidate.sourcePageURL, mimeType: candidate.mimeType,
+                                            quality: candidate.quality, animated: candidate.animated, previewURL: candidate.previewURL,
+                                            isCover: candidate.isCover, byteCount: candidate.byteCount,
+                                            pixivAnimation: candidate.pixivAnimation, youTubeTracks: candidate.youTubeTracks,
+                                            hlsVariantURL: candidate.hlsVariantURL)
+            let selectedCookies = candidate.pixivAnimation == nil && candidate.youTubeTracks == nil && !YouTubeDiscovery.isMobileFile(candidate)
+                ? DownloadPolicy.eligibleCookies(cookies, for: url) : []
+            var item = DownloadItem(candidate: normalized, requiresBrowserSession: !selectedCookies.isEmpty)
+            item.autoSaveToPhotos = true
+            item.convertToGIF = (asGIF ?? candidate.isVideoAnimation) && candidate.canConvertToGIF
+            item.saveOriginalWithGIF = item.convertToGIF == true && withOriginalVideo
+            queued.append(item)
+            cookiesToStore.append(contentsOf: selectedCookies)
         }
-        guard (candidate.kind != .stream && MediaDiscovery.kind(for: url, mimeType: candidate.mimeType) != .stream) || candidate.canAssembleVideo else {
-            notice = DownloaderError.unsupportedStream.localizedDescription; return
-        }
-        guard items.count < DownloadPolicy.maximumRecords else {
-            notice = "Clear some finished queue records before adding more. Clearing history keeps your downloaded files."
-            return
-        }
-        guard !items.contains(where: { $0.candidate.url == url && ($0.status == .queued || $0.status == .downloading) }) else {
-            notice = "This link is already in the download queue."
-            return
-        }
-        var normalized = candidate
-        normalized = MediaCandidate(url: url, title: DownloadPolicy.cleanTitle(candidate.title, fallback: MediaDiscovery.title(for: url)),
-                                    kind: candidate.kind, sourcePageURL: candidate.sourcePageURL, mimeType: candidate.mimeType,
-                                    quality: candidate.quality, animated: candidate.animated, previewURL: candidate.previewURL,
-                                    isCover: candidate.isCover, byteCount: candidate.byteCount,
-                                    pixivAnimation: candidate.pixivAnimation, youTubeTracks: candidate.youTubeTracks)
-        let selectedCookies = candidate.pixivAnimation == nil && candidate.youTubeTracks == nil && !YouTubeDiscovery.isMobileFile(candidate)
-            ? DownloadPolicy.eligibleCookies(cookies, for: url) : []
-        var item = DownloadItem(candidate: normalized, requiresBrowserSession: !selectedCookies.isEmpty)
-        item.autoSaveToPhotos = true
-        item.convertToGIF = (asGIF ?? candidate.isVideoAnimation) && candidate.canConvertToGIF
-        item.saveOriginalWithGIF = item.convertToGIF == true && withOriginalVideo
-        items.insert(item, at: 0)
-        // Persist the job identity before creating its OS-managed transfer.
+        guard !queued.isEmpty else { return }
+        items.insert(contentsOf: queued.reversed(), at: 0)
+        // Store the batch in one write before creating any OS-managed transfers.
         guard persist() else {
-            items[0].status = .failed
-            items[0].error = DownloaderError.storageUnavailable.localizedDescription
+            for index in queued.indices {
+                items[index].status = .failed
+                items[index].error = DownloaderError.storageUnavailable.localizedDescription
+            }
             return
         }
-        for cookie in selectedCookies { HTTPCookieStorage.shared.setCookie(cookie) }
-        bridge.register([item])
+        for cookie in cookiesToStore { HTTPCookieStorage.shared.setCookie(cookie) }
+        bridge.register(queued)
         pump()
     }
 

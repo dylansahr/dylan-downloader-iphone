@@ -154,9 +154,19 @@ struct MediaPreviewSource: Hashable, Sendable {
 /// Downsample static previews; never decode an entire full-resolution animation.
 actor MediaPreviewLoader {
     static let shared = MediaPreviewLoader()
-    private struct Key: Hashable { let url: URL; let referer: String? }
-    private var images: [Key: UIImage] = [:]
-    private var videoFrames: [Key: UIImage] = [:]
+    private struct Key: Hashable {
+        let url: URL
+        let referer: String?
+        let isVideo: Bool
+        var cacheKey: NSString { "\(isVideo)\n\(url.absoluteString)\n\(referer ?? "")" as NSString }
+    }
+    private let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 48
+        cache.totalCostLimit = 12 * 1_024 * 1_024
+        return cache
+    }()
+    private var loading: [Key: Task<UIImage?, Never>] = [:]
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
@@ -166,38 +176,60 @@ actor MediaPreviewLoader {
         config.timeoutIntervalForResource = 7
         return URLSession(configuration: config)
     }()
+
     func image(for source: MediaPreviewSource) async -> UIImage? {
         guard !Task.isCancelled else { return nil }
+        // Use the actual downloaded video before asking the site for a poster.
+        if let video = source.video, video.isFileURL, let frame = await videoImage(for: video, referer: nil) {
+            return frame
+        }
         if let poster = source.poster, let image = await image(for: poster, referer: source.referer) { return image }
-        guard let video = source.video, !Task.isCancelled else { return nil }
-        let key = Key(url: video, referer: source.referer)
-        if let cached = videoFrames[key] { return cached }
-        let image: UIImage?
-        if video.isFileURL {
-            image = await Self.videoFrame(video)
-        } else if let file = await previewFile(for: video, referer: source.referer) {
-            defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-            image = await Self.videoFrame(file)
-        } else {
-            image = nil
-        }
-        if let image, !Task.isCancelled {
-            if videoFrames.count >= 24 { videoFrames.removeAll() }
-            videoFrames[key] = image
-            return image
-        }
-        return nil
+        guard let video = source.video, !video.isFileURL else { return nil }
+        return await videoImage(for: video, referer: source.referer)
     }
 
     func image(for url: URL, referer: String? = nil) async -> UIImage? {
         guard url.scheme == "https", url.user == nil, url.password == nil else { return nil }
         let origin = PixivPostDiscovery.trustedMediaURL(url.absoluteString) != nil ? "https://www.pixiv.net/" : referer
-        let key = Key(url: url, referer: origin)
-        if let image = images[key] { return image }
+        return await cachedImage(for: Key(url: url, referer: origin, isVideo: false)) {
+            await self.loadPoster(at: url, referer: origin)
+        }
+    }
+
+    private func videoImage(for url: URL, referer: String?) async -> UIImage? {
+        await cachedImage(for: Key(url: url, referer: referer, isVideo: true)) {
+            if url.isFileURL { return await Self.videoFrame(url) }
+            guard let file = await self.previewFile(for: url, referer: referer) else { return nil }
+            defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            return await Self.videoFrame(file)
+        }
+    }
+
+    private func cachedImage(for key: Key, load: @escaping @Sendable () async -> UIImage?) async -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+        let cacheKey = key.cacheKey
+        if let image = images.object(forKey: cacheKey) { return image }
+        if let task = loading[key] {
+            let image = await task.value
+            return Task.isCancelled ? nil : image
+        }
+        // A selection change can cancel a caller while another view still
+        // needs the same preview. The shared request has its own timeout.
+        let task = Task { await load() }
+        loading[key] = task
+        let image = await task.value
+        loading[key] = nil
+        if let image, let pixels = image.cgImage {
+            images.setObject(image, forKey: cacheKey, cost: pixels.bytesPerRow * pixels.height)
+        }
+        return Task.isCancelled ? nil : image
+    }
+
+    private func loadPoster(at url: URL, referer: String?) async -> UIImage? {
         do {
             var request = URLRequest(url: url)
             request.httpShouldHandleCookies = false
-            request.setValue(origin, forHTTPHeaderField: "Referer")
+            request.setValue(referer, forHTTPHeaderField: "Referer")
             let (bytes, response) = try await session.bytes(for: request)
             defer { bytes.task.cancel() }
             let limit = 4_194_304
@@ -205,17 +237,14 @@ actor MediaPreviewLoader {
                   (try? MediaDiscovery.validatedURL(final.absoluteString)) == final,
                   http.statusCode == 200, DownloadPolicy.mime(http.mimeType).hasPrefix("image/"),
                   http.expectedContentLength <= Int64(limit),
-                  let data = try await Self.boundedBytes(bytes, limit: limit),
+                  let data = try await Self.boundedBytes(bytes, limit: limit, expected: http.expectedContentLength),
                   let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceThumbnailMaxPixelSize: 320,
                     kCGImageSourceCreateThumbnailWithTransform: true
                   ] as CFDictionary) else { return nil }
-            let image = UIImage(cgImage: thumbnail)
-            if images.count >= 24 { images.removeAll() }
-            images[key] = image
-            return image
+            return UIImage(cgImage: thumbnail)
         } catch { return nil }
     }
 
@@ -236,7 +265,7 @@ actor MediaPreviewLoader {
                   (http.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity",
                   DownloadPolicy.mime(http.mimeType).hasPrefix("video/") || DownloadPolicy.mime(http.mimeType) == "application/octet-stream",
                   http.statusCode == 200 || http.value(forHTTPHeaderField: "Content-Range")?.hasPrefix("bytes 0-") == true else { return nil }
-            guard let data = try await Self.boundedBytes(bytes, limit: limit),
+            guard let data = try await Self.boundedBytes(bytes, limit: limit, expected: http.expectedContentLength),
                   data.count >= 12, data.dropFirst(4).prefix(4).elementsEqual("ftyp".utf8) else { return nil }
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("KimikoPreview-" + UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -251,8 +280,8 @@ actor MediaPreviewLoader {
         } catch { return nil }
     }
 
-    private static func boundedBytes(_ bytes: URLSession.AsyncBytes, limit: Int) async throws -> Data? {
-        var data = Data()
+    private static func boundedBytes(_ bytes: URLSession.AsyncBytes, limit: Int, expected: Int64) async throws -> Data? {
+        var data = Data(capacity: Int(min(Int64(limit), max(0, expected))))
         for try await byte in bytes {
             guard data.count < limit else { return nil }
             data.append(byte)
@@ -264,12 +293,14 @@ actor MediaPreviewLoader {
     private static func videoFrame(_ url: URL) async -> UIImage? {
         let asset = AVURLAsset(url: url)
         guard (try? await asset.load(.hasProtectedContent)) == false, !Task.isCancelled else { return nil }
+        let duration = (try? await asset.load(.duration))?.seconds ?? 0
+        let start = duration.isFinite && duration > 0 ? min(1.5, duration * 0.15) : 0.5
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 480, height: 480)
-        generator.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
-        generator.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
-        for time in [CMTime(seconds: 0.5, preferredTimescale: 600), .zero] {
+        generator.maximumSize = CGSize(width: 640, height: 640)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.15, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+        for time in [CMTime(seconds: start, preferredTimescale: 600), .zero] {
             if let result = try? await generator.image(at: time), !Task.isCancelled {
                 return UIImage(cgImage: result.image)
             }

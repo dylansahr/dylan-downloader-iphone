@@ -1,4 +1,4 @@
-# Verification scope — 0.1.48 / build 49
+# Verification scope — 0.1.48 / build 50
 
 This file describes the required checks. Actual executed counts, outcomes, source hashes and artifact hashes belong to the current IPA’s `build-record.json` and verification archive. Source preparation alone is not a passing release result.
 
