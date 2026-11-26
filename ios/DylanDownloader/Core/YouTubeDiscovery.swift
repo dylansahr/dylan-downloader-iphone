@@ -566,6 +566,40 @@ enum YouTubeDiscovery {
     }
 }
 
+extension YouTubeDiscovery {
+    /// YTDown's visible form and the file link returned for the selected video.
+    enum YTDown {
+        static let page = URL(string: "https://app.ytdown.to/en38/")!
+
+        static func target(for share: URL) -> (videoID: String, watchURL: URL)? {
+            guard let id = YouTubeDiscovery.videoID(for: share),
+                  let watch = URL(string: YouTubeDiscovery.watchReferer + "watch?v=" + id) else { return nil }
+            return (id, watch)
+        }
+
+        static func isPage(_ url: URL) -> Bool {
+            YouTubeDiscovery.secureParts(url)?.host?.lowercased() == page.host
+        }
+
+        static func isFile(_ url: URL, for videoID: String) -> Bool {
+            guard let parts = YouTubeDiscovery.secureParts(url), parts.host?.lowercased() == "files.workercdn.com",
+                  parts.fragment == nil, parts.percentEncodedPath == parts.path else { return false }
+            let path = parts.path.split(separator: "/", omittingEmptySubsequences: false)
+            return path.count == 5 && path[0].isEmpty && path[1] == "w" && path[2] == videoID
+                && path.dropFirst(3).allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+        }
+
+        static func isMP4Response(_ response: HTTPURLResponse, for videoID: String) -> Bool {
+            guard let url = response.url, isFile(url, for: videoID) else { return false }
+            let mime = DownloadPolicy.mime(response.mimeType)
+            return (mime == "video/mp4" || mime == "application/octet-stream")
+                && MediaFileSize.isFullMP4Response(response, mimeType: mime)
+                && response.expectedContentLength <= YouTubeTrackPair.maximumBytes
+                && response.expectedContentLength != 0
+        }
+    }
+}
+
 enum YouTubeDiscoveryError: LocalizedError, Equatable {
     case chooseVideo, unavailable, signInRequired, verificationRequired, playerStreamOnly
     case unsupportedPlayback, playerProcessingRequired, fileAccessDenied, mobileFileUnavailable, responseTooLarge, rateLimited

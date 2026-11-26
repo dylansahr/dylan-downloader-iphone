@@ -1,6 +1,8 @@
 import UIKit
 import UniformTypeIdentifiers
 import ImageIO
+import AVFoundation
+import WebKit
 #if DYLAN_SHARE_RUNTIME_TESTS
 @testable import DylanDownloader
 #endif
@@ -54,6 +56,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var artworkBrowser: ShareArtworkBrowserViewController?
     private var artworkBrowserID: UUID?
     private var pendingArtworkBrowser = false
+    private var ytDownBrowser: ShareYTDownViewController?
     private var pendingAudioTrack: URL?
     private var hasAppeared = false
 
@@ -108,6 +111,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var checkedSizes: Set<String> = []
     private let gifButton = UIButton(type: .system)
     private let bothButton = UIButton(type: .system)
+    private let ytDownButton = UIButton(type: .system)
     private let batchButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
     private let extraActions = UIStackView()
@@ -173,7 +177,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             extraActions.addArrangedSubview(button)
         }
         extraActions.isHidden = true
-        let mainRow = UIStackView(arrangedSubviews: [primary, gifButton, bothButton])
+        let mainRow = UIStackView(arrangedSubviews: [primary, gifButton, bothButton, ytDownButton])
         mainRow.axis = .vertical
         mainRow.distribution = .fill
         mainRow.spacing = 8
@@ -256,6 +260,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         bothButton.configuration?.image = UIImage(systemName: "square.stack")
         bothButton.addTarget(self, action: #selector(bothTapped), for: .touchUpInside)
         bothButton.accessibilityIdentifier = "SafariSaveVideoAndGIF"
+        ytDownButton.configuration = gifConfiguration
+        ytDownButton.configuration?.title = "Save to Photos with YTDown"
+        ytDownButton.configuration?.image = UIImage(systemName: "arrow.down.to.line")
+        ytDownButton.addTarget(self, action: #selector(openYTDown), for: .touchUpInside)
+        ytDownButton.accessibilityIdentifier = "SafariOpenYTDown"
         batchButton.configuration = gifConfiguration
         batchButton.configuration?.titleLineBreakMode = .byWordWrapping
         batchButton.configuration?.image = UIImage(systemName: "square.and.arrow.down.on.square")
@@ -725,6 +734,66 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         inputURL.map(YouTubeDiscovery.isWebsiteURL) == true
     }
 
+    private var canOpenYTDown: Bool {
+        (stage == .empty || stage == .choices || stage == .failed)
+            && inputURL.flatMap(YouTubeDiscovery.YTDown.target(for:)) != nil
+    }
+
+    @objc private func openYTDown() {
+        guard !hasFinished, canOpenYTDown, presentedViewController == nil,
+              let inputURL, let target = YouTubeDiscovery.YTDown.target(for: inputURL) else { return }
+        let browser = ShareYTDownViewController(videoID: target.videoID, watchURL: target.watchURL,
+            onFile: { [weak self] file in
+                guard let self, !self.hasFinished, self.ytDownBrowser != nil else {
+                    try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent())
+                    return
+                }
+                self.receiveYTDown(file, pageURL: target.watchURL)
+            }, onClose: { [weak self] in self?.dismissYTDownBrowser(animated: true) })
+        let navigation = UINavigationController(rootViewController: browser)
+        navigation.isModalInPresentation = true
+        ytDownBrowser = browser
+        present(navigation, animated: true)
+    }
+
+    private func receiveYTDown(_ saved: SafariDownloadedFile, pageURL: URL) {
+        releaseTemporaryMedia()
+        discardPrefetchedDownloads()
+        batchActive = false
+        batchIndices = []
+        batchFormat = .original
+        hasSavedToPhotos = false
+        originalVideoSavedForGIF = false
+        receivedLocalFileDirectory = saved.url.deletingLastPathComponent()
+        file = saved
+        result = PageMediaResult(pageURL: pageURL, candidates: [
+            MediaCandidate(url: saved.url, title: "YouTube video", kind: .video,
+                           sourcePageURL: pageURL, mimeType: "video/mp4", byteCount: saved.byteCount)
+        ], mode: .generic, explanation: "Video and audio downloaded from YTDown.", capped: false)
+        selectedIndex = 0
+        selectedAssetIndices = [0]
+        savedCandidateIndices = []
+        lastSaveError = nil
+        sourceLabel.text = "From YTDown"
+        progressLabel.text = MediaFileSize.label(saved.byteCount)
+        show(.ready, message: "Video and audio are ready for Photos.")
+        dismissYTDownBrowser(animated: true) { [weak self] in
+            guard let self, !self.hasFinished else { return }
+            self.saveToPhotos()
+        }
+    }
+
+    private func dismissYTDownBrowser(animated: Bool, completion: (() -> Void)? = nil) {
+        let browser = ytDownBrowser
+        ytDownBrowser = nil
+        browser?.stop()
+        if let navigation = browser?.navigationController {
+            navigation.dismiss(animated: animated, completion: completion)
+        } else {
+            completion?()
+        }
+    }
+
     private func show(_ stage: Stage, message: String) {
         self.stage = stage
         detailMessage = message
@@ -761,6 +830,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             diagnosticsButton.isEnabled = false
             gifButton.isEnabled = false
             bothButton.isEnabled = false
+            ytDownButton.isEnabled = false
             closeButton.isEnabled = false
             isModalInPresentation = false
             return
@@ -775,6 +845,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         batchButton.isEnabled = !working && !remaining.isEmpty
         batchButton.configuration?.title = "Save all \(remaining.count) to Photos"
         choices.isHidden = !(stage == .choices || stage == .empty || stage == .failed)
+        ytDownButton.isHidden = !canOpenYTDown
         recoveryLabel.isHidden = isSharedYouTubeLink || (stage != .empty && stage != .failed)
             || (!receivedLink && sharedPostURL == nil && sharedArtworkURL == nil)
         if sharedPostURL != nil {
@@ -1276,6 +1347,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         previewTask?.cancel()
         dismissPostBrowser(animated: false)
         dismissArtworkBrowser(animated: false)
+        dismissYTDownBrowser(animated: false)
         lookupID = nil
         transferID = nil
         lookup?.cancel()
@@ -1340,5 +1412,233 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             return "The source file could not be downloaded on this connection. Return to your browser and check that the media still plays. No file was saved."
         }
         return "The file could not be saved. Check the iPhone’s free storage, then return to your browser and share the page again."
+    }
+}
+
+/// Uses the provider's public form. The user chooses the quality on that page,
+/// and WebKit downloads its result in the same session that requested it.
+@MainActor
+private final class ShareYTDownViewController: UIViewController, WKNavigationDelegate, WKDownloadDelegate {
+    private let videoID: String
+    private let watchURL: URL
+    private let onFile: (SafariDownloadedFile) -> Void
+    private let onClose: () -> Void
+    private let browser: WKWebView
+    private let status = UILabel()
+    private var filledLink = false
+    private var stopped = false
+    private var activeDownload: WKDownload?
+    private var progressObservation: NSKeyValueObservation?
+    private var response: HTTPURLResponse?
+    private var directory: URL?
+    private var validation: Task<Void, Never>?
+
+    init(videoID: String, watchURL: URL, onFile: @escaping (SafariDownloadedFile) -> Void, onClose: @escaping () -> Void) {
+        self.videoID = videoID
+        self.watchURL = watchURL
+        self.onFile = onFile
+        self.onClose = onClose
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        browser = WKWebView(frame: .zero, configuration: configuration)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Use init(videoID:watchURL:onFile:onClose:)") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "YTDown"
+        view.backgroundColor = .systemBackground
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(closeTapped))
+        status.text = "Choose an MP4 quality on YTDown."
+        status.font = .preferredFont(forTextStyle: .footnote)
+        status.textColor = .secondaryLabel
+        status.numberOfLines = 0
+        status.adjustsFontForContentSizeCategory = true
+        let stack = UIStackView(arrangedSubviews: [status, browser])
+        stack.axis = .vertical
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        let safe = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
+            stack.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12)
+        ])
+        browser.navigationDelegate = self
+        browser.load(URLRequest(url: YouTubeDiscovery.YTDown.page))
+    }
+
+    @objc private func closeTapped() { onClose() }
+
+    func stop() {
+        guard !stopped else { return }
+        stopped = true
+        resetDownload()
+        browser.navigationDelegate = nil
+        browser.stopLoading()
+    }
+
+    deinit {
+        validation?.cancel()
+        if let directory { try? FileManager.default.removeItem(at: directory) }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard !stopped, !filledLink, webView.url.map(YouTubeDiscovery.YTDown.isPage) == true else { return }
+        filledLink = true
+        webView.callAsyncJavaScript("""
+            if (location.origin !== "https://app.ytdown.to") return false;
+            const input = document.getElementById("mn-url");
+            if (!(input instanceof HTMLInputElement)) return false;
+            if (!input.value) {
+                input.value = link;
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+            return true;
+            """, arguments: ["link": watchURL.absoluteString], in: nil, in: .page) { [weak self] result in
+                guard let self, !self.stopped else { return }
+                if case .success(let value) = result, value as? Bool == true { return }
+                self.status.text = "Enter the shared YouTube link on YTDown, then choose an MP4 quality."
+            }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard !stopped, let url = navigationAction.request.url else { decisionHandler(.cancel); return }
+        if YouTubeDiscovery.YTDown.isFile(url, for: videoID) {
+            let canDownload = filledLink && activeDownload == nil && validation == nil
+            decisionHandler(canDownload ? .download : .cancel)
+        } else {
+            decisionHandler(YouTubeDiscovery.YTDown.isPage(url) && navigationAction.targetFrame != nil ? .allow : .cancel)
+        }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        guard !stopped, let url = navigationResponse.response.url else { decisionHandler(.cancel); return }
+        if let http = navigationResponse.response as? HTTPURLResponse,
+           YouTubeDiscovery.YTDown.isMP4Response(http, for: videoID), filledLink, activeDownload == nil, validation == nil {
+            decisionHandler(.download)
+        } else {
+            decisionHandler(YouTubeDiscovery.YTDown.isPage(url) && navigationResponse.canShowMIMEType ? .allow : .cancel)
+        }
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        begin(download)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        begin(download)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard !stopped, !filledLink else { return }
+        status.text = "Kimiko could not load YTDown. Close this view to try again."
+    }
+
+    private func begin(_ download: WKDownload) {
+        guard !stopped, activeDownload == nil, validation == nil else { download.cancel(nil); return }
+        activeDownload = download
+        download.delegate = self
+        status.text = "Downloading the MP4…"
+        progressObservation = download.progress.observe(\.completedUnitCount, options: .new) { [weak self, weak download] progress, _ in
+            guard progress.completedUnitCount > YouTubeTrackPair.maximumBytes else { return }
+            Task { @MainActor [weak self, weak download] in
+                guard let self, let download, self.activeDownload === download else { return }
+                self.fail("This video exceeds Kimiko’s download size limit.")
+            }
+        }
+    }
+
+    func download(_ download: WKDownload, willPerformHTTPRedirection response: HTTPURLResponse,
+                  newRequest request: URLRequest,
+                  decisionHandler: @escaping @MainActor @Sendable (WKDownload.RedirectPolicy) -> Void) {
+        let allowed = !stopped && activeDownload === download
+            && request.url.map { YouTubeDiscovery.YTDown.isFile($0, for: videoID) } == true
+        decisionHandler(allowed ? .allow : .cancel)
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                  completionHandler: @escaping @MainActor @Sendable (URL?) -> Void) {
+        guard !stopped, activeDownload === download, directory == nil else { completionHandler(nil); return }
+        guard let http = response as? HTTPURLResponse, YouTubeDiscovery.YTDown.isMP4Response(http, for: videoID) else {
+            completionHandler(nil)
+            fail("YTDown did not return an MP4 for this video. Choose a video quality on the page.")
+            return
+        }
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("YTDown-" + UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+            directory = temporary
+            self.response = http
+            completionHandler(temporary.appendingPathComponent("YouTube-video.mp4"))
+        } catch {
+            completionHandler(nil)
+            fail("Kimiko could not create the temporary download. Check the iPhone’s free storage.")
+        }
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard !stopped, activeDownload === download, let response, let directory else { return }
+        progressObservation = nil
+        download.delegate = nil
+        activeDownload = nil
+        let file = directory.appendingPathComponent("YouTube-video.mp4")
+        status.text = "Checking the video and audio…"
+        validation = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let bytes = try DownloadDiskStore.validate(temporaryURL: file, response: response, expectedKind: .video)
+                guard bytes <= YouTubeTrackPair.maximumBytes else { throw DownloaderError.invalidMedia }
+                let handle = try FileHandle(forReadingFrom: file)
+                let header = try handle.read(upToCount: 12) ?? Data()
+                try handle.close()
+                guard header.count == 12, header.dropFirst(4).prefix(4).elementsEqual("ftyp".utf8) else {
+                    throw DownloaderError.invalidMedia
+                }
+                let asset = AVURLAsset(url: file)
+                let video = try await asset.loadTracks(withMediaType: .video)
+                let audio = try await asset.loadTracks(withMediaType: .audio)
+                guard !video.isEmpty, !audio.isEmpty, try await asset.load(.isPlayable) else { throw DownloaderError.invalidMedia }
+                try Task.checkCancellation()
+                guard !self.stopped else { return }
+                self.validation = nil
+                self.directory = nil
+                self.response = nil
+                self.onFile(SafariDownloadedFile(url: file, byteCount: bytes))
+            } catch {
+                guard !Task.isCancelled, !self.stopped else { return }
+                self.fail("Kimiko could not verify a playable video with sound. Choose an MP4 on YTDown to retry.")
+            }
+        }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        guard !stopped, activeDownload === download else { return }
+        fail("The YTDown download did not finish. You can try again on the page.")
+    }
+
+    private func fail(_ message: String) {
+        resetDownload()
+        status.text = message
+    }
+
+    private func resetDownload() {
+        validation?.cancel()
+        validation = nil
+        progressObservation = nil
+        let download = activeDownload
+        activeDownload = nil
+        download?.delegate = nil
+        download?.cancel(nil)
+        if let directory { try? FileManager.default.removeItem(at: directory) }
+        directory = nil
+        response = nil
     }
 }
