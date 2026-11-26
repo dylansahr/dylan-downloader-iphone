@@ -33,6 +33,7 @@ enum YouTubeDiscovery {
     static let maximumResponseBytes = DownloadPolicy.maximumHTMLBytes
     static let mobileUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1"
     static let mobileReferer = "https://m.youtube.com/"
+    static let watchReferer = "https://www.youtube.com/"
     private static let websiteHosts: Set<String> = [
         "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"
     ]
@@ -297,14 +298,22 @@ enum YouTubeDiscovery {
               DownloadPolicy.mime(candidate.mimeType) == "video/mp4",
               let total = pair.totalBytes, candidate.byteCount == total, pair.hasAlignedDurations,
               candidate.url != pair.audioURL else { return false }
-        return isMobileTrackPair(candidate) || (isDownloadURL(candidate.url) && isDownloadURL(pair.audioURL))
+        let mobile = mobileTrackURLs(for: candidate)
+        return (mobile.contains(candidate.url) || isDownloadURL(candidate.url))
+            && (mobile.contains(pair.audioURL) || isDownloadURL(pair.audioURL))
     }
 
-    static func isMobileTrackPair(_ candidate: MediaCandidate) -> Bool {
+    static func mobileTrackURLs(for candidate: MediaCandidate) -> Set<URL> {
         guard let pair = candidate.youTubeTracks, let page = candidate.sourcePageURL,
-              page.host == "m.youtube.com", videoID(for: page) != nil else { return false }
-        return isSignedMobileMP4URL(candidate.url, mimeType: "video/mp4", bytes: pair.videoBytes)
-            && isSignedMobileMP4URL(pair.audioURL, mimeType: "audio/mp4", bytes: pair.audioBytes)
+              page.host == "m.youtube.com", videoID(for: page) != nil else { return [] }
+        var urls: Set<URL> = []
+        if isSignedMobileMP4URL(candidate.url, mimeType: "video/mp4", bytes: pair.videoBytes) {
+            urls.insert(candidate.url)
+        }
+        if isSignedMobileMP4URL(pair.audioURL, mimeType: "audio/mp4", bytes: pair.audioBytes) {
+            urls.insert(pair.audioURL)
+        }
+        return urls
     }
 
     static func isMobileFile(_ candidate: MediaCandidate) -> Bool {
@@ -389,21 +398,26 @@ enum YouTubeDiscovery {
             guard let video = adaptiveFile(format, mime: "video/mp4", codec: "avc1.", fullMilliseconds: fullMilliseconds,
                                            allowMobile: mobilePage != nil),
                   !seen.contains(video.url.absoluteString) else { return nil }
+            var directPair: YouTubeTrackPair?
             var pairs: [YouTubeTrackPair] = []
             var seenAudio: Set<URL> = []
-            for audio in audios where audio.url != video.url && audio.isMobile == video.isMobile {
+            for audio in audios where audio.url != video.url {
                 let pair = YouTubeTrackPair(audioURL: audio.url, videoBytes: video.bytes, audioBytes: audio.bytes,
                                             videoDurationMilliseconds: video.durationMilliseconds,
                                             audioDurationMilliseconds: audio.durationMilliseconds)
                 guard pair.totalBytes != nil, pair.hasAlignedDurations, seenAudio.insert(audio.url).inserted else { continue }
-                pairs.append(pair)
-                if !video.isMobile || pairs.count == mobileFormatLimit { break }
+                if !video.isMobile && !audio.isMobile {
+                    directPair = pair
+                    break
+                }
+                if pairs.count < mobileFormatLimit { pairs.append(pair) }
+                if video.isMobile && pairs.count == mobileFormatLimit { break }
             }
-            guard let pair = pairs.first else { return nil }
-            if video.isMobile { mobilePairs[video.url] = pairs }
+            guard let pair = directPair ?? pairs.first else { return nil }
+            if directPair == nil { mobilePairs[video.url] = pairs }
             seen.insert(video.url.absoluteString)
             return MediaCandidate(url: video.url, title: title + " · Video + audio", kind: .video,
-                                  sourcePageURL: video.isMobile ? mobilePage : sourcePage, mimeType: "video/mp4",
+                                  sourcePageURL: directPair == nil ? mobilePage : sourcePage, mimeType: "video/mp4",
                                   quality: MediaQuality.from(payload: format, url: video.url),
                                   byteCount: pair.totalBytes, youTubeTracks: pair)
         }

@@ -98,8 +98,10 @@ final class HLSVideoDownloadTests: XCTestCase {
     }
 
     func testYouTubeVideoAndAudioDownloadAsOneCompleteMP4() async throws {
-        try await verifyYouTubeTrackPair(mobile: false)
-        try await verifyYouTubeTrackPair(mobile: true)
+        try await verifyYouTubeTrackPair(mobileVideo: false, mobileAudio: false)
+        try await verifyYouTubeTrackPair(mobileVideo: true, mobileAudio: true)
+        try await verifyYouTubeTrackPair(mobileVideo: true, mobileAudio: false)
+        try await verifyYouTubeTrackPair(mobileVideo: false, mobileAudio: true)
     }
 
     func testSelectedAdvertisedRenditionKeepsCompleteVideoAndAudio() async throws {
@@ -145,7 +147,7 @@ final class HLSVideoDownloadTests: XCTestCase {
         XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil })
     }
 
-    private func verifyYouTubeTrackPair(mobile: Bool) async throws {
+    private func verifyYouTubeTrackPair(mobileVideo: Bool, mobileAudio: Bool) async throws {
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }
         let videoFile = try fixture.originalVideo()
@@ -153,8 +155,8 @@ final class HLSVideoDownloadTests: XCTestCase {
         let videoData = try Data(contentsOf: videoFile)
         let audioData = try Data(contentsOf: audioFile)
         let base = "https://rr1---sn-fixture.googlevideo.com/videoplayback?id=" + fixture.identifier
-        let videoQuery = mobile ? "&c=MWEB&mime=video%2Fmp4&clen=\(videoData.count)&n=video%2Bfixture" : ""
-        let audioQuery = mobile ? "&c=MWEB&mime=audio%2Fmp4&clen=\(audioData.count)&n=audio%2Bfixture" : ""
+        let videoQuery = mobileVideo ? "&c=MWEB&mime=video%2Fmp4&clen=\(videoData.count)&n=video%2Bfixture" : ""
+        let audioQuery = mobileAudio ? "&c=MWEB&mime=audio%2Fmp4&clen=\(audioData.count)&n=audio%2Bfixture" : ""
         let videoURL = try XCTUnwrap(URL(string: base + "&itag=137&sig=video%2Bfixture" + videoQuery))
         let audioURL = try XCTUnwrap(URL(string: base + "&itag=140&sig=audio%2Bfixture" + audioQuery))
         HLSFixtureURLProtocol.register(.data(videoData, status: 200, headers: ["Content-Type": "video/mp4"]), for: videoURL)
@@ -162,12 +164,14 @@ final class HLSVideoDownloadTests: XCTestCase {
         let pair = YouTubeTrackPair(audioURL: audioURL, videoBytes: Int64(videoData.count),
                                    audioBytes: Int64(audioData.count), videoDurationMilliseconds: 2_000,
                                    audioDurationMilliseconds: 2_027)
-        let watch = mobile ? "https://m.youtube.com/watch?v=AbCdEfGhI_1&app=m" : "https://youtu.be/AbCdEfGhI_1"
+        let watch = mobileVideo || mobileAudio ? "https://m.youtube.com/watch?v=AbCdEfGhI_1&app=m" : "https://youtu.be/AbCdEfGhI_1"
         let candidate = MediaCandidate(url: videoURL, title: "Synthetic YouTube fixture", kind: .video,
                                        sourcePageURL: URL(string: watch),
                                        mimeType: "video/mp4", byteCount: pair.totalBytes, youTubeTracks: pair)
         XCTAssertTrue(YouTubeDiscovery.canSavePair(candidate))
-        XCTAssertEqual(YouTubeDiscovery.isMobileTrackPair(candidate), mobile)
+        let mobileTracks = YouTubeDiscovery.mobileTrackURLs(for: candidate)
+        XCTAssertEqual(mobileTracks.contains(videoURL), mobileVideo)
+        XCTAssertEqual(mobileTracks.contains(audioURL), mobileAudio)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [HLSFixtureURLProtocol.self]
         let output = try await HLSVideoDownload.download(candidate: candidate, directory: fixture.directory,
@@ -190,8 +194,11 @@ final class HLSVideoDownloadTests: XCTestCase {
             == [videoURL.absoluteString, audioURL.absoluteString].sorted()
         XCTAssertTrue(signedURLsPreserved)
         for request in requests {
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), mobile ? YouTubeDiscovery.mobileReferer : "https://www.youtube.com/")
-            if mobile { XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), YouTubeDiscovery.mobileUserAgent) }
+            let usesMobileHeaders = request.url == videoURL ? mobileVideo : mobileAudio
+            let referer = usesMobileHeaders ? YouTubeDiscovery.mobileReferer : YouTubeDiscovery.watchReferer
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), referer)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent") == YouTubeDiscovery.mobileUserAgent,
+                           usesMobileHeaders)
             XCTAssertNil(request.value(forHTTPHeaderField: "Range"))
             XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
             XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
@@ -212,9 +219,11 @@ final class HLSVideoDownloadTests: XCTestCase {
             "bothTimelinesPreserved": timingUnchanged, "exactSignedURLsPreserved": signedURLsPreserved,
             "truncatedAudioRejected": true,
         ]
-        let data = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
-        let label = mobile ? "youtube-mobile-paired-download" : "youtube-paired-download"
-        print("BROWSER_RUNTIME_REPORT " + label + " " + String(decoding: data, as: UTF8.self))
+        if mobileVideo == mobileAudio {
+            let data = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
+            let label = mobileVideo ? "youtube-mobile-paired-download" : "youtube-paired-download"
+            print("BROWSER_RUNTIME_REPORT " + label + " " + String(decoding: data, as: UTF8.self))
+        }
     }
 
     func testRedditDASHKeepsBothEncodedTracksAndRejectsMissingAudio() async throws {

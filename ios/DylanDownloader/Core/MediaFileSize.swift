@@ -119,7 +119,7 @@ actor MediaFileSizeCache {
     }
 }
 
-/// HEAD checks stop at the response headers. YouTube's signed mobile MP4 check
+/// HEAD checks stop at the response headers. A YouTube MP4 check
 /// uses a GET and cancels once the first bytes confirm the MP4 header.
 final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     enum Result: Equatable, Sendable {
@@ -133,7 +133,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
 
     private static let mp4HeaderLength = 12
     private let lock = NSLock()
-    private let mobileMP4: (url: URL, mimeType: String, bytes: Int64?)?
+    private let youTubeMP4: (url: URL, mimeType: String, bytes: Int64?, usesMobileHeaders: Bool)?
     private let firstByteOnly: Bool
     private var continuation: CheckedContinuation<Result, Never>?
     private var session: URLSession?
@@ -142,8 +142,8 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     private var checkedMP4Bytes: Int64?
     private var mp4Header = Data()
 
-    private init(mobileMP4: (URL, String, Int64?)? = nil, firstByteOnly: Bool = false) {
-        self.mobileMP4 = mobileMP4
+    private init(youTubeMP4: (URL, String, Int64?, Bool)? = nil, firstByteOnly: Bool = false) {
+        self.youTubeMP4 = youTubeMP4
         self.firstByteOnly = firstByteOnly
     }
 
@@ -162,15 +162,24 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
 
     static func checkYouTubeMP4(_ url: URL, mimeType: String, bytes: Int64?,
                                 configuration: URLSessionConfiguration?) async -> Result {
-        guard !Task.isCancelled else { return .unavailable }
+        guard !Task.isCancelled, ["video/mp4", "audio/mp4"].contains(mimeType) else { return .unavailable }
+        let usesMobileHeaders: Bool
         if let bytes {
+            usesMobileHeaders = YouTubeDiscovery.isSignedMobileMP4URL(url, mimeType: mimeType, bytes: bytes)
             guard bytes >= Int64(mp4HeaderLength),
-                  YouTubeDiscovery.isSignedMobileMP4URL(url, mimeType: mimeType, bytes: bytes) else { return .unavailable }
+                  usesMobileHeaders || YouTubeDiscovery.isDownloadURL(url) else { return .unavailable }
         } else {
             guard mimeType == "video/mp4", YouTubeDiscovery.isMobileMP4WithoutLength(url) else { return .unavailable }
+            usesMobileHeaders = true
         }
-        let probe = MediaFileSizeProbe(mobileMP4: (url, mimeType, bytes))
-        return await probe.lookup(url, referer: YouTubeDiscovery.mobileReferer, configuration: configuration)
+        let probe = MediaFileSizeProbe(youTubeMP4: (url, mimeType, bytes, usesMobileHeaders))
+        let referer = usesMobileHeaders ? YouTubeDiscovery.mobileReferer : YouTubeDiscovery.watchReferer
+        return await probe.lookup(url, referer: referer, configuration: configuration)
+    }
+
+    private func matchesCheckedMP4(_ url: URL) -> Bool {
+        guard let youTubeMP4 else { return true }
+        return youTubeMP4.usesMobileHeaders ? YouTubeDiscovery.isSameMobileFile(url, as: youTubeMP4.url) : url == youTubeMP4.url
     }
 
     private func lookup(_ url: URL, referer: String?, configuration: URLSessionConfiguration?) async -> Result {
@@ -188,7 +197,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.urlCache = nil
-        if mobileMP4 != nil { config.httpAdditionalHeaders = nil }
+        if youTubeMP4 != nil { config.httpAdditionalHeaders = nil }
         config.timeoutIntervalForRequest = 6
         config.timeoutIntervalForResource = 8
         let queue = OperationQueue()
@@ -197,13 +206,13 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         self.session = session
         self.continuation = continuation
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.httpMethod = mobileMP4 == nil && !firstByteOnly ? "HEAD" : "GET"
+        request.httpMethod = youTubeMP4 == nil && !firstByteOnly ? "HEAD" : "GET"
         if firstByteOnly { request.setValue("bytes=0-0", forHTTPHeaderField: "Range") }
         request.httpShouldHandleCookies = false
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue(referer, forHTTPHeaderField: "Referer")
-        if mobileMP4 != nil {
-            request.setValue(YouTubeDiscovery.mobileUserAgent, forHTTPHeaderField: "User-Agent")
+        if let youTubeMP4 {
+            if youTubeMP4.usesMobileHeaders { request.setValue(YouTubeDiscovery.mobileUserAgent, forHTTPHeaderField: "User-Agent") }
             request.setValue("*/*", forHTTPHeaderField: "Accept")
         }
         let task = session.dataTask(with: request)
@@ -232,7 +241,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         let http = response as? HTTPURLResponse
-        if let mobileMP4, let http, let url = http.url, YouTubeDiscovery.isSameMobileFile(url, as: mobileMP4.url) {
+        if youTubeMP4 != nil, let http, let url = http.url, matchesCheckedMP4(url) {
             switch http.statusCode {
             case 401, 403:
                 finish(.accessDenied)
@@ -246,11 +255,10 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
                 break
             }
         }
-        if let mobileMP4, let http, let url = http.url,
-           YouTubeDiscovery.isSameMobileFile(url, as: mobileMP4.url),
-           MediaFileSize.isFullMP4Response(http, mimeType: mobileMP4.mimeType) {
+        if let youTubeMP4, let http, let url = http.url, matchesCheckedMP4(url),
+           MediaFileSize.isFullMP4Response(http, mimeType: youTubeMP4.mimeType) {
             let reported = MediaFileSize.bytes(from: http)
-            if let expected = mobileMP4.bytes {
+            if let expected = youTubeMP4.bytes {
                 if reported == expected || http.value(forHTTPHeaderField: "Content-Length") == nil {
                     checkedMP4Bytes = expected
                 }
@@ -264,7 +272,7 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         }
         // Resolve once before cancelling the request; its completion callback
         // cannot replace a valid header result with a cancellation error.
-        if mobileMP4 == nil, let http {
+        if youTubeMP4 == nil, let http {
             let size = firstByteOnly ? MediaFileSize.bytes(fromFirstByte: http) : MediaFileSize.bytes(from: http)
             let canTryFirstByte = !firstByteOnly && ([405, 501].contains(http.statusCode)
                 || (http.statusCode == 200 && MediaFileSize.isMediaResponse(http) && http.value(forHTTPHeaderField: "Content-Length") == nil))
@@ -292,17 +300,18 @@ final class MediaFileSizeProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
         guard redirects <= 5, let url = request.url, url.scheme == "https",
               (try? MediaDiscovery.validatedURL(url.absoluteString)) != nil,
               MediaDiscovery.kind(for: url) != .stream,
-              mobileMP4.map({ YouTubeDiscovery.isSameMobileFile(url, as: $0.url) }) ?? true else {
+              matchesCheckedMP4(url) else {
             finish(.unavailable)
             completionHandler(nil)
             return
         }
         var safe = request
-        safe.httpMethod = firstByteOnly || mobileMP4 != nil ? "GET" : "HEAD"
+        safe.httpMethod = firstByteOnly || youTubeMP4 != nil ? "GET" : "HEAD"
         if firstByteOnly { safe.setValue("bytes=0-0", forHTTPHeaderField: "Range") }
-        if mobileMP4 != nil {
-            safe.setValue(YouTubeDiscovery.mobileReferer, forHTTPHeaderField: "Referer")
-            safe.setValue(YouTubeDiscovery.mobileUserAgent, forHTTPHeaderField: "User-Agent")
+        if let youTubeMP4 {
+            let referer = youTubeMP4.usesMobileHeaders ? YouTubeDiscovery.mobileReferer : YouTubeDiscovery.watchReferer
+            safe.setValue(referer, forHTTPHeaderField: "Referer")
+            if youTubeMP4.usesMobileHeaders { safe.setValue(YouTubeDiscovery.mobileUserAgent, forHTTPHeaderField: "User-Agent") }
             safe.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         }
         safe.httpShouldHandleCookies = false

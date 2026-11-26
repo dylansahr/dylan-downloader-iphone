@@ -125,10 +125,11 @@ enum HLSVideoDownload {
             (url: candidate.url, bytes: pair.videoBytes, path: video, mime: "video/mp4"),
             (url: pair.audioURL, bytes: pair.audioBytes, path: audio, mime: "audio/mp4"),
         ]
-        let mobile = YouTubeDiscovery.isMobileTrackPair(candidate)
+        let mobileTracks = YouTubeDiscovery.mobileTrackURLs(for: candidate)
         let workers = tracks.map { track in
             HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration,
-                          source: .youTube(track.mime, mobileURL: mobile ? track.url : nil))
+                          source: .youTube(track.mime, checkedURL: mobileTracks.isEmpty ? nil : track.url,
+                                           usesMobileHeaders: mobileTracks.contains(track.url)))
         }
         defer { for worker in workers { worker.close() } }
         let meter = BatchProgress(base: 0, expected: total, report: progress)
@@ -1141,19 +1142,21 @@ private final class HLSExportOperation: @unchecked Sendable {
 /// bound applies while data arrives, including chunked/unknown-length replies.
 private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     enum Source {
-        case hls(HLSDownloadPolicy.Source), youTube(String, mobileURL: URL?), reddit(String)
+        case hls(HLSDownloadPolicy.Source)
+        case youTube(String, checkedURL: URL?, usesMobileHeaders: Bool)
+        case reddit(String)
 
         var referrer: String {
             switch self {
             case .hls(let source): return source.referer
-            case .youTube(_, let mobileURL):
-                return mobileURL == nil ? "https://www.youtube.com/" : YouTubeDiscovery.mobileReferer
+            case .youTube(_, _, let usesMobileHeaders):
+                return usesMobileHeaders ? YouTubeDiscovery.mobileReferer : YouTubeDiscovery.watchReferer
             case .reddit: return "https://www.reddit.com/"
             }
         }
 
         var userAgent: String? {
-            if case .youTube(_, let mobileURL) = self, mobileURL != nil { return YouTubeDiscovery.mobileUserAgent }
+            if case .youTube(_, _, true) = self { return YouTubeDiscovery.mobileUserAgent }
             return nil
         }
 
@@ -1218,8 +1221,9 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
     private func accepts(_ url: URL) -> Bool {
         switch source {
         case .hls(let scope): return HLSDownloadPolicy.isTrustedResourceURL(url, source: scope)
-        case .youTube(_, let mobileURL):
-            return mobileURL.map { YouTubeDiscovery.isSameMobileFile(url, as: $0) } ?? YouTubeDiscovery.isDownloadURL(url)
+        case .youTube(_, let checkedURL, let usesMobileHeaders):
+            guard let checkedURL else { return YouTubeDiscovery.isDownloadURL(url) }
+            return usesMobileHeaders ? YouTubeDiscovery.isSameMobileFile(url, as: checkedURL) : url == checkedURL
         case .reddit(let id):
             return RedditPostDiscovery.videoID(for: url) == id
                 && (RedditPostDiscovery.isManifestURL(url) || RedditPostDiscovery.isTrackURL(url))
@@ -1318,7 +1322,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
             if source.fullFile, response.value(forHTTPHeaderField: "Content-Range") != nil {
                 throw HLSVideoDownloadError.invalidResponse
             }
-            if case .youTube(let expectedMIME, _) = source, mime != expectedMIME && mime != "application/octet-stream" {
+            if case .youTube(let expectedMIME, _, _) = source, mime != expectedMIME && mime != "application/octet-stream" {
                 throw HLSVideoDownloadError.invalidResponse
             }
             if case .reddit = source {

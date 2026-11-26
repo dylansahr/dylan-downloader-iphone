@@ -592,14 +592,10 @@ final class YouTubeDiscoveryTests: XCTestCase {
         let watch = url("https://www.youtube.com/watch?v=\(id)")
         let mobile = url("https://m.youtube.com/watch?v=\(id)&app=m")
         let combinedURL = signed + "&c=MWEB&mime=video%2Fmp4&clen=128000&n=combined"
-        let videoURL = signed + "&c=MWEB&mime=video%2Fmp4&clen=2000000&n=video%2Bsource"
-        let audioURL = signed + "&c=MWEB&mime=audio%2Fmp4&clen=128000&n=audio%2Bsource"
+        let mobileVideoURL = signed + "&c=MWEB&mime=video%2Fmp4&clen=2000000&n=video%2Bsource"
+        let mobileAudioURL = signed + "&c=MWEB&mime=audio%2Fmp4&clen=128000&n=audio%2Bsource"
         var combined = format(combinedURL, width: 1920, height: 1080, fps: 60)
         combined["contentLength"] = "128000"
-        var video = adaptiveVideo()
-        video["url"] = videoURL
-        var audio = adaptiveAudio()
-        audio["url"] = audioURL
         var desktop = player(formats: [])
         desktop["streamingData"] = ["serverAbrStreamingUrl": signed + "&sabr=1"]
         let desktopPage = try page(desktop)
@@ -607,20 +603,32 @@ final class YouTubeDiscoveryTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [YouTubeWatchFixtureProtocol.self]
 
-        let cases: [(combinedPresent: Bool, combinedStatus: Int, audioType: String, expected: Expected)] = [
-            (true, 200, "audio/mp4", .combined),
-            (true, 403, "audio/mp4", .pair),
-            (false, 404, "audio/mp4", .pair),
-            (true, 404, "video/mp4", .unavailable),
+        let cases: [(hasCombined: Bool, combinedStatus: Int, mobileVideo: Bool, mobileAudio: Bool,
+                     audioType: String, expected: Expected)] = [
+            (true, 200, true, true, "audio/mp4", .combined),
+            (true, 403, true, true, "audio/mp4", .pair),
+            (false, 404, true, true, "audio/mp4", .pair),
+            (false, 404, true, false, "audio/mp4", .pair),
+            (false, 404, false, true, "audio/mp4", .pair),
+            (true, 404, true, false, "video/mp4", .unavailable),
         ]
-        for (hasCombined, combinedStatus, audioType, expected) in cases {
+        for (hasCombined, combinedStatus, mobileVideo, mobileAudio, audioType, expected) in cases {
+            let videoURL = mobileVideo ? mobileVideoURL : signed + "&track=video"
+            let audioURL = mobileAudio ? mobileAudioURL : signed + "&track=audio"
+            var video = adaptiveVideo()
+            video["url"] = videoURL
+            var audio = adaptiveAudio()
+            audio["url"] = audioURL
             let mobilePage = try page(adaptivePlayer(video: video, audio: [audio], combined: hasCombined ? [combined] : []))
             YouTubeWatchFixtureProtocol.configure { request in
                 XCTAssertEqual(request.httpMethod, "GET")
                 if request.url == watch { return (200, ["Content-Type": "text/html"], desktopPage) }
                 if request.url == mobile { return (200, ["Content-Type": "text/html"], mobilePage) }
-                XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), YouTubeDiscovery.mobileReferer)
-                XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), YouTubeDiscovery.mobileUserAgent)
+                let requiresMobileHeaders = [combinedURL, mobileVideoURL, mobileAudioURL].contains(request.url?.absoluteString ?? "")
+                let referer = requiresMobileHeaders ? YouTubeDiscovery.mobileReferer : YouTubeDiscovery.watchReferer
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), referer)
+                XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent") == YouTubeDiscovery.mobileUserAgent,
+                               requiresMobileHeaders)
                 XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
                 XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
                 switch request.url?.absoluteString {
@@ -648,7 +656,10 @@ final class YouTubeDiscoveryTests: XCTestCase {
                     XCTAssertEqual(found.url.absoluteString, videoURL)
                     XCTAssertEqual(pair.audioURL.absoluteString, audioURL)
                     XCTAssertEqual(found.byteCount, 2_128_000)
-                    XCTAssertTrue(YouTubeDiscovery.isMobileTrackPair(found))
+                    XCTAssertEqual(found.quality?.frameRate, 60)
+                    let mobileTracks = YouTubeDiscovery.mobileTrackURLs(for: found)
+                    XCTAssertEqual(mobileTracks.contains(found.url), mobileVideo)
+                    XCTAssertEqual(mobileTracks.contains(pair.audioURL), mobileAudio)
                     XCTAssertTrue(YouTubeDiscovery.canSavePair(found))
                     var unrelated = found
                     unrelated.sourcePageURL = shared
