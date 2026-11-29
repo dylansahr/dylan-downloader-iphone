@@ -25,14 +25,22 @@ final class InstagramPostDiscoveryTests: XCTestCase {
     }
 
     func testTrackingLinkAndManualURLUseTheSameVerifiedSinglePhotoEmbed() throws {
-        let shared = URL(string: "https://www.instagram.com/p/ExactPost/?fqnt=example&igsh=example")!
         let canonical = URL(string: "https://www.instagram.com/p/ExactPost/")!
-        XCTAssertEqual(InstagramPostDiscovery.lookupURL(for: shared), canonical)
+        let embed = canonical.appendingPathComponent("embed", isDirectory: true)
+        let sharedLinks = [
+            canonical.absoluteString + "?fqnt=example&igsh=example",
+            canonical.absoluteString + "?evlk=Zml4dHVyZQ==",
+            canonical.absoluteString + "?evlk=Zml4dHVyZTEy",
+            canonical.absoluteString + "?evlk=Zml4dHVyZQ%3D%3D&utm_source=ig_web_copy_link",
+            canonical.absoluteString + "?lqvp=Zml4dHVyZTEy"
+        ]
         XCTAssertEqual(InstagramPostDiscovery.lookupURL(for: page), page)
-        let carousel = URL(string: "https://www.instagram.com/p/ExactPost/?img_index=2")!
+        let signedShare = URL(string: page.absoluteString + "&evlk=Zml4dHVyZQ==")!
+        XCTAssertEqual(InstagramPostDiscovery.lookupURL(for: signedShare), signedShare)
+        XCTAssertNil(InstagramPostDiscovery.embedURL(for: signedShare))
+        let carousel = URL(string: canonical.absoluteString + "?img_index=2&evlk=Zml4dHVyZQ==")!
         XCTAssertEqual(InstagramPostDiscovery.lookupURL(for: carousel), carousel)
         XCTAssertNil(InstagramPostDiscovery.embedURL(for: carousel))
-        let embed = try XCTUnwrap(InstagramPostDiscovery.embedURL(for: shared))
         let source = full.replacingOccurrences(of: "&", with: "&amp;")
         let html = """
         <div class="Embed" data-media-type="GraphImage" data-permalink="/p/ExactPost/">
@@ -42,17 +50,26 @@ final class InstagramPostDiscoveryTests: XCTestCase {
           </a>
         </div>
         """
-        let photo = try XCTUnwrap(InstagramPostDiscovery.embeddedPhoto(in: html, from: embed, for: shared))
-        XCTAssertEqual(photo.url.absoluteString, full)
-        XCTAssertEqual(photo.sourcePageURL, canonical)
-        XCTAssertEqual(try SharedLinkDiscovery.result(from: [photo], requestedURL: shared).candidates, [photo])
-        XCTAssertNil(InstagramPostDiscovery.embeddedPhoto(in: html, from: page, for: shared))
+        for raw in sharedLinks {
+            let shared = try SharedLinkDiscovery.sharedURL(from: raw)
+            XCTAssertEqual(try MediaDiscovery.inputURL(raw), shared)
+            XCTAssertEqual(InstagramPostDiscovery.lookupURL(for: shared), canonical, raw)
+            XCTAssertEqual(InstagramPostDiscovery.embedURL(for: shared), embed, raw)
+            guard let photo = InstagramPostDiscovery.embeddedPhoto(in: html, from: embed, for: shared) else {
+                XCTFail("The same-post embed should expose its full image: \(raw)")
+                continue
+            }
+            XCTAssertEqual(photo.url.absoluteString, full)
+            XCTAssertEqual(photo.sourcePageURL, canonical)
+            XCTAssertEqual(try SharedLinkDiscovery.result(from: [photo], requestedURL: shared).candidates, [photo])
+        }
+        XCTAssertNil(InstagramPostDiscovery.embeddedPhoto(in: html, from: page, for: canonical))
         XCTAssertNil(InstagramPostDiscovery.embeddedPhoto(in: html.replacingOccurrences(of: "GraphImage", with: "GraphVideo"),
-                                                         from: embed, for: shared))
+                                                         from: embed, for: canonical))
         XCTAssertNil(InstagramPostDiscovery.embeddedPhoto(in: html.replacingOccurrences(of: "/p/ExactPost/", with: "/p/Other/"),
-                                                         from: embed, for: shared))
+                                                         from: embed, for: canonical))
         XCTAssertNil(InstagramPostDiscovery.embeddedPhoto(in: html.replacingOccurrences(of: source, with: source + "&amp;stp=c0.0.640.640a"),
-                                                         from: embed, for: shared))
+                                                         from: embed, for: canonical))
     }
     func testAnotherPostAndRedirectedLoginCannotSupplyThePhoto() throws {
         XCTAssertTrue(MediaDiscovery.candidates(in: try markup(media("DifferentPost")), pageURL: page).isEmpty)
@@ -113,6 +130,12 @@ final class InstagramPostDiscoveryTests: XCTestCase {
         let reel = URL(string: "https://www.instagram.com/reels/ExactPost/")!
         let node: [String: Any] = ["shortcode": "ExactPost", "video_url": "https://scontent-fixture.cdninstagram.com/original.mp4?sig=keep%2Bvalue"]
         let html = try markup(node)
+        let sharedPost = try SharedLinkDiscovery.sharedURL(from: "https://www.instagram.com/p/ExactPost/?evlk=Zml4dHVyZQ==")
+        let cleanPost = InstagramPostDiscovery.lookupURL(for: sharedPost)
+        let postVideos = MediaDiscovery.candidates(in: html, pageURL: cleanPost, requestedURL: sharedPost)
+        let sharedVideo = try XCTUnwrap(SharedLinkDiscovery.result(from: postVideos, requestedURL: sharedPost).candidates.first)
+        XCTAssertEqual(sharedVideo.url.absoluteString, node["video_url"] as? String)
+        XCTAssertEqual(sharedVideo.kind, .video)
         XCTAssertEqual(MediaDiscovery.candidates(in: html, pageURL: reel).first?.kind, .video)
         let found = MediaDiscovery.candidates(in: html, pageURL: page, requestedURL: reel)
         XCTAssertEqual(found.count, 1)

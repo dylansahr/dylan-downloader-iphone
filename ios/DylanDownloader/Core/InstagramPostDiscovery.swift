@@ -4,6 +4,14 @@ import CoreFoundation
 /// Read only exact-post media metadata, never a generic Open Graph thumbnail.
 /// URLs are selected as supplied: signed crop/resize parameters are not edited.
 enum InstagramPostDiscovery {
+    // Instagram rotates the parameter names used to identify shared links.
+    private static let shareTrackingKeys: Set<String> = [
+        "igsh", "igshid", "igsi",
+        "avpt", "bqrl", "cnvx", "cplk", "dlrf", "dmpr", "evlk", "exln", "fqnt", "gwpx", "hvrq",
+        "jplx", "knvt", "lqvp", "mdxt", "obrf", "psln", "rpxt", "srtk", "vrfl", "xtok",
+        "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"
+    ]
+
     enum LookupError: LocalizedError {
         case fullFrameUnavailable
         var errorDescription: String? { "Instagram did not expose the full photo or video for this post. A cropped sharing preview was ignored. Open the post in Safari and share it after the media loads." }
@@ -129,9 +137,7 @@ enum InstagramPostDiscovery {
     static func lookupURL(for url: URL) -> URL {
         guard let id = postID(for: url),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
-        let tracking: Set<String> = ["fqnt", "igsh", "igshid", "utm_source", "utm_medium", "utm_campaign",
-                                     "utm_term", "utm_content"]
-        guard (parts.queryItems ?? []).allSatisfy({ tracking.contains($0.name) }) else { return url }
+        guard (parts.queryItems ?? []).allSatisfy({ shareTrackingKeys.contains($0.name) }) else { return url }
         return URL(string: "https://www.instagram.com/p/" + id + "/") ?? url
     }
 

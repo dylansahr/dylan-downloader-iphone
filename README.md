@@ -1,4 +1,4 @@
-# Kimiko’s Downloader 0.1.48 (49)
+# Kimiko’s Downloader 0.1.48 (51)
 
 - Share or paste a public Reddit post, gallery or short share link. Kimiko selects the post’s own photos and GIFs. For supported Reddit videos, it combines the video and any advertised AAC audio into one MP4.
 - In the YouTube app, tap **Share**, tap **More** if needed, then choose **Save with Kimiko**. Kimiko can save a combined MP4 or join separate H.264 video and AAC audio files into one MP4. If the first file is unavailable, Kimiko checks more of the video’s advertised MP4 and AAC options. When it can’t find a complete copy with sound, the Share panel shows the reason and lets you retry there.
