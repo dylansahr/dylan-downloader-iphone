@@ -1,4 +1,4 @@
-name: Kimiko unsigned iOS build
+name: Kimiko live YouTube share check
 
 on:
   workflow_dispatch:
@@ -6,82 +6,98 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: kimiko-native-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  native-ios:
+  live-share:
+    if: github.event.repository.private == true
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out build 51 source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Select installed Apple tools and simulator
+      - name: Resolve the shared link and check the exported video and audio
         shell: bash
         run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          import plistlib
-          import subprocess
+          set -euo pipefail
+          smoke_dir="$(mktemp -d "$RUNNER_TEMP/kimiko-youtube.XXXXXXXX")"
+          trap 'rm -rf "$smoke_dir"' EXIT
+          cat >"$smoke_dir/LiveYouTubeShare.swift" <<'SWIFT'
+          import AVFoundation
+          import Foundation
 
-          def version(value):
-              return tuple(int(part) for part in value.split('.') if part.isdigit())
+          @main
+          struct LiveYouTubeShare {
+              static func main() async {
+                  let shared = "https://youtu.be/tSBUNxo-HU0?is=frBMsliNGkIuRAzE"
+                  let directory = FileManager.default.temporaryDirectory
+                      .appendingPathComponent("KimikoLiveShare-" + UUID().uuidString, isDirectory: true)
+                  defer { try? FileManager.default.removeItem(at: directory) }
+                  do {
+                      let url = try SharedLinkDiscovery.sharedURL(from: shared)
+                      let page = try await SharedLinkDiscovery.inspect(url)
+                      print("Lookup found \(page.candidates.count) candidates")
+                      guard let candidate = page.candidates.first, candidate.kind == .video else {
+                          print("Lookup exposed no complete MP4 candidate")
+                          exit(2)
+                      }
 
-          candidates = []
-          for app in Path('/Applications').glob('Xcode*.app'):
-              metadata = app / 'Contents/Info.plist'
-              if metadata.is_file():
-                  info = plistlib.loads(metadata.read_bytes())
-                  number = version(info.get('CFBundleShortVersionString', '0'))
-                  if number >= (26,):
-                      candidates.append((number, app))
-          if not candidates:
-              raise SystemExit('This build requires installed Xcode 26 or newer.')
-          selected = max(candidates, key=lambda item: item[0])[1]
-          subprocess.run(['sudo', 'xcode-select', '--switch', str(selected / 'Contents/Developer')], check=True)
-          subprocess.run(['xcodebuild', '-version'], check=True)
-          available = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', '--json', 'runtimes']))['runtimes']
-          available = [item for item in available if item.get('isAvailable')
-                       and item['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')]
-          if not available:
-              raise SystemExit('The runner has no available installed iOS simulator.')
-          runtime = max(available, key=lambda item: version(item['version']))
-          parts = version(runtime['version']) + (0, 0)
-          packed = parts[0] * 65536 + parts[1] * 256 + parts[2]
-          devices = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', '--json', 'devicetypes']))['devicetypes']
-          phones = [item for item in devices if item.get('productFamily') == 'iPhone'
-                    and item.get('minRuntimeVersion', 0) <= packed <= item.get('maxRuntimeVersion', 4294967295)]
-          if not phones:
-              raise SystemExit('The installed runtime has no compatible iPhone device type.')
-          phone = next((item for item in phones if item['name'] == 'iPhone 16'), phones[-1])
-          with Path(os.environ['GITHUB_ENV']).open('a') as environment:
-              environment.write('DYLAN_SIMULATOR_RUNTIME_VERSION=' + runtime['version'] + '\n')
-              environment.write('DYLAN_SIMULATOR_DEVICE_NAME=' + phone['name'] + '\n')
-          print('Selected simulator:', runtime['version'], phone['name'])
-          PY
-      - name: Compile app and extensions and run the complete native gate
-        shell: bash
-        run: bash scripts/build-eas-native.sh
-      - name: Upload verified unsigned IPA and build evidence
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: KimikosDownloader-0.1.48-verified-unsigned
-          path: |
-            eas-artifacts/KimikosDownloader-0.1.48-unsigned.ipa
-            eas-artifacts/KimikosDownloader-0.1.48-verification.zip
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
-      - name: Preserve failure log
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: KimikosDownloader-0.1.48-build-log
-          path: eas-build.log
-          if-no-files-found: ignore
-          retention-days: 3
+                      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                      let file: SafariDownloadedFile = try await withCheckedThrowingContinuation { continuation in
+                          do {
+                              let transfer = try SafariDownloadTransfer(candidate: candidate, temporaryDirectory: directory,
+                                  progress: { _, _ in }, completion: { continuation.resume(with: $0) })
+                              transfer.start()
+                          } catch {
+                              continuation.resume(throwing: error)
+                          }
+                      }
+                      let asset = AVURLAsset(url: file.url)
+                      guard let video = try await asset.loadTracks(withMediaType: .video).first,
+                            let audio = try await asset.loadTracks(withMediaType: .audio).first else {
+                          print("The exported file must contain both a video track and an audio track")
+                          exit(3)
+                      }
+                      let reader = try AVAssetReader(asset: asset)
+                      let audioOutput = AVAssetReaderTrackOutput(track: audio,
+                          outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM])
+                      guard reader.canAdd(audioOutput) else { exit(4) }
+                      reader.add(audioOutput)
+                      guard reader.startReading(), let sample = audioOutput.copyNextSampleBuffer(),
+                            CMSampleBufferGetNumSamples(sample) > 0 else {
+                          print("The exported audio could not be decoded")
+                          exit(4)
+                      }
+                      reader.cancelReading()
+                      let size = try await video.load(.naturalSize)
+                      let frameRate = try await video.load(.nominalFrameRate)
+                      print("Verified \(Int(size.width))x\(Int(size.height)) at \(frameRate) FPS with decodable audio, \(file.byteCount) bytes")
+                  } catch let error as YouTubeDiscoveryError {
+                      print("YouTube lookup: " + error.localizedDescription)
+                      exit(2)
+                  } catch let error as DownloaderError {
+                      print("Transfer: " + error.localizedDescription)
+                      exit(3)
+                  } catch {
+                      let failure = error as NSError
+                      print("Live Share failed with \(failure.domain) \(failure.code)")
+                      exit(5)
+                  }
+              }
+          }
+          SWIFT
+
+          sources=()
+          for source in ios/DylanDownloader/Core/*.swift; do
+            case "${source##*/}" in
+              AudioExport.swift|DownloadStore.swift|PhotoLibrarySaver.swift|SharedBrowserInput.swift|VideoMetadata.swift|XGIFConverter.swift)
+                continue ;;
+            esac
+            sources+=("$source")
+          done
+          xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macosx15.0" \
+            "${sources[@]}" ios/DylanDownloaderSafari/SafariDownloadTransfer.swift "$smoke_dir/LiveYouTubeShare.swift" \
+            -o "$smoke_dir/check-live-share"
+          "$smoke_dir/check-live-share"
