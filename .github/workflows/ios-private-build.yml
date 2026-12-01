@@ -32,8 +32,8 @@ jobs:
           struct LiveYouTubeShare {
               static func main() async {
                   let shared = "https://youtu.be/tSBUNxo-HU0?is=frBMsliNGkIuRAzE"
-                  let directory = FileManager.default.temporaryDirectory
-                      .appendingPathComponent("KimikoLiveShare-" + UUID().uuidString, isDirectory: true)
+                  let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+                      .appendingPathComponent("media", isDirectory: true)
                   defer { try? FileManager.default.removeItem(at: directory) }
                   do {
                       let url = try SharedLinkDiscovery.sharedURL(from: shared)
@@ -92,12 +92,12 @@ jobs:
           sources=()
           for source in ios/DylanDownloader/Core/*.swift; do
             case "${source##*/}" in
-              AudioExport.swift|DownloadStore.swift|PhotoLibrarySaver.swift|SharedBrowserInput.swift|VideoMetadata.swift|XGIFConverter.swift)
+              AudioExport.swift|DownloadStore.swift|PhotoLibrarySaver.swift|SharedBrowserInput.swift)
                 continue ;;
             esac
             sources+=("$source")
           done
-          xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macosx15.0" \
+          xcrun swiftc -j 6 -swift-version 5 -target "$(uname -m)-apple-macosx15.0" \
             "${sources[@]}" ios/DylanDownloaderSafari/SafariDownloadTransfer.swift "$smoke_dir/LiveYouTubeShare.swift" \
             -o "$smoke_dir/check-live-share"
-          "$smoke_dir/check-live-share"
+          "$smoke_dir/check-live-share" "$smoke_dir"
