@@ -13,11 +13,56 @@ final class SoundCloudTrackTests: XCTestCase {
         let token = URL(string: "https://soundcloud.com/artist-name/song-name?secret_token=one%2Btwo")!
         XCTAssertEqual(SoundCloudTrack.canonicalPage(token), token)
         XCTAssertTrue(SoundCloudTrack.accepts(URL(string: "https://on.soundcloud.com/example")!))
+        let short = URL(string: "https://on.soundcloud.com/example")!
+        let redirected = URL(string: "https://soundcloud.com/artist-name/song-name?ref=clipboard&p=i&c=0&si=share&utm_source=clipboard")!
+        XCTAssertTrue(SoundCloudTrack.allowsLookup(from: short, to: redirected))
+        XCTAssertEqual(SoundCloudTrack.canonicalPage(redirected)?.absoluteString, "https://soundcloud.com/artist-name/song-name")
+        XCTAssertFalse(SoundCloudTrack.allowsLookup(from: redirected, to: URL(string: "https://soundcloud.com/artist-name/another-song")!))
+        XCTAssertFalse(SoundCloudTrack.allowsLookup(from: short, to: URL(string: "https://other.example/artist-name/song-name")!))
         for source in ["http://soundcloud.com/a/b", "https://soundcloud.com:8443/a/b", "https://user@soundcloud.com/a/b",
                        "https://soundcloud.com/a/sets/example", "https://soundcloud.com/a/likes", "https://soundcloud.com/a",
                        "https://soundcloud.com/a/b%2Fc", "https://soundcloud.com.example.test/a/b"] {
             XCTAssertFalse(SoundCloudTrack.accepts(URL(string: source)!), source)
         }
+    }
+
+    func testExactPageReportsDownloadPermissionsBeforeOpeningSoundCloud() throws {
+        let url = URL(string: "https://soundcloud.com/artist-name/song-name")!
+        let artwork = "https://i1.sndcdn.com/artworks-fixture-large.jpg"
+        let cases: [(String, SoundCloudTrack.Availability)] = [
+            ("false, \"has_downloads_left\": false", .disabled),
+            ("true, \"has_downloads_left\": true", .available),
+            ("true, \"has_downloads_left\": false", .limitReached),
+            ("null", .unknown)
+        ]
+        for (permissions, expected) in cases {
+            let html = """
+            <script>window.__sc_hydration = [
+                {"hydratable":"features","data":[true,false]},
+                {"hydratable":"sound","data":{"permalink_url":"https://soundcloud.com/artist-name/recommendation","downloadable":true}},
+                {"hydratable":"sound","data":{"permalink_url":"\(url)","title":"Exact shared song",
+                "artwork_url":"\(artwork)","downloadable":\(permissions)}}
+            ];</script>
+            """
+            let track = try XCTUnwrap(SoundCloudTrack.page(in: Data(html.utf8), at: url))
+            XCTAssertEqual(track.availability, expected)
+            XCTAssertEqual(track.title, "Exact shared song")
+            XCTAssertEqual(track.cover?.absoluteString, artwork)
+            let unrelated = URL(string: "https://soundcloud.com/artist-name/other-song")!
+            let noMatch = try XCTUnwrap(SoundCloudTrack.page(in: Data(html.utf8), at: unrelated))
+            XCTAssertNil(noMatch.title)
+            XCTAssertEqual(noMatch.availability, .unknown)
+        }
+    }
+
+    func testSoundCloudLookupUsesBoundedHTMLAndPreservesTheExactTrack() async throws {
+        let url = URL(string: "https://m.soundcloud.com/artist-name/song-name?si=shared")!
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SoundCloudFixtureProtocol.self]
+        let track = try await MediaDiscovery.inspectSoundCloud(url, configuration: configuration)
+        XCTAssertEqual(track.url.absoluteString, "https://soundcloud.com/artist-name/song-name")
+        XCTAssertEqual(track.availability, .available)
+        XCTAssertEqual(track.title, "Fixture song")
     }
 
     func testArtworkAndOnlyExplicitAudioDownloadsAreAccepted() {
@@ -40,4 +85,28 @@ final class SoundCloudTrackTests: XCTestCase {
         XCTAssertFalse(SoundCloudTrack.isOriginalDownload(response(attachment, 403), downloadLink: true))
         XCTAssertFalse(SoundCloudTrack.isOriginalDownload(response(["Content-Type": "text/html"]), downloadLink: true))
     }
+}
+
+private final class SoundCloudFixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = URL(string: "https://soundcloud.com/artist-name/song-name")!
+        XCTAssertEqual(request.url, url)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "text/html,application/xhtml+xml")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+        let html = """
+        <script>window.__sc_hydration = [
+            {"hydratable":"sound","data":{"permalink_url":"\(url)","title":"Fixture song","downloadable":true}}
+        ];</script>
+        """
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "text/html"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(html.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

@@ -9,6 +9,7 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
     }
 
     private let requested: URL
+    private let availability: SoundCloudTrack.Availability
     private let transferred: (URL, Details) -> Void
     private var destination: URL?
     private var download: WKDownload?
@@ -19,8 +20,9 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
     private let notice = UILabel()
     private let browser: WKWebView
 
-    init(url: URL, transferred: @escaping (URL, Details) -> Void) {
+    init(url: URL, availability: SoundCloudTrack.Availability, transferred: @escaping (URL, Details) -> Void) {
         self.requested = url
+        self.availability = availability
         self.transferred = transferred
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.preferredContentMode = .desktop
@@ -37,7 +39,7 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in
             self?.cancel()
         })
-        notice.text = "Sign in if needed, then choose Download file."
+        notice.text = availability.message
         notice.font = .preferredFont(forTextStyle: .footnote)
         notice.numberOfLines = 0
         notice.textAlignment = .center
@@ -59,7 +61,9 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
 
     private func cancel() {
         browser.stopLoading()
-        if let download { download.cancel { _ in } }
+        let active = download
+        download = nil
+        active?.cancel { _ in }
         removeTemporaryFile()
         dismiss(animated: true)
     }
@@ -100,23 +104,26 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
                 return {
                     title: metadata('og:title'),
                     cover: metadata('og:image'),
-                    downloadsOff: track?.downloadable === false || track?.has_downloads_left === false
+                    downloadable: track?.downloadable ?? null,
+                    hasDownloadsLeft: track?.has_downloads_left ?? null
                 };
             })()
             """) { [weak self] value, _ in
                 guard let self, self.verifiedPage == page, let metadata = value as? [String: Any] else { return }
                 let title = (metadata["title"] as? String).flatMap { $0.isEmpty ? nil : DownloadPolicy.cleanTitle($0) }
                 self.details = Details(title: title, cover: SoundCloudTrack.artworkURL(metadata["cover"] as? String))
-                if self.download == nil, metadata["downloadsOff"] as? Bool == true {
-                    self.notice.text = "Downloads are off for this track. Import the audio from Files."
+                if self.download == nil, let enabled = metadata["downloadable"] as? Bool {
+                    let availability = SoundCloudTrack.Availability(downloadable: enabled,
+                        hasDownloadsLeft: metadata["hasDownloadsLeft"] as? Bool)
+                    self.notice.text = availability.message
                 }
             }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigation: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        if navigation.isForMainFrame, let response = navigation.response as? HTTPURLResponse,
-           acceptsOriginal(response, filename: response.suggestedFilename ?? "", userDownload: false) {
+        if navigation.isForMainFrame, verifiedPage != nil, let response = navigation.response as? HTTPURLResponse,
+           Self.originalFilename(response, suggestion: response.suggestedFilename ?? "", userDownload: false) != nil {
             decisionHandler(.download)
         } else {
             decisionHandler(.allow)
@@ -139,34 +146,40 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
         notice.text = "Downloading the original…"
     }
 
-    private func acceptsOriginal(_ response: HTTPURLResponse, filename: String, userDownload: Bool) -> Bool {
-        verifiedPage != nil
-            && AudioExport.isAudioFilename(filename)
-            && response.expectedContentLength <= AudioExport.maximumSourceBytes
-            && SoundCloudTrack.isOriginalDownload(response, downloadLink: userDownload)
+    static func originalFilename(_ response: HTTPURLResponse, suggestion: String, userDownload: Bool) -> String? {
+        guard response.expectedContentLength <= AudioExport.maximumSourceBytes,
+              SoundCloudTrack.isOriginalDownload(response, downloadLink: userDownload) else { return nil }
+        let suggested = DownloadDiskStore.safeFilename(suggestion)
+        if AudioExport.isAudioFilename(suggested) { return suggested }
+        let named = DownloadDiskStore.filename(suggested, mimeType: response.mimeType)
+        return AudioExport.isAudioFilename(named) ? named : nil
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
                   completionHandler: @escaping (URL?) -> Void) {
-        guard let http = response as? HTTPURLResponse, acceptsOriginal(http, filename: suggestedFilename, userDownload: explicitDownload) else {
+        guard self.download === download else { completionHandler(nil); return }
+        guard verifiedPage != nil, let http = response as? HTTPURLResponse,
+              let filename = Self.originalFilename(http, suggestion: suggestedFilename, userDownload: explicitDownload) else {
+            self.download = nil
+            notice.text = "SoundCloud didn’t return an audio file for this download."
             completionHandler(nil)
             return
         }
         do {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("KimikoTrack-" + UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
-            let filename = DownloadDiskStore.filename(suggestedFilename, mimeType: http.mimeType)
             let file = dir.appendingPathComponent(filename)
             destination = file
             completionHandler(file)
         } catch {
+            self.download = nil
             completionHandler(nil)
             notice.text = "Couldn’t prepare the track download."
         }
     }
 
     func downloadDidFinish(_ download: WKDownload) {
-        guard let file = destination else { return }
+        guard self.download === download, let file = destination else { return }
         do {
             try AudioExport.checkSource(file)
             destination = nil
@@ -181,6 +194,7 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        guard self.download === download else { return }
         removeTemporaryFile()
         self.download = nil
         notice.text = "Couldn’t finish the track download. Try Download file again."

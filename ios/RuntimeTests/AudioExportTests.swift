@@ -3,6 +3,25 @@ import XCTest
 @testable import DylanDownloader
 
 final class AudioExportTests: XCTestCase {
+    @MainActor
+    func testSoundCloudOriginalUsesAudioTypeWhenTheServerLeavesOffTheExtension() {
+        let file = URL(string: "https://download.sndcdn.com/track")!
+        func response(_ mime: String, disposition: String? = nil) -> HTTPURLResponse {
+            var headers = ["Content-Type": mime]
+            headers["Content-Disposition"] = disposition
+            return HTTPURLResponse(url: file, statusCode: 200, httpVersion: nil, headerFields: headers)!
+        }
+        let attachment = "attachment; filename=track"
+        let original = response("audio/mpeg", disposition: attachment)
+        XCTAssertEqual(SoundCloudDownloadViewController.originalFilename(original, suggestion: "track", userDownload: false), "track.mp3")
+        let wav = response("audio/wav", disposition: "attachment; filename=mix.wav")
+        XCTAssertEqual(SoundCloudDownloadViewController.originalFilename(wav, suggestion: "mix.wav", userDownload: false), "mix.wav")
+        let playback = response("audio/mpeg")
+        XCTAssertNil(SoundCloudDownloadViewController.originalFilename(playback, suggestion: "track", userDownload: false))
+        let webpage = response("text/html", disposition: attachment)
+        XCTAssertNil(SoundCloudDownloadViewController.originalFilename(webpage, suggestion: "track", userDownload: true))
+    }
+
     func testAudioFormatsProduceTheirOwnContainersAndOriginalIsByteIdentical() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DylanAudioFixture-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

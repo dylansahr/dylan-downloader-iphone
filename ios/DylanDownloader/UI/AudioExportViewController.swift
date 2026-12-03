@@ -19,6 +19,8 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
     private var sourceDirectory: URL?
     private var export: AudioExport.Result?
     private var work: Task<Void, Never>?
+    private var trackLookup: Task<Void, Never>?
+    private var trackPage: SoundCloudTrack.Page?
     private var previewTask: Task<Void, Never>?
     private var details = SoundCloudDownloadViewController.Details()
     private var format: AudioExportFormat = .original
@@ -43,6 +45,7 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
 
     deinit {
         work?.cancel()
+        trackLookup?.cancel()
         previewTask?.cancel()
         if let sourceDirectory { try? FileManager.default.removeItem(at: sourceDirectory) }
         if let export { try? FileManager.default.removeItem(at: export.directory) }
@@ -87,7 +90,7 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         status.font = .preferredFont(forTextStyle: .footnote)
         status.numberOfLines = 0
         status.textColor = .secondaryLabel
-        status.text = track == nil ? "Choose an audio file." : "Choose Download file on the SoundCloud track."
+        status.text = track == nil ? "Choose an audio file." : "Checking this SoundCloud track…"
         saveButton.configuration = .filled()
         saveButton.configuration?.title = "Save to Files"
         saveButton.configuration?.image = UIImage(systemName: "folder")
@@ -115,6 +118,7 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         ])
         configureFormat()
         updateSaveButton()
+        if let track { checkTrack(track) }
     }
 
     private func configureFormat() {
@@ -136,11 +140,26 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         soundCloudButton.isEnabled = ready
     }
 
+    private func checkTrack(_ track: URL) {
+        trackLookup = Task { @MainActor [weak self] in
+            let page = try? await MediaDiscovery.inspectSoundCloud(track)
+            guard !Task.isCancelled, let self, self.source == nil else { return }
+            self.trackPage = page
+            if let title = page?.title {
+                self.header.text = title
+                self.header.isHidden = false
+            }
+            self.status.text = (page?.availability ?? .unknown).message
+            self.displayCover(page?.cover)
+        }
+    }
+
     private func openSoundCloud() {
-        guard let track, SoundCloudTrack.accepts(track) else { return }
-        let page = SoundCloudDownloadViewController(url: track) { [weak self] file, details in
+        guard let track = trackPage?.url ?? track, SoundCloudTrack.accepts(track) else { return }
+        let page = SoundCloudDownloadViewController(url: track, availability: trackPage?.availability ?? .unknown) { [weak self] file, details in
             guard let self else { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()); return }
-            self.receive(file, details: details)
+            self.receive(file, details: .init(title: details.title ?? self.trackPage?.title,
+                                               cover: details.cover ?? self.trackPage?.cover))
         }
         let sheet = UINavigationController(rootViewController: page)
         sheet.isModalInPresentation = true
@@ -193,6 +212,7 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
     }
 
     private func receive(_ file: URL, details: SoundCloudDownloadViewController.Details) {
+        trackLookup?.cancel()
         if let sourceDirectory { try? FileManager.default.removeItem(at: sourceDirectory) }
         sourceDirectory = file.deletingLastPathComponent()
         source = file
@@ -200,18 +220,22 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         header.text = details.title ?? file.deletingPathExtension().lastPathComponent
         header.isHidden = false
         status.text = "Choose a format and save."
+        displayCover(details.cover)
+        updateSaveButton()
+    }
+
+    private func displayCover(_ artwork: URL?) {
         cover.image = nil
         cover.isHidden = true
         previewTask?.cancel()
-        if let artwork = details.cover {
+        if let artwork {
             previewTask = Task { @MainActor [weak self] in
                 let image = await MediaPreviewLoader.shared.image(for: artwork)
-                guard !Task.isCancelled, let self, self.source == file else { return }
+                guard !Task.isCancelled, let self else { return }
                 self.cover.image = image
                 self.cover.isHidden = image == nil
             }
         }
-        updateSaveButton()
     }
 
     private func save() {
@@ -248,6 +272,7 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
 
     private func close() {
         work?.cancel()
+        trackLookup?.cancel()
         previewTask?.cancel()
         discardExport()
         let container = (navigationController as UIViewController?) ?? self

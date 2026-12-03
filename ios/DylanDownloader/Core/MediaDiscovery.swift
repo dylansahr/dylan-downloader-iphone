@@ -311,6 +311,18 @@ enum MediaDiscovery {
         }
     }
 
+    static func inspectSoundCloud(_ url: URL, configuration: URLSessionConfiguration? = nil) async throws -> SoundCloudTrack.Page {
+        try Task.checkCancellation()
+        guard SoundCloudTrack.accepts(url) else { throw DownloaderError.invalidURL }
+        let start = SoundCloudTrack.canonicalPage(url) ?? url
+        let fetched = try await BoundedPageLoader.fetchSoundCloud(start, configuration: configuration)
+        guard let finalURL = fetched.response.url, let track = SoundCloudTrack.page(in: fetched.data, at: finalURL) else {
+            throw DownloaderError.invalidResponse
+        }
+        try Task.checkCancellation()
+        return track
+    }
+
     static func inspectReddit(_ url: URL, configuration: URLSessionConfiguration? = nil) async throws -> PageMediaResult {
         try Task.checkCancellation()
         if let image = RedditPostDiscovery.wrappedImage(for: url) {
@@ -1054,6 +1066,7 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
     private var redirects = 0
     private var requiredJSONRequest: URLRequest?
     private var redditRequest: RedditPageRequest?
+    private var soundCloudScope: URL?
     private var readsXVideosManifest = false
     private var artworkContext = ArtworkLookupFailure.Context()
 
@@ -1102,14 +1115,26 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         }, onCancel: { loader.cancel() })
     }
 
+    static func fetchSoundCloud(_ url: URL, configuration: URLSessionConfiguration?) async throws -> PageFetchResult {
+        let loader = BoundedPageLoader()
+        loader.soundCloudScope = url
+        var request = URLRequest(url: url)
+        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation {
+                loader.start(request, configuration: configuration, continuation: $0)
+            }
+        }, onCancel: { loader.cancel() })
+    }
+
     private func start(_ supplied: URLRequest, configuration suppliedConfiguration: URLSessionConfiguration? = nil,
                        continuation: CheckedContinuation<PageFetchResult, Error>) {
         lock.lock()
         if cancelled { lock.unlock(); continuation.resume(throwing: CancellationError()); return }
         self.continuation = continuation
         let configuration = (suppliedConfiguration?.copy() as? URLSessionConfiguration) ?? .ephemeral
-        configuration.timeoutIntervalForRequest = readsXVideosManifest ? 5 : 25
-        configuration.timeoutIntervalForResource = readsXVideosManifest ? 7 : 45
+        configuration.timeoutIntervalForRequest = readsXVideosManifest ? 5 : (soundCloudScope == nil ? 25 : 8)
+        configuration.timeoutIntervalForResource = readsXVideosManifest ? 7 : (soundCloudScope == nil ? 45 : 12)
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
@@ -1192,6 +1217,10 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
         let mime = DownloadPolicy.mime(response.mimeType)
         let kind = MediaDiscovery.kind(for: url, mimeType: mime)
         let isHTML = mime == "text/html" || mime == "application/xhtml+xml"
+        if let soundCloudScope, !isHTML || !SoundCloudTrack.allowsLookup(from: soundCloudScope, to: url)
+            || SoundCloudTrack.canonicalPage(url) == nil {
+            completionHandler(.cancel); finish(.failure(DownloaderError.invalidResponse)); return
+        }
         if readsXVideosManifest {
             guard !isHTML, !mime.hasPrefix("image/"),
                   response.expectedContentLength <= Int64(HLSDownloadPolicy.maximumManifestBytes) else {
@@ -1253,6 +1282,10 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
             }
             if let redditRequest, !redditRequest.allows(url, redirecting: true) {
                 throw RedditDiscoveryError.unavailable
+            }
+            if let soundCloudScope {
+                guard SoundCloudTrack.allowsLookup(from: soundCloudScope, to: url) else { throw DownloaderError.invalidResponse }
+                if let track = SoundCloudTrack.canonicalPage(url) { self.soundCloudScope = track }
             }
             _ = try MediaDiscovery.validatedURL(url.absoluteString)
             try observeArtworkURL(url)
