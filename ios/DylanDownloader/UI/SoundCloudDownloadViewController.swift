@@ -18,6 +18,7 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
     private var resolvedTrack: URL?
     private var explicitDownload = false
     private let notice = UILabel()
+    private let downloadInstructions = "Sign in if needed, then check More for Download file."
     private let browser: WKWebView
 
     init(url: URL, availability: SoundCloudTrack.Availability, transferred: @escaping (URL, Details) -> Void) {
@@ -39,7 +40,7 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in
             self?.cancel()
         })
-        notice.text = availability.message
+        notice.text = availability == .unknown || availability == .available ? downloadInstructions : availability.message
         notice.font = .preferredFont(forTextStyle: .footnote)
         notice.numberOfLines = 0
         notice.textAlignment = .center
@@ -115,7 +116,7 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
                 if self.download == nil, let enabled = metadata["downloadable"] as? Bool {
                     let availability = SoundCloudTrack.Availability(downloadable: enabled,
                         hasDownloadsLeft: metadata["hasDownloadsLeft"] as? Bool)
-                    self.notice.text = availability.message
+                    self.notice.text = availability == .available ? self.downloadInstructions : availability.message
                 }
             }
     }
