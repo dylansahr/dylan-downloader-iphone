@@ -65,6 +65,28 @@ final class SoundCloudTrackTests: XCTestCase {
         XCTAssertEqual(track.title, "Fixture song")
     }
 
+    func testFullPublicPlaybackIsIndependentOfTheOriginalFileOption() throws {
+        let url = URL(string: "https://soundcloud.com/artist-name/song-name")!
+        let html = """
+        <script>window.__sc_hydration = [
+            {"hydratable":"sound","data":{"permalink_url":"\(url)","downloadable":false,"sharing":"public",
+            "streamable":true,"policy":"ALLOW","duration":262000,"full_duration":262000}}
+        ];</script>
+        """
+        let page = try XCTUnwrap(SoundCloudTrack.page(in: Data(html.utf8), at: url))
+        XCTAssertEqual(page.availability, .disabled)
+        XCTAssertEqual(page.playbackDuration, 262)
+        for (from, to) in [("\"public\"", "\"private\""), ("262000,\"full", "30000,\"full"),
+                           ("\"ALLOW\"", "\"BLOCK\""), ("\"streamable\":true", "\"streamable\":false")] {
+            let restricted = html.replacingOccurrences(of: from, with: to)
+            XCTAssertNil(SoundCloudTrack.page(in: Data(restricted.utf8), at: url)?.playbackDuration)
+        }
+        let playlist = URL(string: "https://playback.media-streaming.soundcloud.cloud/track/aac_160k/playlist.m3u8?Policy=a%2Bb")!
+        XCTAssertEqual(SoundCloudTrack.playbackExtension(playlist), "m3u8")
+        XCTAssertNil(SoundCloudTrack.playbackExtension(URL(string: "https://cf-preview-media.sndcdn.com/preview.mp3")!))
+        XCTAssertNil(SoundCloudTrack.playbackExtension(URL(string: "https://cf-hls-media.sndcdn.com.example/playlist.m3u8")!))
+    }
+
     func testArtworkAndOnlyExplicitAudioDownloadsAreAccepted() {
         let cover = "https://i1.sndcdn.com/artworks-fixture-t500x500.jpg?sig=keep%2Bvalue"
         XCTAssertEqual(SoundCloudTrack.artworkURL(cover)?.absoluteString, cover)

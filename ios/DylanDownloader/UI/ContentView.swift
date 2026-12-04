@@ -71,12 +71,16 @@ private struct AddLinkView: View {
     @State private var inspectionTask: Task<Void, Never>?
     @State private var inspectionGeneration = UUID()
     @State private var showSafariHelp = false
-    @State private var showAudioExport = false
-    @State private var audioTrack: URL?
+    @State private var audioSheet: AudioSheetRequest?
     @State private var pasteTask: Task<Void, Never>?
     @State private var isPasting = false
     @State private var recentJobIDs: Set<UUID> = []
     @FocusState private var linkFocused: Bool
+
+    private struct AudioSheetRequest: Identifiable {
+        let id = UUID()
+        let track: URL?
+    }
 
     private var selectedCandidates: [MediaCandidate] {
         candidates.filter { selectedIDs.contains($0.id) && $0.isDownloadable }
@@ -112,8 +116,7 @@ private struct AddLinkView: View {
             VStack(alignment: .leading, spacing: 16) {
                 linkForm
                 Button {
-                    audioTrack = nil
-                    showAudioExport = true
+                    audioSheet = AudioSheetRequest(track: nil)
                 } label: {
                     Label("Convert Audio from Files", systemImage: "waveform")
                 }
@@ -193,7 +196,7 @@ private struct AddLinkView: View {
         .sheet(isPresented: $showSafariHelp) {
             SafariDownloadHelp(pageURL: inspectedURL ?? (try? MediaDiscovery.inputURL(link)))
         }
-        .sheet(isPresented: $showAudioExport) { AudioExportSheet(track: audioTrack) }
+        .sheet(item: $audioSheet) { request in AudioExportSheet(track: request.track) }
         .onChange(of: link) { oldValue, newValue in
             guard oldValue != newValue, !isInspecting else { return }
             resetResults()
@@ -310,8 +313,7 @@ private struct AddLinkView: View {
         }
         if SoundCloudTrack.accepts(url) {
             resetResults()
-            audioTrack = url
-            showAudioExport = true
+            audioSheet = AudioSheetRequest(track: url)
             return
         }
         inspectionTask?.cancel()

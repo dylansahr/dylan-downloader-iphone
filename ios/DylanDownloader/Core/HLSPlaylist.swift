@@ -9,12 +9,13 @@ enum HLSDownloadPolicy {
     static let maximumURLBytes = 8_192
 
     enum Source: Sendable {
-        case x, xVideos
+        case x, xVideos, soundCloud
 
         var referer: String {
             switch self {
             case .x: return "https://x.com/"
             case .xVideos: return "https://www.xvideos.com/"
+            case .soundCloud: return "https://soundcloud.com/"
             }
         }
     }
@@ -32,7 +33,7 @@ enum HLSDownloadPolicy {
         switch source(for: candidate) {
         case .x: return true
         case .xVideos: return candidate.hlsVariantURL.map { isTrustedResourceURL($0, source: .xVideos) } == true
-        case nil: return false
+        case .soundCloud, nil: return false
         }
     }
 
@@ -47,6 +48,7 @@ enum HLSDownloadPolicy {
         switch source {
         case .x: return ["video.twimg.com", "video-s.twimg.com"].contains(host)
         case .xVideos: return MediaDiscovery.isXVideosCDN(url)
+        case .soundCloud: return SoundCloudTrack.isPlaybackHost(host)
         }
     }
 }

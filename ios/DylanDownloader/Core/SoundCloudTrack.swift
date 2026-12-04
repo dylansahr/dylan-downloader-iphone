@@ -35,6 +35,7 @@ enum SoundCloudTrack {
         let title: String?
         let cover: URL?
         let availability: Availability
+        let playbackDuration: Double?
     }
 
     static func accepts(_ url: URL) -> Bool {
@@ -72,7 +73,7 @@ enum SoundCloudTrack {
 
     static func page(in data: Data, at url: URL) -> Page? {
         guard let url = canonicalPage(url) else { return nil }
-        let unknown = Page(url: url, title: nil, cover: nil, availability: .unknown)
+        let unknown = Page(url: url, title: nil, cover: nil, availability: .unknown, playbackDuration: nil)
         guard data.count <= DownloadPolicy.maximumHTMLBytes, let html = String(data: data, encoding: .utf8),
               let script = html.range(of: #"(?is)<script\b[^>]*>\s*window\.__sc_hydration\s*=\s*\[.*?</script\s*>"#,
                                       options: .regularExpression),
@@ -89,7 +90,10 @@ enum SoundCloudTrack {
         guard matching.count == 1, let track = matching.first else { return unknown }
         let availability = Availability(downloadable: track.downloadable, hasDownloadsLeft: track.hasDownloadsLeft)
         let title = track.title.map { DownloadPolicy.cleanTitle($0, fallback: "") }.flatMap { $0.isEmpty ? nil : $0 }
-        return Page(url: url, title: title, cover: artworkURL(track.artwork), availability: availability)
+        let duration = publicPlaybackDuration(sharing: track.sharing, streamable: track.streamable,
+            policy: track.policy, access: track.access, duration: track.duration, fullDuration: track.fullDuration)
+        return Page(url: url, title: title, cover: artworkURL(track.artwork), availability: availability,
+                    playbackDuration: duration)
     }
 
     private struct HydrationEntry: Decodable {
@@ -109,6 +113,12 @@ enum SoundCloudTrack {
         let artwork: String?
         let downloadable: Bool?
         let hasDownloadsLeft: Bool?
+        let sharing: String?
+        let streamable: Bool?
+        let policy: String?
+        let access: String?
+        let duration: Double?
+        let fullDuration: Double?
 
         private enum CodingKeys: String, CodingKey {
             case permalink = "permalink_url"
@@ -116,7 +126,38 @@ enum SoundCloudTrack {
             case artwork = "artwork_url"
             case downloadable
             case hasDownloadsLeft = "has_downloads_left"
+            case sharing, streamable, policy, access, duration
+            case fullDuration = "full_duration"
         }
+    }
+
+    static func publicPlaybackDuration(sharing: String?, streamable: Bool?, policy: String?, access: String?,
+                                       duration: Double?, fullDuration: Double?) -> Double? {
+        guard sharing == "public", streamable == true, policy == nil || policy == "ALLOW",
+              access == nil || access == "playable", let fullDuration, fullDuration.isFinite else { return nil }
+        let seconds = fullDuration / 1_000
+        guard seconds > 0, seconds <= HLSDownloadPolicy.maximumDuration,
+              duration.map({ durationMatches($0 / 1_000, expected: seconds) }) ?? true else { return nil }
+        return seconds
+    }
+
+    static func durationMatches(_ actual: Double, expected: Double) -> Bool {
+        actual.isFinite && actual > 0 && expected.isFinite && expected > 0
+            && abs(actual - expected) <= min(4, max(1, expected * 0.01))
+    }
+
+    static func isPlaybackHost(_ host: String) -> Bool {
+        host == "playback.media-streaming.soundcloud.cloud" || [
+            "cf-hls-aac-media.sndcdn.com", "ec-hls-aac-media.sndcdn.com",
+            "cf-hls-media.sndcdn.com", "ec-hls-media.sndcdn.com",
+            "cf-media.sndcdn.com", "ec-media.sndcdn.com"
+        ].contains(host)
+    }
+
+    static func playbackExtension(_ url: URL) -> String? {
+        guard HLSDownloadPolicy.isTrustedResourceURL(url, source: .soundCloud) else { return nil }
+        let ext = url.pathExtension.lowercased()
+        return ["m3u8", "m4a", "aac", "mp3"].contains(ext) ? ext : nil
     }
 
     static func trustedPage(_ url: URL) -> Bool {

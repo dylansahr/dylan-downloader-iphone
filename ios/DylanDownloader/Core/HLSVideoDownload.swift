@@ -53,6 +53,60 @@ enum HLSVideoDownload {
                            configuration: .ephemeral)
     }
 
+    static func downloadSoundCloudAudio(_ url: URL, expectedDuration: Double,
+                                        directory: URL, configuration: URLSessionConfiguration = .ephemeral) async throws -> URL {
+        guard let ext = SoundCloudTrack.playbackExtension(url), expectedDuration.isFinite,
+              expectedDuration > 0, expectedDuration <= HLSDownloadPolicy.maximumDuration else {
+            throw HLSPlaylistError.untrustedURL
+        }
+        try Task.checkCancellation()
+        let workspace = directory.appendingPathComponent("KimikoPlayback-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: false)
+        let workers = (0..<3).map { _ in
+            HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration, source: .hls(.soundCloud))
+        }
+        defer { for worker in workers { worker.close() } }
+        do {
+            return try await withTaskCancellationHandler(operation: {
+                let coordinator = HLSAssemblyCoordinator(workers: workers, workspace: workspace,
+                                                          source: .soundCloud, progress: { _, _ in })
+                let file: URL
+                if ext == "m3u8" {
+                    let playlist = try await coordinator.selectAudio(url)
+                    guard SoundCloudTrack.durationMatches(playlist.duration, expected: expectedDuration) else {
+                        throw HLSVideoDownloadError.incompleteMediaAtStage("SoundCloud playlist duration")
+                    }
+                    let assembled = try await coordinator.assemble(playlist, name: "playback",
+                                                                   packedAAC: playlist.initialization == nil)
+                    if playlist.initialization != nil {
+                        file = assembled.deletingPathExtension().appendingPathExtension("m4a")
+                        try FileManager.default.moveItem(at: assembled, to: file)
+                    } else { file = assembled }
+                } else {
+                    file = workspace.appendingPathComponent("playback").appendingPathExtension(ext)
+                    _ = try await workers[0].fetch(HLSResource(url: url, byteRange: nil), to: file,
+                                                   maximumBytes: AudioExport.maximumSourceBytes) { _ in }
+                }
+                try AudioExport.checkSource(file)
+                let asset = AVURLAsset(url: file)
+                let protected = try await asset.load(.hasProtectedContent)
+                guard !protected else { throw HLSPlaylistError.encrypted }
+                let audio = try await asset.loadTracks(withMediaType: .audio)
+                let video = try await asset.loadTracks(withMediaType: .video)
+                let duration = try await asset.load(.duration).seconds
+                guard audio.count == 1, video.isEmpty,
+                      SoundCloudTrack.durationMatches(duration, expected: expectedDuration) else {
+                    throw HLSVideoDownloadError.incompleteMediaAtStage("SoundCloud audio duration or format")
+                }
+                try Task.checkCancellation()
+                return file
+            }, onCancel: { for worker in workers { worker.cancel() } })
+        } catch {
+            try? FileManager.default.removeItem(at: workspace)
+            throw error
+        }
+    }
+
     /// The configuration seam exists for native fixture URLProtocol tests.
     /// Even an injected configuration has cookies, credentials and caches off.
     static func download(candidate: MediaCandidate, directory: URL,
@@ -305,16 +359,35 @@ enum HLSVideoDownload {
             throw HLSPlaylistError.unsupported("The stream has too many nested playlists.")
         }
 
-        func assemble(_ playlist: HLSMediaPlaylist, name: String) async throws -> URL {
-            guard let initialization = playlist.initialization else { throw HLSVideoDownloadError.unsupportedContainer }
-            let output = workspace.appendingPathComponent(name + ".mp4")
+        func selectAudio(_ initialURL: URL) async throws -> HLSMediaPlaylist {
+            var current = initialURL
+            for _ in 0..<4 {
+                switch try await playlist(current) {
+                case .media(let playlist): return playlist
+                case .master(let master):
+                    let compatible = master.variants.filter {
+                        $0.resolution == nil && $0.audioGroup == nil
+                            && ($0.codecs?.lowercased().hasPrefix("mp4a.") ?? true)
+                    }
+                    guard let best = compatible.max(by: {
+                        ($0.averageBandwidth ?? $0.bandwidth) < ($1.averageBandwidth ?? $1.bandwidth)
+                    }) else { throw HLSVideoDownloadError.unsupportedContainer }
+                    current = best.url
+                }
+            }
+            throw HLSPlaylistError.unsupported("SoundCloud returned too many nested playlists.")
+        }
+
+        func assemble(_ playlist: HLSMediaPlaylist, name: String, packedAAC: Bool = false) async throws -> URL {
+            if !packedAAC && playlist.initialization == nil { throw HLSVideoDownloadError.unsupportedContainer }
+            let output = workspace.appendingPathComponent(name + (packedAAC ? ".aac" : ".mp4"))
             guard FileManager.default.createFile(atPath: output.path, contents: nil) else {
                 throw DownloaderError.storageUnavailable
             }
             let destination = try FileHandle(forWritingTo: output)
             defer { try? destination.close() }
             var timeline = HLSFragmentTimeline(stage: "source " + name)
-            let resources = [initialization] + playlist.segments.map(\.resource)
+            let resources = (playlist.initialization.map { [$0] } ?? []) + playlist.segments.map(\.resource)
             var next = 0
             while next < resources.count {
                 try Task.checkCancellation()
@@ -352,11 +425,12 @@ enum HLSVideoDownload {
                     return sizes
                 }
                 for lane in 0..<count {
-                    try timeline.validateFragment(at: paths[lane], initialization: start + lane == 0)
+                    if !packedAAC { try timeline.validateFragment(at: paths[lane], initialization: start + lane == 0) }
                     totalBytes += fetched[lane]
                     try requireStorage(at: workspace, additionalBytes: max(fetched[lane] * 2, totalBytes + 1_048_576))
                     let source = try FileHandle(forReadingFrom: paths[lane])
                     defer { try? source.close() }
+                    if packedAAC { try seekToAACFrames(in: source) }
                     while let chunk = try source.read(upToCount: 65_536), !chunk.isEmpty {
                         try Task.checkCancellation()
                         try destination.write(contentsOf: chunk)
@@ -368,6 +442,25 @@ enum HLSVideoDownload {
             }
             try destination.synchronize()
             return output
+        }
+
+        // Packed AAC segments can carry an ID3 timestamp before their ADTS frames.
+        private func seekToAACFrames(in file: FileHandle) throws {
+            let header = Array(try file.read(upToCount: 10) ?? Data())
+            var offset: UInt64 = 0
+            if header.starts(with: [0x49, 0x44, 0x33]) {
+                guard header.count == 10, header[6...9].allSatisfy({ $0 < 128 }) else {
+                    throw HLSVideoDownloadError.unsupportedContainer
+                }
+                let size = header[6...9].reduce(UInt64(0)) { ($0 << 7) | UInt64($1) }
+                offset = 10 + size + (header[5] & 0x10 == 0 ? 0 : 10)
+            }
+            try file.seek(toOffset: offset)
+            let sync = Array(try file.read(upToCount: 7) ?? Data())
+            guard sync.count == 7, sync[0] == 0xff, sync[1] & 0xf6 == 0xf0 else {
+                throw HLSVideoDownloadError.unsupportedContainer
+            }
+            try file.seek(toOffset: offset)
         }
     }
 

@@ -24,6 +24,7 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
     private var previewTask: Task<Void, Never>?
     private var details = SoundCloudDownloadViewController.Details()
     private var format: AudioExportFormat = .original
+    private var sourceIsPlayback = false
     private var exportingFiles = false
     private let header = UILabel()
     private let cover = UIImageView()
@@ -31,6 +32,7 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
     private let saveButton = UIButton(type: .system)
     private let importButton = UIButton(type: .system)
     private let soundCloudButton = UIButton(type: .system)
+    private let playbackButton = UIButton(type: .system)
     private let includeCover = UISwitch()
     private let status = UILabel()
 
@@ -65,12 +67,18 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         cover.contentMode = .scaleAspectFit
         cover.heightAnchor.constraint(equalToConstant: 140).isActive = true
         var soundCloudStyle = UIButton.Configuration.tinted()
-        soundCloudStyle.title = "Open SoundCloud"
+        soundCloudStyle.title = "Get Original File"
         soundCloudStyle.image = UIImage(systemName: "globe")
         soundCloudStyle.imagePadding = 8
         soundCloudButton.configuration = soundCloudStyle
         soundCloudButton.isHidden = track == nil
-        soundCloudButton.addAction(UIAction { [weak self] _ in self?.openSoundCloud() }, for: .touchUpInside)
+        soundCloudButton.addAction(UIAction { [weak self] _ in self?.openSoundCloud(playback: false) }, for: .touchUpInside)
+        playbackButton.configuration = .filled()
+        playbackButton.configuration?.title = "Get Playback Audio"
+        playbackButton.configuration?.image = UIImage(systemName: "waveform")
+        playbackButton.configuration?.imagePadding = 8
+        playbackButton.isHidden = track == nil
+        playbackButton.addAction(UIAction { [weak self] _ in self?.openSoundCloud(playback: true) }, for: .touchUpInside)
         importButton.configuration = .tinted()
         importButton.configuration?.title = "Import Audio from Files"
         importButton.addAction(UIAction { [weak self] _ in self?.importAudio() }, for: .touchUpInside)
@@ -97,7 +105,7 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         saveButton.configuration?.imagePadding = 8
         saveButton.addAction(UIAction { [weak self] _ in self?.save() }, for: .touchUpInside)
         let scroll = UIScrollView()
-        let stack = UIStackView(arrangedSubviews: [header, cover, soundCloudButton, importButton,
+        let stack = UIStackView(arrangedSubviews: [header, cover, soundCloudButton, playbackButton, importButton,
                                                    formatButton, coverControls, saveButton, status])
         stack.axis = .vertical
         stack.spacing = 14
@@ -122,9 +130,12 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
     }
 
     private func configureFormat() {
-        formatButton.configuration?.title = format.rawValue
+        let label: (AudioExportFormat) -> String = { [sourceIsPlayback] option in
+            sourceIsPlayback && option == .original ? "Playback Format" : option.rawValue
+        }
+        formatButton.configuration?.title = label(format)
         formatButton.menu = UIMenu(title: "Audio format", children: AudioExportFormat.allCases.map { option in
-            UIAction(title: option.rawValue, state: option == format ? .on : .off) { [weak self] _ in
+            UIAction(title: label(option), state: option == format ? .on : .off) { [weak self] _ in
                 self?.format = option
                 self?.configureFormat()
             }
@@ -138,6 +149,7 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         includeCover.isEnabled = ready
         importButton.isEnabled = ready
         soundCloudButton.isEnabled = ready
+        playbackButton.isEnabled = ready
     }
 
     private func checkTrack(_ track: URL) {
@@ -154,12 +166,13 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         }
     }
 
-    private func openSoundCloud() {
+    private func openSoundCloud(playback: Bool) {
         guard let track = trackPage?.url ?? track, SoundCloudTrack.accepts(track) else { return }
-        let page = SoundCloudDownloadViewController(url: track, availability: trackPage?.availability ?? .unknown) { [weak self] file, details in
+        let page = SoundCloudDownloadViewController(url: track, availability: trackPage?.availability ?? .unknown,
+            playback: playback, duration: trackPage?.playbackDuration) { [weak self] file, details in
             guard let self else { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()); return }
             self.receive(file, details: .init(title: details.title ?? self.trackPage?.title,
-                                               cover: details.cover ?? self.trackPage?.cover))
+                                               cover: details.cover ?? self.trackPage?.cover), playback: playback)
         }
         let sheet = UINavigationController(rootViewController: page)
         sheet.isModalInPresentation = true
@@ -211,15 +224,17 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         discardExport()
     }
 
-    private func receive(_ file: URL, details: SoundCloudDownloadViewController.Details) {
+    private func receive(_ file: URL, details: SoundCloudDownloadViewController.Details, playback: Bool = false) {
         trackLookup?.cancel()
         if let sourceDirectory { try? FileManager.default.removeItem(at: sourceDirectory) }
         sourceDirectory = file.deletingLastPathComponent()
         source = file
+        sourceIsPlayback = playback
         self.details = details
         header.text = details.title ?? file.deletingPathExtension().lastPathComponent
         header.isHidden = false
-        status.text = "Choose a format and save."
+        status.text = playback ? "Playback audio ready. Choose a format and save." : "Choose a format and save."
+        configureFormat()
         displayCover(details.cover)
         updateSaveButton()
     }
