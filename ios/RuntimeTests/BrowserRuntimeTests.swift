@@ -469,17 +469,18 @@ final class BrowserLiveProbeTests: XCTestCase {
         while Date() < deadline {
             if browser.url.flatMap(SoundCloudTrack.canonicalPage)?.path == track.path {
                 if !attemptedPlay {
-                    let status = try? await browser.evaluateJavaScript("""
+                    let status = await SoundCloudDownloadViewController.evaluate("""
                         (() => {
                             const button = document.querySelector('.soundTitle__playButton .playButton, .soundTitle__playButton button, .soundTitle .playButton');
                             if (!button || button.closest('[aria-hidden="true"]')) return false;
                             button.click();
                             return true;
                         })()
-                        """)
+                        """, in: browser)
                     attemptedPlay = status as? Bool == true
                 }
-                if let data = (try? await browser.evaluateJavaScript("window.kimikoSoundCloudPlayback?.()")) as? [String: Any] {
+                if let data = await SoundCloudDownloadViewController.evaluate("window.kimikoSoundCloudPlayback?.()",
+                    in: browser) as? [String: Any] {
                     played = played || data["playing"] as? Bool == true
                     observedSources = (data["responses"] as? [[String: String]])?.count ?? 0
                     if let source = SoundCloudDownloadViewController.playbackSource(data, page: track, trackPage: publicPage) {

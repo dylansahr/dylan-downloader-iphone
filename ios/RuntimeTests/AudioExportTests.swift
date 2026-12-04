@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 import WebKit
 import XCTest
 @testable import DylanDownloader
@@ -18,6 +19,22 @@ final class AudioExportTests: XCTestCase {
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         for script in scripts { configuration.userContentController.addUserScript(script) }
         let browser = WKWebView(frame: .zero, configuration: configuration)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        let controller = UIViewController()
+        controller.view = browser
+        window.frame = scene.coordinateSpace.bounds
+        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        defer {
+            browser.stopLoading()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKey()
+        }
         browser.loadHTMLString("""
             <html><body><script>
               window.__sc_hydration = [{hydratable:'sound',data:{id:42,permalink_url:'\(page)',
@@ -25,10 +42,10 @@ final class AudioExportTests: XCTestCase {
               window.fetch('https://api-v2.soundcloud.com/media/soundcloud:tracks:42/example/stream/hls');
             </script></body></html>
             """, baseURL: page)
-        defer { browser.stopLoading() }
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
-            if let data = (try? await browser.evaluateJavaScript("window.kimikoSoundCloudPlayback?.()")) as? [String: Any],
+            if let data = await SoundCloudDownloadViewController.evaluate("window.kimikoSoundCloudPlayback?.()",
+                in: browser) as? [String: Any],
                let source = SoundCloudDownloadViewController.playbackSource(data, page: page, trackPage: nil) {
                 XCTAssertEqual(source.url.absoluteString, stream)
                 XCTAssertEqual(source.duration, 262)

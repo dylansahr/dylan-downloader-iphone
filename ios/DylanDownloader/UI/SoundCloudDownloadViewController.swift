@@ -38,6 +38,25 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
         return configuration
     }
 
+    static func evaluate(_ script: String, in browser: WKWebView) async -> Any? {
+        await withCheckedContinuation { continuation in
+            var result: CheckedContinuation<Any?, Never>? = continuation
+            let watchdog = Task { @MainActor in
+                do { try await Task.sleep(for: .seconds(4)) }
+                catch { return }
+                let waiting = result
+                result = nil
+                waiting?.resume(returning: nil)
+            }
+            browser.evaluateJavaScript(script) { value, error in
+                let waiting = result
+                result = nil
+                watchdog.cancel()
+                waiting?.resume(returning: error == nil ? value : nil)
+            }
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
@@ -102,10 +121,11 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
         playbackTask?.cancel()
         playbackTask = Task { @MainActor [weak self] in
             var observedPlayback = false
-            for _ in 0..<100 {
+            let deadline = Date().addingTimeInterval(50)
+            while Date() < deadline {
                 guard let self, !Task.isCancelled,
                       self.browser.url.flatMap(SoundCloudTrack.canonicalPage)?.path == page.path else { return }
-                let value = try? await self.browser.evaluateJavaScript("window.kimikoSoundCloudPlayback?.()")
+                let value = await Self.evaluate("window.kimikoSoundCloudPlayback?.()", in: self.browser)
                 guard !Task.isCancelled else { return }
                 if let data = value as? [String: Any] {
                     if let source = Self.playbackSource(data, page: page, trackPage: self.trackPage) {
@@ -257,20 +277,8 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
                 try {
                     if (!response.ok || !response.headers.get('content-type')?.includes('json') ||
                         Number(response.headers.get('content-length')) > 16384) return;
-                    const reader = response.clone().body?.getReader();
-                    if (!reader) return;
-                    const decoder = new TextDecoder();
-                    let text = '', size = 0;
-                    while (size <= 16384) {
-                        const {value, done} = await reader.read();
-                        if (done) {
-                            receive(id, JSON.parse(text + decoder.decode()));
-                            return;
-                        }
-                        size += value.byteLength;
-                        if (size > 16384) { void reader.cancel(); return; }
-                        text += decoder.decode(value, {stream: true});
-                    }
+                    const text = await response.clone().text();
+                    if (text.length <= 16384) receive(id, JSON.parse(text));
                 } catch (_) {}
             };
             try {
