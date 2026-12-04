@@ -23,15 +23,17 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
     private var trackPage: SoundCloudTrack.Page?
     private var previewTask: Task<Void, Never>?
     private var details = SoundCloudDownloadViewController.Details()
+    private var coverURL: URL?
     private var format: AudioExportFormat = .original
     private var sourceIsPlayback = false
-    private var exportingFiles = false
+    private enum ExportKind: Equatable { case audio, cover }
+    private var exportKind: ExportKind?
     private let header = UILabel()
     private let cover = UIImageView()
     private let formatButton = UIButton(type: .system)
     private let saveButton = UIButton(type: .system)
     private let importButton = UIButton(type: .system)
-    private let soundCloudButton = UIButton(type: .system)
+    private let saveCoverButton = UIButton(type: .system)
     private let playbackButton = UIButton(type: .system)
     private let includeCover = UISwitch()
     private let status = UILabel()
@@ -66,19 +68,18 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         cover.isHidden = true
         cover.contentMode = .scaleAspectFit
         cover.heightAnchor.constraint(equalToConstant: 140).isActive = true
-        var soundCloudStyle = UIButton.Configuration.tinted()
-        soundCloudStyle.title = "Get Original File"
-        soundCloudStyle.image = UIImage(systemName: "globe")
-        soundCloudStyle.imagePadding = 8
-        soundCloudButton.configuration = soundCloudStyle
-        soundCloudButton.isHidden = track == nil
-        soundCloudButton.addAction(UIAction { [weak self] _ in self?.openSoundCloud(playback: false) }, for: .touchUpInside)
+        saveCoverButton.configuration = .tinted()
+        saveCoverButton.configuration?.title = "Save Cover Art"
+        saveCoverButton.configuration?.image = UIImage(systemName: "photo")
+        saveCoverButton.configuration?.imagePadding = 8
+        saveCoverButton.isHidden = track == nil
+        saveCoverButton.addAction(UIAction { [weak self] _ in self?.saveCover() }, for: .touchUpInside)
         playbackButton.configuration = .filled()
         playbackButton.configuration?.title = "Get Playback Audio"
         playbackButton.configuration?.image = UIImage(systemName: "waveform")
         playbackButton.configuration?.imagePadding = 8
         playbackButton.isHidden = track == nil
-        playbackButton.addAction(UIAction { [weak self] _ in self?.openSoundCloud(playback: true) }, for: .touchUpInside)
+        playbackButton.addAction(UIAction { [weak self] _ in self?.openSoundCloud() }, for: .touchUpInside)
         importButton.configuration = .tinted()
         importButton.configuration?.title = "Import Audio from Files"
         importButton.addAction(UIAction { [weak self] _ in self?.importAudio() }, for: .touchUpInside)
@@ -105,7 +106,7 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         saveButton.configuration?.imagePadding = 8
         saveButton.addAction(UIAction { [weak self] _ in self?.save() }, for: .touchUpInside)
         let scroll = UIScrollView()
-        let stack = UIStackView(arrangedSubviews: [header, cover, soundCloudButton, playbackButton, importButton,
+        let stack = UIStackView(arrangedSubviews: [header, cover, playbackButton, saveCoverButton, importButton,
                                                    formatButton, coverControls, saveButton, status])
         stack.axis = .vertical
         stack.spacing = 14
@@ -148,31 +149,34 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         formatButton.isEnabled = ready
         includeCover.isEnabled = ready
         importButton.isEnabled = ready
-        soundCloudButton.isEnabled = ready
-        playbackButton.isEnabled = ready
+        saveCoverButton.isEnabled = ready && coverURL != nil
+        playbackButton.isEnabled = ready && trackLookup == nil
     }
 
     private func checkTrack(_ track: URL) {
         trackLookup = Task { @MainActor [weak self] in
             let page = try? await MediaDiscovery.inspectSoundCloud(track)
-            guard !Task.isCancelled, let self, self.source == nil else { return }
+            guard let self else { return }
+            self.trackLookup = nil
+            self.updateSaveButton()
+            guard !Task.isCancelled, self.source == nil else { return }
             self.trackPage = page
             if let title = page?.title {
                 self.header.text = title
                 self.header.isHidden = false
             }
-            self.status.text = (page?.availability ?? .unknown).message
+            self.status.text = page?.cover == nil ? "Cover art is unavailable for this track." : nil
             self.displayCover(page?.cover)
         }
+        updateSaveButton()
     }
 
-    private func openSoundCloud(playback: Bool) {
+    private func openSoundCloud() {
         guard let track = trackPage?.url ?? track, SoundCloudTrack.accepts(track) else { return }
-        let page = SoundCloudDownloadViewController(url: track, availability: trackPage?.availability ?? .unknown,
-            playback: playback, duration: trackPage?.playbackDuration) { [weak self] file, details in
+        let page = SoundCloudDownloadViewController(url: track, trackPage: trackPage) { [weak self] file, details in
             guard let self else { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()); return }
             self.receive(file, details: .init(title: details.title ?? self.trackPage?.title,
-                                               cover: details.cover ?? self.trackPage?.cover), playback: playback)
+                                               cover: details.cover ?? self.trackPage?.cover), playback: true)
         }
         let sheet = UINavigationController(rootViewController: page)
         sheet.isModalInPresentation = true
@@ -187,9 +191,11 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        if exportingFiles {
-            exportingFiles = false
-            close()
+        if let exportKind {
+            self.exportKind = nil
+            discardExport()
+            if exportKind == .audio { close() }
+            else { status.text = "Cover art saved to Files." }
             return
         }
         guard let file = urls.first else { return }
@@ -220,7 +226,8 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        exportingFiles = false
+        if exportKind == .cover { status.text = nil }
+        exportKind = nil
         discardExport()
     }
 
@@ -240,6 +247,8 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
     }
 
     private func displayCover(_ artwork: URL?) {
+        coverURL = artwork
+        updateSaveButton()
         cover.image = nil
         cover.isHidden = true
         previewTask?.cancel()
@@ -253,24 +262,16 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
         }
     }
 
-    private func save() {
-        guard work == nil, let source else { return }
+    private func saveCover() {
+        guard work == nil, let coverURL else { return }
         discardExport()
-        let format = format
-        let details = details
-        let includeArtwork = includeCover.isOn
-        status.text = format == .original ? "Preparing the original…" : "Converting to \(format.rawValue)…"
+        let title = details.title ?? trackPage?.title ?? "SoundCloud track"
+        status.text = "Preparing cover art…"
         work = Task { @MainActor [weak self] in
             do {
-                let output = try await AudioExport.export(source, format: format, title: details.title,
-                    artist: nil, cover: details.cover, includeArtwork: includeArtwork)
+                let output = try await AudioExport.exportCover(coverURL, title: title)
                 guard let self, !Task.isCancelled else { try? FileManager.default.removeItem(at: output.directory); return }
-                self.export = output
-                self.exportingFiles = true
-                self.status.text = includeArtwork && !output.includedCover ? "Audio ready. No cover art found." : "Ready to save."
-                let picker = UIDocumentPickerViewController(forExporting: output.files, asCopy: true)
-                picker.delegate = self
-                self.present(picker, animated: true)
+                self.presentExport(output, kind: .cover, message: "Choose where to save the cover art.")
             } catch {
                 if !Task.isCancelled { self?.status.text = error.localizedDescription }
             }
@@ -278,6 +279,38 @@ final class AudioExportViewController: UIViewController, UIDocumentPickerDelegat
             self?.updateSaveButton()
         }
         updateSaveButton()
+    }
+
+    private func save() {
+        guard work == nil, let source else { return }
+        discardExport()
+        let format = format
+        let details = details
+        let includeArtwork = includeCover.isOn
+        status.text = format == .original ? "Preparing the audio…" : "Converting to \(format.rawValue)…"
+        work = Task { @MainActor [weak self] in
+            do {
+                let output = try await AudioExport.export(source, format: format, title: details.title,
+                    artist: nil, cover: details.cover, includeArtwork: includeArtwork)
+                guard let self, !Task.isCancelled else { try? FileManager.default.removeItem(at: output.directory); return }
+                self.presentExport(output, kind: .audio,
+                    message: includeArtwork && !output.includedCover ? "Audio ready. No cover art found." : "Ready to save.")
+            } catch {
+                if !Task.isCancelled { self?.status.text = error.localizedDescription }
+            }
+            self?.work = nil
+            self?.updateSaveButton()
+        }
+        updateSaveButton()
+    }
+
+    private func presentExport(_ output: AudioExport.Result, kind: ExportKind, message: String) {
+        export = output
+        exportKind = kind
+        status.text = message
+        let picker = UIDocumentPickerViewController(forExporting: output.files, asCopy: true)
+        picker.delegate = self
+        present(picker, animated: true)
     }
 
     private func discardExport() {

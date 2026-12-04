@@ -1,25 +1,45 @@
 import AVFoundation
+import WebKit
 import XCTest
 @testable import DylanDownloader
 
 final class AudioExportTests: XCTestCase {
     @MainActor
-    func testSoundCloudOriginalUsesAudioTypeWhenTheServerLeavesOffTheExtension() {
-        let file = URL(string: "https://download.sndcdn.com/track")!
-        func response(_ mime: String, disposition: String? = nil) -> HTTPURLResponse {
-            var headers = ["Content-Type": mime]
-            headers["Content-Disposition"] = disposition
-            return HTTPURLResponse(url: file, statusCode: 200, httpVersion: nil, headerFields: headers)!
+    func testSoundCloudObservesTheSelectedPlayersResponseWithoutAMediaElement() async throws {
+        let page = URL(string: "https://soundcloud.com/artist/track")!
+        let stream = "https://playback.media-streaming.soundcloud.cloud/track/aac_160k/playlist.m3u8?Policy=f%2B1"
+        let configuration = SoundCloudDownloadViewController.playerConfiguration()
+        let scripts = configuration.userContentController.userScripts
+        configuration.userContentController.removeAllUserScripts()
+        configuration.userContentController.addUserScript(WKUserScript(source: """
+            window.fetch = async () => new Response(JSON.stringify({url: "\(stream)"}), {
+                headers: {'Content-Type': 'application/json'}
+            });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        for script in scripts { configuration.userContentController.addUserScript(script) }
+        let browser = WKWebView(frame: .zero, configuration: configuration)
+        browser.loadHTMLString("""
+            <html><body><script>
+              window.__sc_hydration = [{hydratable:'sound',data:{id:42,permalink_url:'\(page)',
+                sharing:'public',streamable:true,policy:'ALLOW',duration:262000}}];
+              window.fetch('https://api-v2.soundcloud.com/media/soundcloud:tracks:42/example/stream/hls');
+            </script></body></html>
+            """, baseURL: page)
+        defer { browser.stopLoading() }
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if let data = (try? await browser.evaluateJavaScript("window.kimikoSoundCloudPlayback?.()")) as? [String: Any],
+               let source = SoundCloudDownloadViewController.playbackSource(data, page: page, trackPage: nil) {
+                XCTAssertEqual(source.url.absoluteString, stream)
+                XCTAssertEqual(source.duration, 262)
+                XCTAssertNil(data["playingDuration"] as? Double)
+                let different = URL(string: "https://soundcloud.com/artist/other")!
+                XCTAssertNil(SoundCloudDownloadViewController.playbackSource(data, page: different, trackPage: nil))
+                return
+            }
+            try await Task.sleep(for: .milliseconds(100))
         }
-        let attachment = "attachment; filename=track"
-        let original = response("audio/mpeg", disposition: attachment)
-        XCTAssertEqual(SoundCloudDownloadViewController.originalFilename(original, suggestion: "track", userDownload: false), "track.mp3")
-        let wav = response("audio/wav", disposition: "attachment; filename=mix.wav")
-        XCTAssertEqual(SoundCloudDownloadViewController.originalFilename(wav, suggestion: "mix.wav", userDownload: false), "mix.wav")
-        let playback = response("audio/mpeg")
-        XCTAssertNil(SoundCloudDownloadViewController.originalFilename(playback, suggestion: "track", userDownload: false))
-        let webpage = response("text/html", disposition: attachment)
-        XCTAssertNil(SoundCloudDownloadViewController.originalFilename(webpage, suggestion: "track", userDownload: true))
+        XCTFail("WebKit did not report the exact track's playback URL.")
     }
 
     func testAudioFormatsProduceTheirOwnContainersAndOriginalIsByteIdentical() async throws {
@@ -68,12 +88,15 @@ final class AudioExportTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let page = URL(string: "https://soundcloud.com/artist/track")!
         let url = URL(string: "https://playback.media-streaming.soundcloud.cloud/track/aac_160k/playlist.m3u8?Policy=f%2B1")!
-        let metadata: [String: Any] = ["track": page.absoluteString, "playingDuration": 0.768, "resources": [url.absoluteString]]
-        let source = try XCTUnwrap(SoundCloudDownloadViewController.playbackSource(metadata, page: page, duration: 0.768))
+        let metadata: [String: Any] = ["page": page.absoluteString, "activeTrack": page.absoluteString,
+            "playing": true, "playingDuration": 0.768, "resources": [url.absoluteString]]
+        let expected = SoundCloudTrack.Page(url: page, title: nil, cover: nil, trackID: "42", playbackDuration: 0.768)
+        let source = try XCTUnwrap(SoundCloudDownloadViewController.playbackSource(metadata, page: page, trackPage: expected))
         XCTAssertEqual(source.url, url)
-        XCTAssertNil(SoundCloudDownloadViewController.playbackSource(metadata, page: page, duration: 100))
+        let longer = SoundCloudTrack.Page(url: page, title: nil, cover: nil, trackID: "42", playbackDuration: 100)
+        XCTAssertNil(SoundCloudDownloadViewController.playbackSource(metadata, page: page, trackPage: longer))
         let other = URL(string: "https://soundcloud.com/artist/other")!
-        XCTAssertNil(SoundCloudDownloadViewController.playbackSource(metadata, page: other, duration: 0.768))
+        XCTAssertNil(SoundCloudDownloadViewController.playbackSource(metadata, page: other, trackPage: expected))
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [SoundCloudAACFixtureProtocol.self]

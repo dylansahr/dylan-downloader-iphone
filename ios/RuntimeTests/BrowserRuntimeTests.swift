@@ -431,6 +431,97 @@ final class BrowserLiveProbeTests: XCTestCase {
     }
 
     @MainActor
+    func test04ReportsTheActualSoundCloudPlaybackOutcome() async throws {
+        let track = URL(string: "https://soundcloud.com/faded_boo/shadow-team-this-machine")!
+        let lookup = Task { try? await MediaDiscovery.inspectSoundCloud(track) }
+        defer { lookup.cancel() }
+        let configuration = SoundCloudDownloadViewController.playerConfiguration()
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        let browser = WKWebView(frame: .zero, configuration: configuration)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        let controller = UIViewController()
+        controller.view = browser
+        window.frame = scene.coordinateSpace.bounds
+        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer {
+            browser.stopLoading()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKey()
+        }
+        browser.load(URLRequest(url: track))
+        let publicPage = await lookup.value
+        let coverCheck = Task {
+            guard let page = publicPage, let cover = page.cover,
+                  let result = try? await AudioExport.exportCover(cover, title: page.title ?? "SoundCloud track") else { return false }
+            defer { try? FileManager.default.removeItem(at: result.directory) }
+            return result.files.count == 1 && result.includedCover
+        }
+        let deadline = Date().addingTimeInterval(24)
+        var attemptedPlay = false
+        var played = false
+        var observedSources = 0
+        var transfer = "source-unavailable"
+        while Date() < deadline {
+            if browser.url.flatMap(SoundCloudTrack.canonicalPage)?.path == track.path {
+                if !attemptedPlay {
+                    let status = try? await browser.evaluateJavaScript("""
+                        (() => {
+                            const button = document.querySelector('.soundTitle__playButton .playButton, .soundTitle__playButton button, .soundTitle .playButton');
+                            if (!button || button.closest('[aria-hidden="true"]')) return false;
+                            button.click();
+                            return true;
+                        })()
+                        """)
+                    attemptedPlay = status as? Bool == true
+                }
+                if let data = (try? await browser.evaluateJavaScript("window.kimikoSoundCloudPlayback?.()")) as? [String: Any] {
+                    played = played || data["playing"] as? Bool == true
+                    observedSources = (data["responses"] as? [[String: String]])?.count ?? 0
+                    if let source = SoundCloudDownloadViewController.playbackSource(data, page: track, trackPage: publicPage) {
+                        transfer = await withTaskGroup(of: String.self) { group in
+                            group.addTask {
+                                do {
+                                    let file = try await HLSVideoDownload.downloadSoundCloudAudio(source.url,
+                                        expectedDuration: source.duration, directory: FileManager.default.temporaryDirectory)
+                                    try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+                                    return "complete-audio-verified"
+                                } catch HLSPlaylistError.encrypted {
+                                    return "protected-playback"
+                                } catch HLSVideoDownloadError.incompleteMediaAtStage(_) {
+                                    return "incomplete-playback"
+                                } catch {
+                                    let failure = error as NSError
+                                    return "transfer-error-\(failure.code)"
+                                }
+                            }
+                            group.addTask {
+                                try? await Task.sleep(for: .seconds(30))
+                                return "transfer-timeout"
+                            }
+                            let result = await group.next() ?? "transfer-error"
+                            group.cancelAll()
+                            return result
+                        }
+                        break
+                    }
+                }
+            }
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        RuntimeReport.attach([
+            "fixtureOnly": false, "exactTrackPage": browser.url.flatMap(SoundCloudTrack.canonicalPage)?.path == track.path,
+            "publicTrackMetadata": publicPage?.playbackDuration != nil, "coverAvailable": publicPage?.cover != nil,
+            "standaloneCoverSaved": await coverCheck.value, "pressedPlay": attemptedPlay,
+            "observedPlayback": played, "playbackResponses": observedSources, "transfer": transfer
+        ], name: "soundcloud-reported-playback", to: self)
+    }
+
+    @MainActor
     private func shareBrowserSnapshot(_ webView: WKWebView) async -> [String: Any] {
         let value = try? await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
             let completion = JavaScriptCompletion(continuation: continuation, mode: "share-browser-live-x")

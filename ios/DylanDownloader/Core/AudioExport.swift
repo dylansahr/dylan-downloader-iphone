@@ -31,13 +31,14 @@ enum AudioExport {
     private static let maximumArtworkBytes = 4_194_304
 
     enum Failure: LocalizedError {
-        case invalidSource, tooLarge, unsupportedChannels, encodeFailed
+        case invalidSource, tooLarge, unsupportedChannels, encodeFailed, invalidCover
         var errorDescription: String? {
             switch self {
             case .invalidSource: return "Choose a complete audio file that this iPhone can read."
             case .tooLarge: return "Choose an audio file under 1 GB."
             case .unsupportedChannels: return "Choose a mono or stereo source for MP3 or Ogg."
             case .encodeFailed: return "Audio export failed. Try another format or save the original."
+            case .invalidCover: return "Couldn’t read this SoundCloud cover image."
             }
         }
     }
@@ -160,12 +161,33 @@ enum AudioExport {
         return safe.isEmpty ? fallback : String(safe.prefix(55))
     }
 
+    static func exportCover(_ url: URL, title: String) async throws -> Result {
+        let bytes = try await downloadCover(url)
+        try Task.checkCancellation()
+        guard let image = CGImageSourceCreateWithData(bytes as CFData, nil), CGImageSourceGetCount(image) > 0,
+              let identifier = CGImageSourceGetType(image), let type = UTType(identifier as String),
+              type.conforms(to: .image), let suffix = type.preferredFilenameExtension else { throw Failure.invalidCover }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("KimikoCover-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        do {
+            let file = directory.appendingPathComponent(clean(title) + " — Cover")
+                .appendingPathExtension(type == .jpeg ? "jpg" : suffix)
+            try bytes.write(to: file, options: .atomic)
+            return Result(directory: directory, files: [file], includedCover: true)
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
     private static func metadataString(_ key: AVMetadataIdentifier, in values: [AVMetadataItem]) async -> String? {
         guard let value = values.first(where: { $0.identifier == key }) else { return nil }
         return try? await value.load(.stringValue)
     }
 
     private static func downloadCover(_ url: URL) async throws -> Data {
+        guard SoundCloudTrack.artworkURL(url.absoluteString) == url else { throw Failure.invalidCover }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
@@ -178,7 +200,7 @@ enum AudioExport {
         guard let res = response as? HTTPURLResponse, res.statusCode == 200,
               SoundCloudTrack.artworkURL(res.url?.absoluteString) != nil, res.mimeType?.hasPrefix("image/") == true,
               let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size > 0, size <= maximumArtworkBytes else { throw Failure.invalidSource }
+              size > 0, size <= maximumArtworkBytes else { throw Failure.invalidCover }
         return try Data(contentsOf: file)
     }
 

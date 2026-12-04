@@ -27,7 +27,7 @@ PROJECT_FILES = (
 XCTEST_COUNTS = {
     "CoreTests": 245,
     "BrowserRuntimeTests": 161,
-    "BrowserRuntimeDiagnostics": 165,
+    "BrowserRuntimeDiagnostics": 166,
 }
 
 

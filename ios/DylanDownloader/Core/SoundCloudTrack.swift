@@ -8,33 +8,11 @@ enum SoundCloudTrack {
     private static let pageHosts: Set<String> = ["soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"]
     private static let shortHosts: Set<String> = ["on.soundcloud.com", "snd.sc", "soundcloud.app.goo.gl"]
 
-    enum Availability: Equatable {
-        case available, disabled, limitReached, unknown
-
-        init(downloadable: Bool?, hasDownloadsLeft: Bool?) {
-            switch (downloadable, hasDownloadsLeft) {
-            case (false?, _): self = .disabled
-            case (true?, false?): self = .limitReached
-            case (true?, _): self = .available
-            default: self = .unknown
-            }
-        }
-
-        var message: String {
-            switch self {
-            case .available: return "Open SoundCloud, sign in if asked, then choose More → Download file."
-            case .disabled: return "SoundCloud doesn’t offer a free file download for this track."
-            case .limitReached: return "This track has reached its SoundCloud download limit."
-            case .unknown: return "Open SoundCloud to check whether this track offers Download file."
-            }
-        }
-    }
-
     struct Page {
         let url: URL
         let title: String?
         let cover: URL?
-        let availability: Availability
+        let trackID: String?
         let playbackDuration: Double?
     }
 
@@ -73,27 +51,36 @@ enum SoundCloudTrack {
 
     static func page(in data: Data, at url: URL) -> Page? {
         guard let url = canonicalPage(url) else { return nil }
-        let unknown = Page(url: url, title: nil, cover: nil, availability: .unknown, playbackDuration: nil)
-        guard data.count <= DownloadPolicy.maximumHTMLBytes, let html = String(data: data, encoding: .utf8),
-              let script = html.range(of: #"(?is)<script\b[^>]*>\s*window\.__sc_hydration\s*=\s*\[.*?</script\s*>"#,
+        guard data.count <= DownloadPolicy.maximumHTMLBytes, let html = String(data: data, encoding: .utf8) else {
+            return Page(url: url, title: nil, cover: nil, trackID: nil, playbackDuration: nil)
+        }
+        let head = html.range(of: "</head", options: .caseInsensitive).map { String(html[..<$0.lowerBound]) } ?? html
+        let metadata = MediaDiscovery.openGraphMetadata(in: head, properties: ["og:url", "og:title", "og:image", "og:image:secure_url"])
+        let canonical = metadata["og:url"].flatMap { URL(string: $0) }.flatMap(canonicalPage)
+        let track = hydratedTrack(in: html, at: url)
+        let title = track?.title ?? (canonical?.path == url.path ? metadata["og:title"] : nil)
+        let cover = canonical?.path == url.path ? artworkURL(metadata["og:image:secure_url"]) ?? artworkURL(metadata["og:image"]) : nil
+        let duration = track.flatMap { publicPlaybackDuration(sharing: $0.sharing, streamable: $0.streamable,
+            policy: $0.policy, access: $0.access, duration: $0.duration, fullDuration: $0.fullDuration) }
+        return Page(url: url, title: title.map { DownloadPolicy.cleanTitle($0, fallback: "") }.flatMap { $0.isEmpty ? nil : $0 },
+                    cover: cover ?? artworkURL(track?.artwork), trackID: track?.id.flatMap { $0 > 0 ? String($0) : nil },
+                    playbackDuration: duration)
+    }
+
+    private static func hydratedTrack(in html: String, at url: URL) -> Track? {
+        guard let script = html.range(of: #"(?is)<script\b[^>]*>\s*window\.__sc_hydration\s*=\s*\[.*?</script\s*>"#,
                                       options: .regularExpression),
               let marker = html[script].range(of: "window.__sc_hydration", options: .caseInsensitive),
               let start = html[marker.upperBound..<script.upperBound].firstIndex(of: "["),
               let end = html[script].lastIndex(of: "]"), start <= end,
               let entries = try? JSONDecoder().decode([HydrationEntry].self, from: Data(html[start...end].utf8)) else {
-            return unknown
+            return nil
         }
         let matching = entries.compactMap(\.track).filter { track in
             guard let permalink = URL(string: track.permalink), let candidate = canonicalPage(permalink) else { return false }
             return candidate.path == url.path
         }
-        guard matching.count == 1, let track = matching.first else { return unknown }
-        let availability = Availability(downloadable: track.downloadable, hasDownloadsLeft: track.hasDownloadsLeft)
-        let title = track.title.map { DownloadPolicy.cleanTitle($0, fallback: "") }.flatMap { $0.isEmpty ? nil : $0 }
-        let duration = publicPlaybackDuration(sharing: track.sharing, streamable: track.streamable,
-            policy: track.policy, access: track.access, duration: track.duration, fullDuration: track.fullDuration)
-        return Page(url: url, title: title, cover: artworkURL(track.artwork), availability: availability,
-                    playbackDuration: duration)
+        return matching.count == 1 ? matching.first : nil
     }
 
     private struct HydrationEntry: Decodable {
@@ -109,10 +96,9 @@ enum SoundCloudTrack {
 
     private struct Track: Decodable {
         let permalink: String
+        let id: Int64?
         let title: String?
         let artwork: String?
-        let downloadable: Bool?
-        let hasDownloadsLeft: Bool?
         let sharing: String?
         let streamable: Bool?
         let policy: String?
@@ -122,10 +108,8 @@ enum SoundCloudTrack {
 
         private enum CodingKeys: String, CodingKey {
             case permalink = "permalink_url"
-            case title
+            case id, title
             case artwork = "artwork_url"
-            case downloadable
-            case hasDownloadsLeft = "has_downloads_left"
             case sharing, streamable, policy, access, duration
             case fullDuration = "full_duration"
         }
@@ -133,9 +117,12 @@ enum SoundCloudTrack {
 
     static func publicPlaybackDuration(sharing: String?, streamable: Bool?, policy: String?, access: String?,
                                        duration: Double?, fullDuration: Double?) -> Double? {
-        guard sharing == "public", streamable == true, policy == nil || policy == "ALLOW",
-              access == nil || access == "playable", let fullDuration, fullDuration.isFinite else { return nil }
-        let seconds = fullDuration / 1_000
+        let playablePolicy = policy == "ALLOW" || policy == "MONETIZE"
+        guard sharing == "public", streamable != false,
+              policy == nil || playablePolicy, access == nil || access == "playable" else { return nil }
+        let fullLength = fullDuration ?? (playablePolicy || access == "playable" ? duration : nil)
+        guard let fullLength, fullLength.isFinite else { return nil }
+        let seconds = fullLength / 1_000
         guard seconds > 0, seconds <= HLSDownloadPolicy.maximumDuration,
               duration.map({ durationMatches($0 / 1_000, expected: seconds) }) ?? true else { return nil }
         return seconds
@@ -163,19 +150,6 @@ enum SoundCloudTrack {
     static func trustedPage(_ url: URL) -> Bool {
         guard let host = secureHost(url) else { return false }
         return host == "soundcloud.com" || host.hasSuffix(".soundcloud.com") || shortHosts.contains(host)
-    }
-
-    static func trustedDownloadHost(_ url: URL) -> Bool {
-        guard let host = secureHost(url) else { return false }
-        return host == "soundcloud.com" || host.hasSuffix(".soundcloud.com") || host.hasSuffix(".sndcdn.com")
-    }
-
-    static func isOriginalDownload(_ response: HTTPURLResponse, downloadLink: Bool) -> Bool {
-        let attachment = response.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment") == true
-        guard let url = response.url, trustedDownloadHost(url), response.statusCode == 200,
-              downloadLink || attachment else { return false }
-        let mime = DownloadPolicy.mime(response.mimeType)
-        return mime.hasPrefix("audio/") || mime == "application/octet-stream" || mime == "application/ogg"
     }
 
     static func artworkURL(_ raw: String?) -> URL? {

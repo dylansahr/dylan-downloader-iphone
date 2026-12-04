@@ -866,11 +866,7 @@ enum MediaDiscovery {
 
     static func facebookPhotoOpenGraph(in html: String, for page: URL) -> MediaCandidate? {
         guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes, let id = FacebookPostDiscovery.photoID(for: page) else { return nil }
-        var metadata: [String: String] = [:]
-        for tag in matches(pattern: "(?is)<meta\\b([^>]*)>", in: html) {
-            let attrs = htmlAttributes(capture(tag, 1, in: html) ?? "")
-            if let key = attrs["property"]?.lowercased(), let value = attrs["content"] { metadata[key] = value }
-        }
+        let metadata = openGraphMetadata(in: html, properties: ["og:url", "og:image"])
         if let canonical = metadata["og:url"] {
             guard let url = resolve(canonical, relativeTo: page), FacebookPostDiscovery.photoID(for: url) == id else { return nil }
         }
@@ -880,6 +876,17 @@ enum MediaDiscovery {
               !url.path.hasPrefix("/rsrc.php"),
               kind(for: url) != .video, kind(for: url) != .stream else { return nil }
         return MediaCandidate(url: url, title: "Facebook photo", kind: .image, sourcePageURL: page)
+    }
+
+    static func openGraphMetadata(in html: String, properties: Set<String>) -> [String: String] {
+        var metadata: [String: String] = [:]
+        for tag in matches(pattern: "(?is)<meta\\b([^>]*)>", in: html) {
+            let attrs = htmlAttributes(capture(tag, 1, in: html) ?? "")
+            if let key = attrs["property"]?.lowercased(), properties.contains(key), let value = attrs["content"] {
+                metadata[key] = value
+            }
+        }
+        return metadata
     }
 
     static func xVideosID(for url: URL) -> String? {
