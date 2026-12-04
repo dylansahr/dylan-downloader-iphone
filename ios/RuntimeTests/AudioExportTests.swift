@@ -1,64 +1,8 @@
 import AVFoundation
-import UIKit
-import WebKit
 import XCTest
 @testable import DylanDownloader
 
 final class AudioExportTests: XCTestCase {
-    @MainActor
-    func testSoundCloudObservesTheSelectedPlayersResponseWithoutAMediaElement() async throws {
-        let page = URL(string: "https://soundcloud.com/artist/track")!
-        let stream = "https://playback.media-streaming.soundcloud.cloud/track/aac_160k/playlist.m3u8?Policy=f%2B1"
-        let configuration = SoundCloudDownloadViewController.playerConfiguration()
-        let scripts = configuration.userContentController.userScripts
-        configuration.userContentController.removeAllUserScripts()
-        configuration.userContentController.addUserScript(WKUserScript(source: """
-            window.fetch = async () => new Response(JSON.stringify({url: "\(stream)"}), {
-                headers: {'Content-Type': 'application/json'}
-            });
-            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        for script in scripts { configuration.userContentController.addUserScript(script) }
-        let browser = WKWebView(frame: .zero, configuration: configuration)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let previous = scene.windows.first { $0.isKeyWindow }
-        let window = UIWindow(windowScene: scene)
-        let controller = UIViewController()
-        controller.view = browser
-        window.frame = scene.coordinateSpace.bounds
-        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
-        window.rootViewController = controller
-        window.makeKeyAndVisible()
-        window.layoutIfNeeded()
-        defer {
-            browser.stopLoading()
-            window.isHidden = true
-            window.rootViewController = nil
-            previous?.makeKey()
-        }
-        browser.loadHTMLString("""
-            <html><body><script>
-              window.__sc_hydration = [{hydratable:'sound',data:{id:42,permalink_url:'\(page)',
-                sharing:'public',streamable:true,policy:'ALLOW',duration:262000}}];
-              window.fetch('https://api-v2.soundcloud.com/media/soundcloud:tracks:42/example/stream/hls');
-            </script></body></html>
-            """, baseURL: page)
-        let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline {
-            if let data = await SoundCloudDownloadViewController.evaluate("window.kimikoSoundCloudPlayback?.()",
-                in: browser) as? [String: Any],
-               let source = SoundCloudDownloadViewController.playbackSource(data, page: page, trackPage: nil) {
-                XCTAssertEqual(source.url.absoluteString, stream)
-                XCTAssertEqual(source.duration, 262)
-                XCTAssertNil(data["playingDuration"] as? Double)
-                let different = URL(string: "https://soundcloud.com/artist/other")!
-                XCTAssertNil(SoundCloudDownloadViewController.playbackSource(data, page: different, trackPage: nil))
-                return
-            }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        XCTFail("WebKit did not report the exact track's playback URL.")
-    }
-
     func testAudioFormatsProduceTheirOwnContainersAndOriginalIsByteIdentical() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DylanAudioFixture-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

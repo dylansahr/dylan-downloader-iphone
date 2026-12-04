@@ -50,6 +50,52 @@ final class BrowserRuntimeRegressionTests: XCTestCase {
     }
 
     @MainActor
+    func testSoundCloudObservesTheSelectedPlayersResponseWithoutAMediaElement() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .fixture)
+        defer { browser.close() }
+        let page = URL(string: "https://soundcloud.com/artist/track")!
+        let stream = "https://playback.media-streaming.soundcloud.cloud/track/aac_160k/playlist.m3u8?Policy=f%2B1"
+        browser.webView.loadHTMLString("""
+            <!doctype html><html><body><main>SoundCloud playback fixture</main><script>
+              window.fetch = async () => new Response(JSON.stringify({url: "\(stream)"}), {
+                headers: {'Content-Type': 'application/json'}
+              });
+              window.__sc_hydration = [{hydratable:'sound',data:{id:42,permalink_url:'\(page)',
+                sharing:'public',streamable:true,policy:'ALLOW',duration:262000}}];
+            </script></body></html>
+            """, baseURL: page)
+        let committed = await browser.waitUntil(timeout: 30) {
+            browser.recorder.commits > 0 && !browser.webView.isLoading
+        }
+        guard committed else {
+            return XCTFail("The local SoundCloud document did not finish loading.")
+        }
+        let installed = try await browser.evaluate(SoundCloudDownloadViewController.observePlayback
+            + "\ntypeof window.kimikoSoundCloudPlayback === 'function'") as? Bool
+        XCTAssertEqual(installed, true)
+        _ = try await browser.evaluate("""
+            window.fetch('https://api-v2.soundcloud.com/media/soundcloud:tracks:42/example/stream/hls');
+            true;
+            """)
+
+        let deadline = Date().addingTimeInterval(5)
+        repeat {
+            let result = try await browser.evaluate("window.kimikoSoundCloudPlayback()")
+            if let data = result as? [String: Any],
+               let source = SoundCloudDownloadViewController.playbackSource(data, page: page, trackPage: nil) {
+                XCTAssertEqual(source.url.absoluteString, stream)
+                XCTAssertEqual(source.duration, 262)
+                XCTAssertNil(data["playingDuration"] as? Double)
+                let different = URL(string: "https://soundcloud.com/artist/other")!
+                XCTAssertNil(SoundCloudDownloadViewController.playbackSource(data, page: different, trackPage: nil))
+                return
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        } while Date() < deadline
+        XCTFail("WebKit did not report the exact track's playback URL.")
+    }
+
+    @MainActor
     func testUnsupportedNavigationKeepsTheAlreadyRenderedDocument() async throws {
         let browser = try await RuntimeBrowser.make(mode: .fixture)
         defer { browser.close() }
@@ -435,24 +481,9 @@ final class BrowserLiveProbeTests: XCTestCase {
         let track = URL(string: "https://soundcloud.com/faded_boo/shadow-team-this-machine")!
         let lookup = Task { try? await MediaDiscovery.inspectSoundCloud(track) }
         defer { lookup.cancel() }
-        let configuration = SoundCloudDownloadViewController.playerConfiguration()
-        configuration.mediaTypesRequiringUserActionForPlayback = []
-        let browser = WKWebView(frame: .zero, configuration: configuration)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let previous = scene.windows.first { $0.isKeyWindow }
-        let window = UIWindow(windowScene: scene)
-        let controller = UIViewController()
-        controller.view = browser
-        window.frame = scene.coordinateSpace.bounds
-        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
-        window.rootViewController = controller
-        window.makeKeyAndVisible()
-        defer {
-            browser.stopLoading()
-            window.isHidden = true
-            window.rootViewController = nil
-            previous?.makeKey()
-        }
+        let hosted = try await RuntimeBrowser.make(mode: .soundCloudPlayback)
+        defer { hosted.close() }
+        let browser = hosted.webView
         browser.load(URLRequest(url: track))
         let publicPage = await lookup.value
         let coverCheck = Task {
@@ -549,7 +580,7 @@ final class BrowserLiveProbeTests: XCTestCase {
 
 @MainActor
 private final class RuntimeBrowser {
-    enum Mode: String { case production, fixture, legacyTransport }
+    enum Mode: String { case production, fixture, legacyTransport, soundCloudPlayback }
     let mode: Mode
     let model: MediaBrowserModel?
     let webView: WKWebView
@@ -576,7 +607,13 @@ private final class RuntimeBrowser {
         }
         previousKeyWindow = scene.windows.first(where: { $0.isKeyWindow })
         let controller: UIViewController
-        if mode == .legacyTransport {
+        if mode == .soundCloudPlayback {
+            model = nil
+            let configuration = SoundCloudDownloadViewController.playerConfiguration()
+            configuration.mediaTypesRequiringUserActionForPlayback = []
+            webView = WKWebView(frame: .zero, configuration: configuration)
+            controller = UIViewController()
+        } else if mode == .legacyTransport {
             model = nil
             let configuration = WKWebViewConfiguration()
             // This probe compares the old UA transport. Its temporary store

@@ -229,7 +229,7 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
         return (single, expected)
     }
 
-    private static let observePlayback = #"""
+    static let observePlayback = #"""
         (() => {
             const pages = new Set(['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com']);
             if (location.protocol !== 'https:' || !pages.has(location.hostname)) return;
