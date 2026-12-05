@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 import WebKit
 import UniformTypeIdentifiers
+import AVFoundation
 @testable import DylanDownloader
 
 // Hosted simulator tests. The runner creates a disposable simulator; these
@@ -568,6 +569,80 @@ final class BrowserLiveProbeTests: XCTestCase {
             "standaloneCoverSaved": await coverCheck.value, "pressedPlay": attemptedPlay,
             "observedPlayback": played, "playbackResponses": observedSources, "transfer": transfer
         ], name: "soundcloud-reported-playback", to: self)
+    }
+
+    func test05ReportsLiveYouTubeVideoAndAudio() async throws {
+        let requested = URL(string: "https://youtu.be/H-suhWQppog")!
+        let publicSample = URL(string: "https://youtu.be/jNQXAC9IVRw")!
+        let original = await Self.probeYouTube(requested)
+        var report: [String: Any] = ["fixtureOnly": false, "outcome": original.outcome,
+                                     "reportedVideo": original.fields]
+        if ["unavailable", "unsupportedPlayback", "playerStreamOnly", "playerProcessingRequired",
+            "pageAccessDenied", "mobileFileUnavailable", "fileAccessDenied"].contains(original.outcome) {
+            let sample = await Self.probeYouTube(publicSample)
+            report["publicSample"] = sample.fields
+            report["outcome"] = sample.outcome
+        }
+        RuntimeReport.attach(report, name: "youtube-live-audio-video", to: self)
+    }
+
+    private struct YouTubeProbe: Sendable {
+        let outcome: String
+        var bytes: Int64 = 0
+        var videoTracks = 0
+        var audioTracks = 0
+        var seconds: Double = 0
+
+        var fields: [String: Any] {
+            ["outcome": outcome, "bytes": bytes, "videoTracks": videoTracks,
+             "audioTracks": audioTracks, "seconds": seconds]
+        }
+    }
+
+    private static func probeYouTube(_ url: URL) async -> YouTubeProbe {
+        await withTaskGroup(of: YouTubeProbe.self) { group in
+            group.addTask {
+                do {
+                    let page = try await SharedLinkDiscovery.inspect(url)
+                    guard let candidate = page.candidates.first(where: \.isDownloadable) else {
+                        return YouTubeProbe(outcome: "no-file")
+                    }
+                    let (events, delivery) = AsyncStream<Result<SafariDownloadedFile, Error>>.makeStream()
+                    let transfer = try SafariDownloadTransfer(candidate: candidate, progress: { _, _ in },
+                                                               completion: { result in
+                        delivery.yield(result)
+                        delivery.finish()
+                    })
+                    defer { transfer.cleanup() }
+                    transfer.start()
+                    guard let event = await events.first(where: { _ in true }) else {
+                        return YouTubeProbe(outcome: "cancelled")
+                    }
+                    let file = try event.get()
+                    let asset = AVURLAsset(url: file.url)
+                    let video = try await asset.loadTracks(withMediaType: .video)
+                    let audio = try await asset.loadTracks(withMediaType: .audio)
+                    let duration = try await asset.load(.duration).seconds
+                    let seconds = duration.isFinite ? duration : 0
+                    let valid = file.byteCount > 0 && !video.isEmpty && !audio.isEmpty && seconds > 0
+                    return YouTubeProbe(outcome: valid ? "video-and-audio-verified" : "incomplete-file",
+                                        bytes: file.byteCount, videoTracks: video.count,
+                                        audioTracks: audio.count, seconds: seconds)
+                } catch let error as YouTubeDiscoveryError {
+                    return YouTubeProbe(outcome: String(describing: error))
+                } catch {
+                    let failure = error as NSError
+                    return YouTubeProbe(outcome: "transfer-or-network-error-\(failure.code)")
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(36))
+                return YouTubeProbe(outcome: "timed-out")
+            }
+            let first = await group.next() ?? YouTubeProbe(outcome: "no-result")
+            group.cancelAll()
+            return first
+        }
     }
 
     @MainActor

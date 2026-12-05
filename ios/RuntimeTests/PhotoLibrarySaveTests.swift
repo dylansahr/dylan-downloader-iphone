@@ -65,7 +65,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
     }
 
     @MainActor
-    func testYouTubeAppShareSavesTheCheckedMobileMP4WithAudio() async throws {
+    func testYouTubeAppShareSavesTheCheckedMobileMP4WithAudioAfterAnEmptyWatchPage() async throws {
         try await requireFixtureLibraryAccess()
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }
@@ -87,7 +87,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
             ])
             return Data("<script>var ytInitialPlayerResponse = \(String(decoding: json, as: UTF8.self));</script>".utf8)
         }
-        let desktopPage = try player(["serverAbrStreamingUrl": address + "&sabr=1"])
+        let desktopPage = Data("<html><body>Watch page without a player response</body></html>".utf8)
         let availableFormat: [String: Any] = [
             "url": remote.absoluteString, "contentLength": String(original.count), "width": 160, "height": 90,
             "mimeType": "video/mp4; codecs=\"avc1.42001e, mp4a.40.2\"",
@@ -126,6 +126,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(done.configuration?.title, "Done")
         XCTAssertEqual(ending.completions, 1)
+        XCTAssertTrue(ending.returnedItems.isEmpty, "The native share invocation should not receive Safari finalization output.")
         let saved = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
         let (asset, _, returned) = try await readOriginal(saved, type: .video, directory: fixture.directory)
         XCTAssertEqual(asset.mediaType, .video)

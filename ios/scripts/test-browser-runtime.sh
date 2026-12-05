@@ -379,7 +379,8 @@ expected = {
     'photos-fixture-authorization',
 }
 if scheme == 'BrowserRuntimeDiagnostics':
-    expected |= {'legacy-default-wk-x-baseline', 'production-https-control', 'production-reported-x-post', 'share-browser-live-x'}
+    expected |= {'legacy-default-wk-x-baseline', 'production-https-control', 'production-reported-x-post',
+                 'share-browser-live-x', 'youtube-live-audio-video'}
 missing = sorted(expected - {r['label'] for r in reports})
 driver_status = status if status else (1 if missing else 0)
 test_summary = None

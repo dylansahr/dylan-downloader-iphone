@@ -38,6 +38,7 @@ enum YouTubeDiscovery {
         "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"
     ]
     private static let mobileFormatLimit = 3
+    private struct MissingPlayerResponse: Error {}
 
     private struct ParsedVideo {
         let page: PageMediaResult
@@ -107,6 +108,9 @@ enum YouTubeDiscovery {
                     where [.playerStreamOnly, .playerProcessingRequired, .responseTooLarge].contains(error) {
             desktop = nil
             desktopError = error
+        } catch is MissingPlayerResponse {
+            desktop = nil
+            desktopError = .unavailable
         }
 
         do {
@@ -136,6 +140,8 @@ enum YouTubeDiscovery {
         let parsed: ParsedVideo
         do {
             parsed = try parse(in: data, for: url, mobilePage: mobilePage)
+        } catch is MissingPlayerResponse {
+            throw originalError ?? YouTubeDiscoveryError.unavailable
         } catch let error as YouTubeDiscoveryError where [.playerStreamOnly, .playerProcessingRequired, .unsupportedPlayback].contains(error) {
             throw originalError ?? error
         }
@@ -193,7 +199,8 @@ enum YouTubeDiscovery {
     }
 
     static func result(in data: Data, for pageURL: URL) throws -> PageMediaResult {
-        try parse(in: data, for: pageURL, mobilePage: nil).page
+        do { return try parse(in: data, for: pageURL, mobilePage: nil).page }
+        catch is MissingPlayerResponse { throw YouTubeDiscoveryError.unavailable }
     }
 
     private static func parse(in data: Data, for pageURL: URL, mobilePage: URL?) throws -> ParsedVideo {
@@ -201,6 +208,7 @@ enum YouTubeDiscovery {
         guard data.count <= maximumResponseBytes else { throw YouTubeDiscoveryError.responseTooLarge }
         guard let html = String(data: data, encoding: .utf8) else { throw YouTubeDiscoveryError.unavailable }
         let responses = try playerResponses(in: html)
+        guard !responses.isEmpty else { throw MissingPlayerResponse() }
         // A public page can contain ads and recommendations. Their player
         // objects cannot substitute for this exact video's response.
         let matching = responses.filter { ($0["videoDetails"] as? [String: Any])?["videoId"] as? String == requestedID }
@@ -588,14 +596,14 @@ enum YouTubeDiscovery {
 
 enum YouTubeDiscoveryError: LocalizedError, Equatable {
     case chooseVideo, unavailable, signInRequired, verificationRequired, playerStreamOnly
-    case unsupportedPlayback, playerProcessingRequired, fileAccessDenied, mobileFileUnavailable, responseTooLarge, rateLimited
+    case unsupportedPlayback, playerProcessingRequired, pageAccessDenied, fileAccessDenied, mobileFileUnavailable, responseTooLarge, rateLimited
 
     var errorDescription: String? {
         switch self {
         case .chooseVideo:
             return "Share one YouTube video link, such as a watch, Shorts or youtu.be link. A channel, playlist alone or search page does not select one video."
         case .unavailable:
-            return "YouTube did not return a usable public response for this exact video. Sharing a link does not include your YouTube app session."
+            return "YouTube did not return a usable public player response for this video."
         case .signInRequired:
             return "YouTube requires sign-in to play this video."
         case .verificationRequired:
@@ -606,6 +614,8 @@ enum YouTubeDiscoveryError: LocalizedError, Equatable {
             return "This YouTube video uses an unsupported playback format."
         case .playerProcessingRequired:
             return "YouTube requires its player to prepare this video’s links."
+        case .pageAccessDenied:
+            return "YouTube refused the public request for this video page (HTTP 403)."
         case .fileAccessDenied:
             return "YouTube refused a video or audio file request. Kimiko couldn’t download a complete copy with sound."
         case .mobileFileUnavailable:
@@ -693,7 +703,10 @@ private final class YouTubePageLoader: NSObject, URLSessionDataDelegate, @unchec
         if response.statusCode == 429 {
             completionHandler(.cancel); finish(.failure(YouTubeDiscoveryError.rateLimited)); return
         }
-        if response.statusCode == 401 || response.statusCode == 403 {
+        if response.statusCode == 403 {
+            completionHandler(.cancel); finish(.failure(YouTubeDiscoveryError.pageAccessDenied)); return
+        }
+        if response.statusCode == 401 {
             completionHandler(.cancel); finish(.failure(YouTubeDiscoveryError.signInRequired)); return
         }
         guard response.statusCode == 200, ["text/html", "application/xhtml+xml"].contains(DownloadPolicy.mime(response.mimeType)) else {

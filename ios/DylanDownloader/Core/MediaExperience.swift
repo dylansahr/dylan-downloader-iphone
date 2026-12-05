@@ -39,14 +39,15 @@ extension MediaCandidate {
     var animationFileFormat: String { canAssembleVideo ? "MP4" : formatLabel }
     var originalSaveTitle: String {
         if pixivAnimation != nil { return "Create GIF and save to Photos" }
-        return isVideoAnimation ? "Save original animation (\(animationFileFormat))" : "Save to Photos"
+        return isVideoAnimation ? "Save video to Photos" : "Save to Photos"
     }
     var defaultSaveTitle: String { savesAsGIFByDefault ? "Save GIF" : originalSaveTitle }
     var gifSaveTitle: String { pixivAnimation != nil ? "Create GIF" : (isVideoAnimation ? "Save as GIF" : "Convert video to GIF · no audio") }
-    var combinedGIFSaveTitle: String { isVideoAnimation ? "Save \(animationFileFormat) + GIF" : "Save video + GIF" }
+    var combinedGIFSaveTitle: String { "Save video + GIF" }
     var choiceSubtitle: String {
         if let animation = pixivAnimation { return "\(animation.frames.count) frames · GIF conversion" }
-        if RedditPostDiscovery.canDownloadVideo(self) { return isVideoAnimation ? "MP4 animation" : "Video · MP4" }
+        if savesAsGIFByDefault { return quality?.compactLabel ?? "Original quality" }
+        if RedditPostDiscovery.canDownloadVideo(self) { return "Video · MP4" }
         if HLSDownloadPolicy.source(for: self) == .xVideos {
             let resolution = quality?.compactLabel ?? "Stream"
             return resolution + (canAssembleVideo ? " · MP4 stream" : " · Stream unavailable to save")
@@ -55,8 +56,7 @@ extension MediaCandidate {
         if sourcePageURL.flatMap({ JoyReactorPostDiscovery.postID(for: $0) }) != nil {
             return quality?.compactLabel ?? "Source file from this post"
         }
-        let qualityText = quality?.compactLabel ?? "Original quality"
-        return isVideoAnimation ? "\(animationFileFormat) animation · \(qualityText)" : qualityText
+        return quality?.compactLabel ?? "Original quality"
     }
     /// A cover is an optional second asset, never evidence that a video exists.
     var coverCandidate: MediaCandidate? {
@@ -102,30 +102,63 @@ actor XPostResponseCache {
 }
 
 enum DownloadDiagnostics {
-    static func report(candidate: MediaCandidate?, sourceURL: URL? = nil, stage: String, bytes: Int64 = 0, error: String? = nil, page: PageMediaResult? = nil) -> String {
+    struct Timeline {
+        private let start = ProcessInfo.processInfo.systemUptime
+        private var events: [String] = []
+
+        mutating func record(_ event: String) {
+            let milliseconds = Int(max(0, ProcessInfo.processInfo.systemUptime - start) * 1_000)
+            if events.count == 24 { events.removeFirst() }
+            events.append("  +\(milliseconds) ms  \(event)")
+        }
+
+        var summary: String { events.isEmpty ? "" : "Stage timings:\n" + events.joined(separator: "\n") + "\n" }
+    }
+
+    static func report(candidate: MediaCandidate?, sourceURL: URL? = nil, stage: String, bytes: Int64 = 0,
+                       expectedBytes: Int64? = nil, status: String? = nil, error: String? = nil,
+                       page: PageMediaResult? = nil, timeline: Timeline? = nil) -> String {
         let info = Bundle.main.infoDictionary ?? [:]
         let version = info["CFBundleShortVersionString"] as? String ?? "development"
         let build = info["CFBundleVersion"] as? String ?? "unknown"
-        let cleanError = (error ?? "None").replacingOccurrences(of: #"(?i)(?:https?://|file://)\S+"#,
-                                                                 with: "[link removed]", options: .regularExpression)
+        func summary(_ message: String) -> String {
+            let patterns = [#"(?i)\b[a-z][a-z0-9+.-]*://\S+"#,
+                            #"(?i)\b(?:cookie|authorization|session|signature|token|password|secret)\s*[:=].*"#]
+            let redacted = patterns.reduce(message) { value, pattern in
+                value.replacingOccurrences(of: pattern, with: "[redacted]", options: .regularExpression)
+            }
+            return String(redacted.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(1_500))
+        }
+        let saveFormat = candidate.map { $0.savesAsGIFByDefault ? "GIF" : $0.animationFileFormat } ?? "No file selected"
+        let statusLine = status.map { "Status: \(summary($0))\n" } ?? ""
+        let byteLine = expectedBytes.flatMap { $0 > 0 ? " of \($0)" : nil } ?? ""
+        let pageHost = (sourceURL?.host ?? candidate?.sourcePageURL?.host).map { "Page host: \($0)\n" } ?? ""
         let observed = page.map { value in
             let blobs = value.candidates.filter { $0.url.scheme == "blob" }.count
             let hls = value.candidates.filter { HLSDownloadPolicy.canDownload($0) }.count
-            let files = value.candidates.filter { $0.kind == .video }.count
+            let files = value.candidates.filter { $0.kind == .video && !$0.isAnimation }.count
+            let animations = value.candidates.filter(\.savesAsGIFByDefault).count
+            let photos = value.candidates.filter { $0.kind == .image && !$0.savesAsGIFByDefault }.count
             let evidence = value.xDiscovery.map { info in
                 "Resource metadata: \(info.resourceAPI); entries=\(info.resourceEntries); master-playlists=\(info.resourceMasters)\n" +
                 "Player posters: video=\(info.videoPosters), container=\(info.containerPosters), missing=\(info.missingPosters), ambiguous=\(info.ambiguousPosters)\n" +
                 "Video helper: \(info.captureState); master-playlists=\(info.captureMasters)\n"
             } ?? "Resource metadata: not reported by page scanner\n"
             return evidence + "Players detected: \(value.xVideoCount)\nPlayer source state: \(value.xVideoState?.rawValue ?? "unknown")\n" +
-                "Observed sources: browser-only=\(blobs), supported-HLS=\(hls), video-files=\(files)\n"
+                "Observed sources: browser-only=\(blobs), supported-HLS=\(hls), videos=\(files), GIF choices=\(animations), photos=\(photos)\n"
         } ?? ""
+        let transfer: String
+        if candidate?.pixivAnimation != nil { transfer = "Animate frame archive" }
+        else if candidate?.youTubeTracks != nil { transfer = "Download video and audio tracks, then join them" }
+        else if let candidate, HLSDownloadPolicy.canDownload(candidate) { transfer = "Assemble HLS" }
+        else { transfer = candidate == nil ? "Lookup" : "Download source file" }
         return "Kimiko’s Downloader \(version) (\(build))\nStage: \(stage)\n" +
+            statusLine + pageHost +
             "Source host: \(candidate?.url.host ?? sourceURL?.host ?? "not available")\n" +
-            "Format: \(candidate?.formatLabel ?? "unknown")\n" +
+            "Default save format: \(saveFormat)\nSource file format: \(candidate?.formatLabel ?? "unknown")\n" +
             "Animation: \(candidate.map { $0.isAnimation ? "yes" : "no" } ?? "unknown")\n" +
-            "Transfer: \(candidate.map { $0.pixivAnimation != nil ? "Ugoira frames → GIF" : (HLSDownloadPolicy.canDownload($0) ? "HLS passthrough" : "original file") } ?? "lookup")\n" +
-            observed + "Bytes received: \(max(0, bytes))\nError: \(String(cleanError.prefix(1500)))\n" +
+            "Transfer: \(transfer)\n" + observed + "Bytes received: \(max(0, bytes))\(byteLine)\n" +
+            "Error: \(error.map(summary) ?? "None")\n" + (timeline?.summary ?? "") +
             "Full URLs, cookies, credentials and page content are not included."
     }
 }

@@ -57,6 +57,45 @@ struct ContentView: View {
 }
 
 @MainActor
+private struct LinkPasteControl: UIViewRepresentable {
+    let enabled: Bool
+    let onPaste: ([NSItemProvider]) -> Void
+
+    func makeCoordinator() -> PasteTarget { PasteTarget(onPaste: onPaste) }
+
+    func makeUIView(context: Context) -> UIPasteControl {
+        let configuration = UIPasteControl.Configuration()
+        configuration.baseBackgroundColor = UIColor(DDTheme.mint.opacity(0.6))
+        configuration.baseForegroundColor = .white
+        configuration.cornerStyle = .capsule
+        configuration.displayMode = .iconAndLabel
+        let control = UIPasteControl(configuration: configuration)
+        control.target = context.coordinator
+        control.accessibilityIdentifier = "MainPasteLink"
+        return control
+    }
+
+    func updateUIView(_ control: UIPasteControl, context: Context) {
+        context.coordinator.onPaste = onPaste
+        control.isUserInteractionEnabled = enabled
+    }
+
+    final class PasteTarget: UIResponder {
+        var onPaste: ([NSItemProvider]) -> Void
+
+        init(onPaste: @escaping ([NSItemProvider]) -> Void) {
+            self.onPaste = onPaste
+            super.init()
+            pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
+                UTType.url.identifier, UTType.plainText.identifier, UTType.text.identifier
+            ])
+        }
+
+        override func paste(itemProviders: [NSItemProvider]) { onPaste(itemProviders) }
+    }
+}
+
+@MainActor
 private struct AddLinkView: View {
     @EnvironmentObject private var downloads: DownloadStore
     let openBrowser: (URL?) -> Void
@@ -74,6 +113,7 @@ private struct AddLinkView: View {
     @State private var audioSheet: AudioSheetRequest?
     @State private var pasteTask: Task<Void, Never>?
     @State private var isPasting = false
+    @State private var lookupTimeline = DownloadDiagnostics.Timeline()
     @State private var recentJobIDs: Set<UUID> = []
     @FocusState private var linkFocused: Bool
 
@@ -133,11 +173,7 @@ private struct AddLinkView: View {
                     }
                 }
                 if let errorMessage {
-                    DDNotice(message: "Couldn’t find a downloadable source.")
-                    DisclosureGroup("Details") {
-                        Text(errorMessage).font(.footnote)
-                        Button("Copy diagnostics") { UIPasteboard.general.string = DownloadDiagnostics.report(candidate: candidates.first, sourceURL: inspectedURL, stage: "lookup", error: errorMessage) }
-                    }
+                    DDNotice(message: errorMessage)
                     if failedXPostURL != nil {
                         Button { openBrowser(failedXPostURL) } label: {
                             Label("Open post in browser", systemImage: "globe")
@@ -169,8 +205,17 @@ private struct AddLinkView: View {
                 } else if didInspect && errorMessage == nil {
                     noSources
                 }
-
-
+                if isInspecting || isPasting || didInspect || errorMessage != nil {
+                    DisclosureGroup("Details") {
+                        Button("Copy diagnostics") {
+                            UIPasteboard.general.string = DownloadDiagnostics.report(candidate: selectedCandidates.first,
+                                sourceURL: inspectedURL, stage: isPasting ? "Paste" : "Link lookup",
+                                status: isPasting ? "Reading the copied link" :
+                                    (isInspecting ? "Checking this link" : (didInspect ? "Found \(candidates.count) choices" : nil)),
+                                error: errorMessage, timeline: lookupTimeline)
+                        }
+                    }
+                }
 
             }
             .padding(20)
@@ -201,7 +246,7 @@ private struct AddLinkView: View {
             guard oldValue != newValue, !isInspecting else { return }
             resetResults()
         }
-        .onDisappear { cancelInspection(); pasteTask?.cancel(); isPasting = false }
+        .onDisappear { cancelInspection(); pasteTask?.cancel() }
     }
 
     private var linkForm: some View {
@@ -210,27 +255,9 @@ private struct AddLinkView: View {
                 HStack {
                     Label("Your link", systemImage: "link").font(.headline)
                     Spacer()
-                    PasteButton(supportedContentTypes: [.url, .plainText, .text]) { providers in
-                        let previousLink = link
-                        pasteTask?.cancel()
-                        isPasting = true
-                        pasteTask = Task { @MainActor in
-                            defer { isPasting = false }
-                            do {
-                                let url = try await SharedBrowserInput.pastedLink(from: providers)
-                                guard !Task.isCancelled, link == previousLink else { return }
-                                link = url.absoluteString
-                                errorMessage = nil
-                            } catch {
-                                guard !Task.isCancelled, link == previousLink else { return }
-                                errorMessage = "Copy one complete link, then tap Paste again."
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("MainPasteLink")
-                    .buttonBorderShape(.capsule)
-                    .labelStyle(.titleAndIcon)
-                    .disabled(isInspecting || isPasting)
+                    LinkPasteControl(enabled: !isInspecting && !isPasting, onPaste: pasteLink)
+                        .fixedSize()
+                        .submitScope()
                 }
                 TextField("https://…", text: $link, axis: .vertical)
                     .font(.body)
@@ -240,7 +267,7 @@ private struct AddLinkView: View {
                     .autocorrectionDisabled()
                     .submitLabel(.go)
                     .focused($linkFocused)
-                    .disabled(isInspecting)
+                    .disabled(isInspecting || isPasting)
                     .padding(15)
                     .background(DDTheme.inset, in: RoundedRectangle(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(DDTheme.line) }
@@ -303,14 +330,17 @@ private struct AddLinkView: View {
     }
 
     private func downloadLink() {
-        guard !isInspecting else { return }
-        linkFocused = false
+        guard !isInspecting, !isPasting else { return }
+        lookupTimeline = DownloadDiagnostics.Timeline()
+        lookupTimeline.record("Checking the link")
         let url: URL
         do { url = try MediaDiscovery.inputURL(link) }
         catch {
             errorMessage = error.localizedDescription
+            lookupTimeline.record("Link check failed")
             return
         }
+        linkFocused = false
         if SoundCloudTrack.accepts(url) {
             resetResults()
             audioSheet = AudioSheetRequest(track: url)
@@ -341,11 +371,37 @@ private struct AddLinkView: View {
                 // Reel/Snapchat pages can include other videos. Keep these
                 // choices unselected because filtering does not prove ownership.
                 if !requiresVideoChoice, let first = found.first(where: { $0.isDownloadable }) { selectedIDs = [first.id] }
+                lookupTimeline.record("Found \(candidates.count) choices")
                 didInspect = true
             } catch {
                 guard !Task.isCancelled, inspectionGeneration == generation,
                       inspectedURL == url, link == submittedLink else { return }
                 errorMessage = error.localizedDescription
+                lookupTimeline.record("Lookup failed")
+            }
+        }
+    }
+
+    private func pasteLink(_ providers: [NSItemProvider]) {
+        guard !isInspecting, !isPasting else { return }
+        let previousLink = link
+        isPasting = true
+        errorMessage = nil
+        linkFocused = false
+        lookupTimeline = DownloadDiagnostics.Timeline()
+        lookupTimeline.record("Reading the copied link")
+        pasteTask = Task { @MainActor in
+            defer { isPasting = false; pasteTask = nil }
+            do {
+                let url = try await SharedBrowserInput.pastedLink(from: providers)
+                guard !Task.isCancelled, link == previousLink else { return }
+                resetResults()
+                link = url.absoluteString
+                lookupTimeline.record("Link pasted")
+            } catch {
+                guard !Task.isCancelled, link == previousLink else { return }
+                errorMessage = "Copy one complete link, then tap Paste again."
+                lookupTimeline.record("No link found on the clipboard")
             }
         }
     }

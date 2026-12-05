@@ -53,6 +53,25 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         let bar = try XCTUnwrap(tabs(in: window))
         XCTAssertEqual(bar.items?.map { $0.title ?? "" }, ["Add link", "Downloads"])
         XCTAssertEqual(bar.selectedItem?.title, "Add link")
+        func pasteControl(in view: UIView) -> UIPasteControl? {
+            if let paste = view as? UIPasteControl, paste.accessibilityIdentifier == "MainPasteLink" { return paste }
+            for child in view.subviews { if let paste = pasteControl(in: child) { return paste } }
+            return nil
+        }
+        let linkToPaste = "https://on.soundcloud.com/fixture"
+        func hasPastedLink(in view: UIView) -> Bool {
+            if (view as? UITextView)?.text == linkToPaste || (view as? UITextField)?.text == linkToPaste { return true }
+            return view.subviews.contains { hasPastedLink(in: $0) }
+        }
+        let control = try XCTUnwrap(pasteControl(in: window))
+        let target = try XCTUnwrap(control.target)
+        target.paste?(itemProviders: [NSItemProvider(item: linkToPaste as NSString, typeIdentifier: UTType.plainText.identifier)])
+        while !hasPastedLink(in: window), Date() < deadline {
+            window.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(hasPastedLink(in: window), "The system Paste control should fill the link field.")
+        XCTAssertNil(window.rootViewController?.presentedViewController, "Pasting a SoundCloud link should not open its download sheet.")
         let png = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 3)).pngData { context in
             UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 2, height: 3))
         }
@@ -68,7 +87,8 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Kimiko’s\u{2002}Downloader")
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleSpokenName") as? String, "Kimiko’s Downloader")
         report("app-paste-and-navigation", ["pasteUsesDeliveredProviders": true, "pasteMatchesVisibleCopiedText": true, "mainTabs": ["Add link", "Downloads"],
-            "addTabKeptAfterSave": true, "localizedVisibleSpacePackaged": true, "physicalHomeScreenAppearanceTested": false])
+            "pasteFillsFieldWithoutOpeningDownload": true, "addTabKeptAfterSave": true,
+            "localizedVisibleSpacePackaged": true, "physicalHomeScreenAppearanceTested": false])
     }
 
     @MainActor

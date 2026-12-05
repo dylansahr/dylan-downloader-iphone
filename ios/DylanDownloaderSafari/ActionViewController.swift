@@ -96,7 +96,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let primary = UIButton(type: .system)
     private var showDetails = false
     private var detailMessage = ""
+    private var diagnosticError: String?
+    private var timeline = DownloadDiagnostics.Timeline()
     private var lastReceivedBytes: Int64 = 0
+    private var expectedTransferBytes: Int64?
     private let detailsLabel = UILabel()
     private let detailsButton = UIButton(type: .system)
     private let diagnosticsButton = UIButton(type: .system)
@@ -108,6 +111,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var checkedSizes: Set<String> = []
     private let gifButton = UIButton(type: .system)
     private let bothButton = UIButton(type: .system)
+    private let gifSlot = UIView()
+    private let bothSlot = UIView()
     private let batchButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
     private let extraActions = UIStackView()
@@ -120,6 +125,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        guard !hasFinished else { return }
         hasAppeared = true
         if presentationController?.delegate == nil { presentationController?.delegate = self }
         presentPendingPostBrowser()
@@ -173,7 +179,18 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             extraActions.addArrangedSubview(button)
         }
         extraActions.isHidden = true
-        let mainRow = UIStackView(arrangedSubviews: [primary, gifButton, bothButton])
+        // Keep the format rows' measured heights while the selection changes.
+        for (slot, button) in [(gifSlot, gifButton), (bothSlot, bothButton)] {
+            button.translatesAutoresizingMaskIntoConstraints = false
+            slot.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.topAnchor.constraint(equalTo: slot.topAnchor),
+                button.bottomAnchor.constraint(equalTo: slot.bottomAnchor),
+                button.leadingAnchor.constraint(equalTo: slot.leadingAnchor),
+                button.trailingAnchor.constraint(equalTo: slot.trailingAnchor)
+            ])
+        }
+        let mainRow = UIStackView(arrangedSubviews: [primary, gifSlot, bothSlot])
         mainRow.axis = .vertical
         mainRow.distribution = .fill
         mainRow.spacing = 8
@@ -319,6 +336,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         if let receivedLocalFileDirectory { try? FileManager.default.removeItem(at: receivedLocalFileDirectory) }
         receivedLocalFileDirectory = nil
         result = nil
+        timeline = DownloadDiagnostics.Timeline()
+        expectedTransferBytes = nil
+        lastReceivedBytes = 0
+        needsSafariFinalization = false
         selectedIndex = nil
         selectedAssetIndices = []
         hasSavedToPhotos = false
@@ -334,9 +355,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         #if DYLAN_SHARE_RUNTIME_TESTS
         items = fixtureSharedItems ?? items
         #endif
-        needsSafariFinalization = items.contains { item in
-            item.attachments?.contains { $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier) } == true
-        }
         lookup = Task { @MainActor [weak self] in
             defer {
                 if self?.lookupID == operationID {
@@ -350,6 +368,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 guard self?.hasFinished == false, self?.lookupID == operationID else { return }
                 switch input {
                 case .page(let page):
+                    self?.needsSafariFinalization = true
+                    self?.timeline.record("Read Safari page snapshot")
                     self?.inputURL = page.pageURL
                     if SoundCloudTrack.accepts(page.pageURL) { self?.openAudioTrack(page.pageURL); return }
                     self?.sharedPostURL = XPostDiscovery.isPostURL(page.pageURL) ? page.pageURL : nil
@@ -369,6 +389,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     }
                     self?.receive(recovered)
                 case .localFile(let local):
+                    self?.timeline.record("Read shared media file")
                     self?.receivedLink = false
                     self?.receivedLocalFileDirectory = local.deletingLastPathComponent()
                     self?.inputLabel.text = "Media file shared"
@@ -384,6 +405,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     self?.show(.ready, message: "Save the shared original unchanged, or choose the optional GIF conversion.")
                     self?.loadPreview()
                 case .link(let url):
+                    self?.timeline.record("Read shared link")
                     self?.inputURL = url
                     if SoundCloudTrack.accepts(url) { self?.openAudioTrack(url); return }
                     self?.receivedLink = true
@@ -418,7 +440,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 let message = (error as? SharedBrowserInput.InputError)?.localizedDescription
                     ?? (error as? PageMediaDiscoveryError)?.localizedDescription
                     ?? SharedLinkDiscovery.message(for: error)
-                self?.show(.empty, message: message)
+                self?.show(.empty, message: message, error: message)
             }
         }
     }
@@ -468,7 +490,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             browser.presentationController?.delegate = self
         } catch {
             postBrowserID = nil
-            show(.empty, message: "This link could not be opened in Kimiko. Share one complete X post link and try again.")
+            let message = "This link could not be opened in Kimiko. Share one complete X post link and try again."
+            show(.empty, message: message, error: message)
         }
     }
 
@@ -537,7 +560,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             browser.presentationController?.delegate = self
         } catch {
             artworkBrowserID = nil
-            show(.empty, message: "This link could not be opened in Kimiko. Share one complete Pixiv artwork or JoyReactor post link and try again.")
+            let message = "This link could not be opened in Kimiko. Share one complete Pixiv artwork or JoyReactor post link and try again."
+            show(.empty, message: message, error: message)
         }
     }
 
@@ -663,7 +687,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             configuration.baseForegroundColor = .white
             configuration.cornerStyle = .medium
             if candidate.isCover == true { configuration.title = "Cover image" }
-            else if candidate.isAnimation { configuration.title = "GIF animation" }
+            else if candidate.savesAsGIFByDefault { configuration.title = "GIF animation" }
             else if candidate.kind == .image { configuration.title = "Photo \(index + 1)" }
             else if HLSDownloadPolicy.source(for: candidate) == .xVideos {
                 configuration.title = candidate.isDownloadable ? "High-quality video" : "Stream quality"
@@ -691,11 +715,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private func detail(for candidate: MediaCandidate, index: Int) -> String {
-        let format = RedditPostDiscovery.canDownloadVideo(candidate) ? "Assemble as MP4"
+        let format = candidate.savesAsGIFByDefault ? "GIF"
+            : RedditPostDiscovery.canDownloadVideo(candidate) ? "Assemble as MP4"
             : HLSDownloadPolicy.canDownload(candidate) ? "HLS · Assemble as MP4"
             : candidate.kind == .stream ? "Unsupported playback stream"
-            : XPostDiscovery.isGIFVideoURL(candidate.url) ? "MP4 animation" : candidate.formatLabel
-        let isVideo = candidate.kind == .video || candidate.kind == .stream
+            : candidate.formatLabel
+        let isVideo = !candidate.savesAsGIFByDefault && (candidate.kind == .video || candidate.kind == .stream)
         var parts = isVideo ? [candidate.quality?.displayLabel ?? "Resolution checked after downloading", format] : [format]
         parts.append(candidate.url.host ?? "Source file")
         if isVideo && candidate.quality == nil {
@@ -725,12 +750,14 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         inputURL.map(YouTubeDiscovery.isWebsiteURL) == true
     }
 
-    private func show(_ stage: Stage, message: String) {
+    private func show(_ stage: Stage, message: String, error: String? = nil) {
         self.stage = stage
         detailMessage = message
+        diagnosticError = error
+        timeline.record(error == nil ? String(describing: stage) : "\(stage) failed")
         detailsLabel.text = message
         switch stage {
-        case .loading: messageLabel.text = "Finding your video…"
+        case .loading: messageLabel.text = "Finding downloadable media…"
         case .choices: break
         case .downloading: messageLabel.text = "Downloading" + batchProgress + "… Keep this screen open."
         case .ready: messageLabel.text = lastSaveError ?? "Ready for Photos."
@@ -807,15 +834,16 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         bothButton.configuration?.title = "Video + GIF"
         if stage == .choices, selected.count > 1 {
             messageLabel.text = "\(selected.count) selected"
-        } else if stage == .choices, let candidate = selected.first, candidate.isVideoAnimation {
-            messageLabel.text = "Source format: \(candidate.animationFileFormat)."
         } else if stage == .choices {
             messageLabel.text = "Choose what to save."
         }
         bothButton.isHidden = !(choosing && selected.contains { $0.canConvertToGIF } || readyGIF && selectedCandidate?.canConvertToGIF == true)
             || originalVideoSavedForGIF
         bothButton.isEnabled = gifButton.isEnabled && (choosing ? allVideos : selectedCandidate?.canConvertToGIF == true)
-        extraActions.isHidden = ((choosing && hasGIFChoice && stage != .failed) || readyGIF) && lastSaveError == nil
+        let availableChoices = remaining.compactMap { result?.candidates[$0] }
+        gifSlot.isHidden = gifButton.isHidden && !(choosing && availableChoices.contains(where: \.canSaveAsGIF))
+        bothSlot.isHidden = bothButton.isHidden && !(choosing && availableChoices.contains(where: \.canConvertToGIF))
+        extraActions.isHidden = readyGIF && lastSaveError == nil
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
             stage == .empty ? (sharedPostURL != nil ? "Open X in Kimiko" : sharedArtworkURL != nil ? "Open page in Kimiko" : "Check shared link again") : stage == .failed ? "Try download again" :
             stage == .ready ? "Save original to Photos" : selected.count > 1 ? "Save selected to Photos" : (selected.first?.defaultSaveTitle ?? "Save to Photos")
@@ -908,17 +936,22 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     @objc private func toggleDetails() { showDetails.toggle(); updateControls() }
     @objc private func copyDiagnostics() {
-        UIPasteboard.general.string = DownloadDiagnostics.report(candidate: selectedCandidate, sourceURL: inputURL, stage: String(describing: stage),
-                                                               bytes: file?.byteCount ?? lastReceivedBytes, error: detailMessage, page: result)
+        let candidate = stage == .choices
+            ? selectedRemainingIndices.first.flatMap { result?.candidates[$0] }
+            : selectedCandidate
+        UIPasteboard.general.string = DownloadDiagnostics.report(candidate: candidate, sourceURL: inputURL, stage: String(describing: stage),
+            bytes: file?.byteCount ?? lastReceivedBytes, expectedBytes: expectedTransferBytes, status: detailMessage,
+            error: diagnosticError, page: result, timeline: timeline)
             + "\nX sign-in route: \(sharedPostURL == nil ? "not applicable" : "available"); opened=\(recoveryAttempts)"
             + "\nArtwork page route: \(sharedArtworkURL == nil ? "not applicable" : "available"); opened=\(recoveryAttempts)"
-            + "\nItems: found=\(result?.candidates.count ?? 0); saved=\(savedCandidateIndices.count); batch-active=\(batchActive)"
+            + "\nItems: found=\(result?.candidates.count ?? 0); selected=\(selectedRemainingIndices.count); saved=\(savedCandidateIndices.count); batch-active=\(batchActive)"
         diagnosticsButton.setTitle("Diagnostics copied", for: .normal)
     }
     private func loadPreview() {
         guard let candidate = selectedCandidate else {
             previewTask?.cancel(); previewSource = nil
-            previewImage.image = nil; previewImage.isHidden = true
+            previewImage.image = nil
+            previewImage.isAccessibilityElement = false
             return
         }
         let source = MediaPreviewSource(candidate, localVideo: file?.url)
@@ -926,7 +959,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         previewTask?.cancel()
         previewSource = source
         previewImage.image = nil
-        previewImage.isHidden = true
+        previewImage.isAccessibilityElement = false
         guard source.poster != nil || source.video != nil else { return }
         previewTask = Task { @MainActor [weak self] in
             let image: UIImage?
@@ -938,7 +971,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             #endif
             guard !Task.isCancelled, let self, !self.hasFinished, self.previewSource == source else { return }
             self.previewImage.image = image
-            self.previewImage.isHidden = image == nil
+            self.previewImage.isAccessibilityElement = image != nil
+            if image != nil { self.previewImage.isHidden = false }
         }
     }
 
@@ -1040,9 +1074,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         saveAsGIFWhenReady = asGIF
         saveVideoAndGIFWhenReady = asGIF && withOriginalVideo
         lastReceivedBytes = 0
+        expectedTransferBytes = nil
+        if photo != nil { timeline.record("Used a transfer started earlier in the batch") }
         progressView.progress = 0
         progressLabel.text = "Starting…"
-        let assemblesVideo = page.candidates[index].canAssembleVideo
+        let assemblesVideo = page.candidates[index].canAssembleVideo || page.candidates[index].youTubeTracks != nil
         show(.downloading, message: page.candidates[index].pixivAnimation != nil
              ? "Downloading the animation frames and creating a GIF. Keep this screen open until it is ready to save."
              : assemblesVideo
@@ -1120,6 +1156,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     private func updateProgress(received: Int64, expected: Int64) {
         guard !hasFinished, stage == .downloading else { return }
+        if lastReceivedBytes == 0, received > 0 { timeline.record("Received first download bytes") }
+        if expected > 0 { expectedTransferBytes = expected }
         lastReceivedBytes = max(lastReceivedBytes, received)
         let receivedText = ByteCountFormatter.string(fromByteCount: received, countStyle: .file)
         if expected > 0 {
@@ -1136,11 +1174,13 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         switch result {
         case .success(let saved):
             file = saved
+            lastReceivedBytes = max(lastReceivedBytes, saved.byteCount)
             progressLabel.text = saved.url.lastPathComponent + " · " + ByteCountFormatter.string(fromByteCount: saved.byteCount, countStyle: .file)
             let supportsPhotos = PhotoLibrarySaver.canSave(saved.url)
             show(.ready, message: supportsPhotos
                  ? (selectedCandidate?.pixivAnimation != nil ? "Animated GIF created and ready for Photos." : "Ready for Photos. Videos can be saved as video or converted to animated GIF.")
-                 : "Photos cannot import this format. No copy was written to Files.")
+                 : "Photos cannot import this format. No copy was written to Files.",
+                 error: supportsPhotos ? nil : PhotoLibrarySaveError.unsupportedFormat.localizedDescription)
             var shouldSave = saveToPhotosWhenReady && supportsPhotos
             #if DYLAN_SHARE_RUNTIME_TESTS
             if fixtureDisableAutomaticPhotoSave { shouldSave = false }
@@ -1154,7 +1194,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             transfer?.cleanup()
             transfer = nil
             file = nil
-            show(.failed, message: Self.message(for: error) + " You can try again or choose another source.")
+            let message = Self.message(for: error)
+            show(.failed, message: message + " You can try again or choose another source.", error: message)
             checkVisibleSizes()
         }
     }
@@ -1170,7 +1211,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     guard let source = CGImageSourceCreateWithURL(file.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
                           CGImageSourceGetType(source) as String? == UTType.gif.identifier else { throw PhotoLibrarySaveError.unsupportedFormat }
                 }
-                async let measurement = VideoMetadata.displayLabel(for: file.url)
                 let savedIdentifier: String
                 #if DYLAN_SHARE_RUNTIME_TESTS
                 if let save = self?.fixtureSaveOriginal { savedIdentifier = try await save(file.url) }
@@ -1178,18 +1218,16 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 #else
                 savedIdentifier = try await PhotoLibrarySaver.save(file.url)
                 #endif
-                let measured = await measurement
                 guard let self, !self.hasFinished else { return }
                 #if DYLAN_SHARE_RUNTIME_TESTS
                 self.fixtureSavedPhotoIdentifiers.append(savedIdentifier)
                 #endif
-                self.finishedSavingSelectedItem(message: "Saved to Photos. Temporary files were removed from Kimiko’s Downloader." +
-                    (measured.map { " Video: " + $0 } ?? ""))
+                self.finishedSavingSelectedItem(message: "Saved to Photos. Temporary files were removed from Kimiko’s Downloader.")
             } catch {
                 guard let self, !self.hasFinished else { return }
                 self.photoSave = nil
                 self.lastSaveError = error.localizedDescription
-                self.show(.ready, message: error.localizedDescription + " Your temporary download remains available to retry Photos until you close this window.")
+                self.show(.ready, message: error.localizedDescription + " Your temporary download remains available to retry Photos until you close this window.", error: error.localizedDescription)
             }
         }
     }
@@ -1244,7 +1282,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 self.lastSaveError = self.originalVideoSavedForGIF
                     ? "Original file saved to Photos. GIF not saved. " + detail + " Retry the GIF here without saving the original again."
                     : detail + " You can still save the original file to Photos."
-                self.show(.ready, message: self.lastSaveError!)
+                self.show(.ready, message: self.lastSaveError!, error: error is CancellationError ? nil : detail)
             }
         }
     }
@@ -1300,7 +1338,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         batchIndices = []
         // Safari's documented preprocessing/finalization handshake closes the
         // page invocation too. Never return media, page data or credentials.
-        var returningItems: [NSExtensionItem] = []
+        var returningItems: [NSExtensionItem]? = nil
         if needsSafariFinalization {
             let item = NSExtensionItem()
             item.attachments = [NSItemProvider(item: [NSExtensionJavaScriptFinalizeArgumentKey:

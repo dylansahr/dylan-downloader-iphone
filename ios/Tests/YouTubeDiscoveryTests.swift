@@ -340,6 +340,17 @@ final class YouTubeDiscoveryTests: XCTestCase {
         } catch { XCTFail("Unexpected error: \(error)") }
     }
 
+    func testRefusedWatchPageIsReportedSeparatelyFromSignIn() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [YouTubeWatchFixtureProtocol.self]
+        YouTubeWatchFixtureProtocol.configure { _ in (403, ["Content-Type": "text/html"], Data()) }
+        do {
+            _ = try await YouTubeDiscovery.inspect(post, configuration: configuration)
+            XCTFail("A refused watch page cannot provide a file.")
+        } catch { XCTAssertEqual(error as? YouTubeDiscoveryError, .pageAccessDenied) }
+        XCTAssertEqual(YouTubeWatchFixtureProtocol.requests, ["GET https://www.youtube.com/watch?v=\(id)"])
+    }
+
     func testPlayerOnlyWatchChecksTheOriginalPublicMobileMP4BeforeOfferingIt() async throws {
         let signedMobile = signed + "&c=MWEB&mime=video%2Fmp4&clen=12345678&n=original%2Bvalue"
         var desktop = player(formats: [])

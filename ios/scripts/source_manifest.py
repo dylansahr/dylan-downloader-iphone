@@ -23,11 +23,11 @@ PROJECT_FILES = (
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/BrowserRuntimeDiagnostics.xcscheme",
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/PhotosPermissionUITests.xcscheme",
 )
-# Expected totals on macOS. The fixture scheme excludes the four live probes.
+# Expected totals on macOS. The fixture scheme excludes the live probes.
 XCTEST_COUNTS = {
-    "CoreTests": 247,
+    "CoreTests": 249,
     "BrowserRuntimeTests": 162,
-    "BrowserRuntimeDiagnostics": 167,
+    "BrowserRuntimeDiagnostics": 168,
 }
 
 

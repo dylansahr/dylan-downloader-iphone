@@ -60,6 +60,27 @@ final class ExperienceTests: XCTestCase {
         XCTAssertFalse(text.contains("https://"))
         XCTAssertTrue(text.contains("123"))
     }
+    func testChoiceDiagnosticsDistinguishGIFOutputAndLookupStatusFromErrors() {
+        let clip = MediaCandidate(url: URL(string: "https://video.twimg.com/clip.mp4")!,
+                                  title: "Animation", kind: .video, animated: true)
+        var timeline = DownloadDiagnostics.Timeline()
+        timeline.record("Public lookup")
+        timeline.record("Choices available")
+        let status = "Found this post’s public attachments. Choose the file you want to save."
+        let report = DownloadDiagnostics.report(candidate: clip, stage: "choices", bytes: 16, expectedBytes: 32,
+                                                status: status, timeline: timeline)
+        XCTAssertEqual(clip.defaultSaveTitle, "Save GIF")
+        XCTAssertFalse(clip.choiceSubtitle.contains("MP4"))
+        XCTAssertTrue(report.contains("Default save format: GIF\nSource file format: MP4"))
+        XCTAssertTrue(report.contains("Bytes received: 16 of 32"))
+        XCTAssertTrue(report.contains("Status: " + status))
+        XCTAssertTrue(report.contains("Error: None"))
+        XCTAssertTrue(report.contains("Stage timings:"))
+        let failure = DownloadDiagnostics.report(candidate: clip, stage: "failed",
+                                                 error: "HTTP 403\nAuthorization: Bearer private-value")
+        XCTAssertTrue(failure.contains("Error: HTTP 403"))
+        XCTAssertFalse(failure.contains("private-value"))
+    }
     func testPreviewRequiresHTTPSWithoutEmbeddedCredentials() {
         XCTAssertNil(MediaCandidate.checkedPreview("http://example.test/a.jpg"))
         XCTAssertNil(MediaCandidate.checkedPreview("https://user:secret@example.test/a.jpg"))

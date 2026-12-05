@@ -310,7 +310,8 @@ private struct DownloadItemCard: View {
                     Text(item.candidate.kind == .stream ? "Original stream assembled without re-encoding. Keep Kimiko’s Downloader open while saving." : "Original source file.").font(.caption)
                     Button("Copy diagnostics") {
                         UIPasteboard.general.string = DownloadDiagnostics.report(candidate: item.candidate, stage: statusLabel,
-                                                                                bytes: item.receivedBytes, error: item.error)
+                                                                                bytes: item.receivedBytes, expectedBytes: item.expectedBytes,
+                                                                                status: item.measuredMetadata, error: item.error)
                     }
                 }
 

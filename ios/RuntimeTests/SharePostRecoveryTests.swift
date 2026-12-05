@@ -38,9 +38,11 @@ final class SharePostRecoveryTests: XCTestCase {
     @MainActor
     func testVideoGIFAndCombinedSaveAreThreeVisibleVerticalActions() async throws {
         let controller = makeController(browserFixture: SharePostRecoveryBrowserFixture())
+        controller.fixturePreviewLoader = { _ in nil }
         controller.fixtureSharedLinkLookup = { url in
             PageMediaResult(pageURL: url, candidates: [MediaCandidate(url: self.mediaURL,
-                title: "Video", kind: .video)], mode: .xPost, explanation: "Fixture", capped: false)
+                title: "Video", kind: .video, previewURL: URL(string: "https://pbs.twimg.com/media/cover.jpg"))],
+                mode: .xPost, explanation: "Found this post’s public attachments. Choose the file you want to save.", capped: false)
         }
         controller.loadViewIfNeeded()
         let video = try button("SafariDownloadPrimary", in: controller.view)
@@ -49,23 +51,41 @@ final class SharePostRecoveryTests: XCTestCase {
         let both = try button("SafariSaveVideoAndGIF", in: controller.view)
         let row = try XCTUnwrap(video.superview as? UIStackView)
         XCTAssertEqual(row.axis, .vertical)
-        XCTAssertEqual(row.arrangedSubviews.compactMap(\.accessibilityIdentifier),
-            ["SafariDownloadPrimary", "SafariSaveAsGIF", "SafariSaveVideoAndGIF"])
+        XCTAssertEqual(row.arrangedSubviews.count, 3)
+        XCTAssertTrue(row.arrangedSubviews[0] === video)
+        XCTAssertTrue(row.arrangedSubviews[1] === gif.superview)
+        XCTAssertTrue(row.arrangedSubviews[2] === both.superview)
         XCTAssertEqual(video.configuration?.title, "Video")
         XCTAssertEqual(gif.configuration?.title, "GIF")
         XCTAssertEqual(both.configuration?.title, "Video + GIF")
         XCTAssertFalse(row.isHidden)
-        let footer = try XCTUnwrap(row.superview as? UIStackView)
-        XCTAssertTrue(footer.arrangedSubviews.dropFirst().allSatisfy { $0.isHidden })
+        let details = try button("SafariDetails", in: controller.view)
+        let close = try button("SafariDownloadClose", in: controller.view)
+        XCTAssertFalse(details.isHidden)
+        XCTAssertFalse(close.isHidden)
         XCTAssertFalse(gif.isHidden); XCTAssertTrue(gif.isEnabled)
         XCTAssertFalse(both.isHidden); XCTAssertTrue(both.isEnabled)
         XCTAssertThrowsError(try button("SafariMoreOptions", in: controller.view))
         controller.view.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
         controller.view.layoutIfNeeded()
-        XCTAssertLessThanOrEqual(video.frame.maxY, gif.frame.minY)
-        XCTAssertLessThanOrEqual(gif.frame.maxY, both.frame.minY)
+        XCTAssertFalse(details.convert(details.bounds, to: controller.view).isEmpty)
+        let initial = video.convert(video.bounds, to: controller.view).minY
+        XCTAssertLessThanOrEqual(video.convert(video.bounds, to: row).maxY, gif.convert(gif.bounds, to: row).minY)
+        XCTAssertLessThanOrEqual(gif.convert(gif.bounds, to: row).maxY, both.convert(both.bounds, to: row).minY)
+        try button("SafariMediaChoice0", in: controller.view).sendActions(for: .touchUpInside)
+        try button("SafariMediaChoice1", in: controller.view).sendActions(for: .touchUpInside)
+        controller.view.layoutIfNeeded()
+        XCTAssertTrue(gif.isHidden)
+        XCTAssertTrue(both.isHidden)
+        XCTAssertEqual(video.convert(video.bounds, to: controller.view).minY, initial, accuracy: 1)
+        details.sendActions(for: .touchUpInside)
+        try button("SafariCopyDiagnostics", in: controller.view).sendActions(for: .touchUpInside)
+        let diagnostics = try XCTUnwrap(UIPasteboard.general.string)
+        XCTAssertTrue(diagnostics.contains("Status: Found this post’s public attachments."))
+        XCTAssertTrue(diagnostics.contains("Error: None"))
         report("share-three-main-actions", ["videoVisible": true, "GIFVisible": true,
-            "combinedVisible": true, "verticalLayout": true, "moreRemoved": true])
+            "combinedVisible": true, "verticalLayout": true, "moreRemoved": true,
+            "stablePositionWhenSelectingCover": true, "choiceStatusIsNotAnError": true])
     }
 
     private let postURL = URL(string: "https://x.com/fixture/status/2116279269261500626?s=20")!
