@@ -49,17 +49,19 @@ enum SharedLinkDiscovery {
         if RedditPostDiscovery.isWebsiteURL(requested) {
             return try await MediaDiscovery.inspectReddit(requested)
         }
-        let candidates = try await MediaDiscovery.inspect(requested, videosOnly: InstagramPostDiscovery.postID(for: requested) == nil
+        let genericSearch = InstagramPostDiscovery.postID(for: requested) == nil
             && !FacebookPostDiscovery.isMediaPostURL(requested)
-            && PixivPostDiscovery.postID(for: requested) == nil && JoyReactorPostDiscovery.postID(for: requested) == nil)
+            && PixivPostDiscovery.postID(for: requested) == nil && JoyReactorPostDiscovery.postID(for: requested) == nil
+        let candidates = try await MediaDiscovery.inspect(requested, forSharedLink: genericSearch)
         try Task.checkCancellation()
-        return try result(from: candidates, requestedURL: requested)
+        return try result(from: candidates, requestedURL: requested, includePagePictures: genericSearch)
     }
 
     /// Call only with results from MediaDiscovery.inspect. A nil sourcePageURL
     /// represents a deliberately shared direct file (including a followed
     /// redirect), rather than an image harvested from a webpage.
-    static func result(from candidates: [MediaCandidate], requestedURL: URL) throws -> PageMediaResult {
+    static func result(from candidates: [MediaCandidate], requestedURL: URL,
+                       includePagePictures: Bool = false) throws -> PageMediaResult {
         let requested = try sharedURL(from: requestedURL.absoluteString)
         try validatePage(requested)
         guard candidates.count <= DownloadPolicy.maximumCandidates else {
@@ -136,9 +138,10 @@ enum SharedLinkDiscovery {
                 } else if MediaDiscovery.isInstagramReelURL(source) {
                     guard let video = MediaDiscovery.reelCandidates(in: [candidate], pageURL: source).first else { return nil }
                     candidate = video
-                } else {
-                    guard let video = MediaDiscovery.videoSearchCandidate(candidate) else { return nil }
+                } else if let video = MediaDiscovery.videoSearchCandidate(candidate) {
                     candidate = video
+                } else if !includePagePictures || !MediaDiscovery.isSharedPagePicture(candidate) {
+                    return nil
                 }
             } else {
                 // Direct files preserve their original type. A playlist stays

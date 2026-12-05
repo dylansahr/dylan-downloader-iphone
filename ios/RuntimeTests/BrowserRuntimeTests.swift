@@ -9,6 +9,23 @@ import UniformTypeIdentifiers
 // tests never sign in, inspect cookies, or record query/fragment/header values.
 final class BrowserRuntimeRegressionTests: XCTestCase {
     @MainActor
+    func testGenericBrowserSnapshotKeepsStillBackgroundPicturesAndGIFs() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .fixture)
+        defer { browser.close() }
+        let payload = try await mediaFixture(browser, page: "https://example.com/comic/", body: """
+            <main>Comic gallery fixture</main>
+            <div style="background-image: url('/page-1.jpg?sig=a%2Bb&amp;quality=original')"></div>
+            <div style="background-image: url('/page-2.webp')"></div>
+            <div style="background-image: url('/bonus.gif')"></div>
+            <div style="background-image: url('/handler?name=preview.png')"></div>
+            """)
+        let result = try PageMediaDiscovery.parse(payload)
+        XCTAssertEqual(result.candidates.map(\.url.lastPathComponent), ["page-1.jpg", "page-2.webp", "bonus.gif"])
+        XCTAssertEqual(result.candidates.first?.url.absoluteString, "https://example.com/page-1.jpg?sig=a%2Bb&quality=original")
+        XCTAssertTrue(result.candidates.allSatisfy { $0.kind == .image })
+    }
+
+    @MainActor
     func testProductionSwiftUIViewGivesTheBrowserANonzeroFrame() async throws {
         let browser = try await RuntimeBrowser.make(mode: .production)
         defer { browser.close() }

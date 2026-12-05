@@ -79,6 +79,47 @@ final class SharedLinkDiscoveryTests: XCTestCase {
         XCTAssertTrue(allMedia.allSatisfy { $0.kind == .image })
     }
 
+    func testSharedComicPageKeepsStillPicturesAlongsideGIFs() throws {
+        let page = url("https://example.com/comic/")
+        let html = """
+        <meta property="og:image" content="/preview.jpg">
+        <article>
+          <img src="/loader.gif" data-lazy-src="/page-1.jpg">
+          <picture><source srcset="/page-2.webp" type="image/webp"><img src="/page-2.webp"></picture>
+          <div style="background-image:url('/page-3.png?sig=a%2Bb&amp;quality=original')"></div>
+          <img src="/bonus.gif">
+          <img src="http://example.com/insecure.png">
+        </article>
+        """
+        let videoSearch = MediaDiscovery.candidates(in: html, pageURL: page, videosOnly: true)
+        XCTAssertEqual(videoSearch.map(\.url.lastPathComponent), ["bonus.gif"])
+
+        let candidates = MediaDiscovery.candidates(in: html, pageURL: page, forSharedLink: true)
+        let result = try SharedLinkDiscovery.result(from: candidates, requestedURL: page, includePagePictures: true)
+        XCTAssertEqual(result.candidates.map(\.url.lastPathComponent), ["bonus.gif", "page-1.jpg", "page-2.webp", "page-3.png"])
+        XCTAssertEqual(result.candidates.last?.url.absoluteString, "https://example.com/page-3.png?sig=a%2Bb&quality=original")
+        XCTAssertTrue(result.candidates.allSatisfy { $0.kind == .image && $0.sourcePageURL == page })
+    }
+
+    func testSharedPicturesRespectTheLimitAndKeepTheVideoChoice() throws {
+        let page = url("https://example.com/gallery")
+        let pictures = (0..<(DownloadPolicy.maximumCandidates + 20)).map {
+            "<img src='/page-\($0).jpg'>"
+        }.joined()
+        let html = pictures + "<video src='/last.mp4' poster='/poster.jpg'></video>"
+        let mixed = MediaDiscovery.candidates(in: html, pageURL: page, forSharedLink: true)
+        let result = try SharedLinkDiscovery.result(from: mixed, requestedURL: page, includePagePictures: true)
+        XCTAssertEqual(result.candidates.count, DownloadPolicy.maximumCandidates)
+        XCTAssertEqual(result.candidates.first?.url.lastPathComponent, "last.mp4")
+        XCTAssertEqual(result.candidates.dropFirst().first?.url.lastPathComponent, "page-0.jpg")
+        XCTAssertFalse(result.candidates.contains { $0.url.lastPathComponent == "poster.jpg" })
+
+        let stills = MediaDiscovery.candidates(in: pictures, pageURL: page, forSharedLink: true)
+        let gallery = try SharedLinkDiscovery.result(from: stills, requestedURL: page, includePagePictures: true)
+        XCTAssertEqual(gallery.candidates.count, DownloadPolicy.maximumCandidates)
+        XCTAssertTrue(gallery.candidates.allSatisfy { $0.kind == .image })
+    }
+
     func testOnlyImagesOnAWebpageDoNotBecomeASuccessfulVideoDownload() {
         let page = url("https://example.com/watch")
         let images = [

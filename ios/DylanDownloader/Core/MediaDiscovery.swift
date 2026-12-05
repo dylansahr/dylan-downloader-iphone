@@ -292,6 +292,15 @@ enum MediaDiscovery {
         return reelCandidate(candidate)
     }
 
+    static func isSharedPagePicture(_ candidate: MediaCandidate) -> Bool {
+        let mime = DownloadPolicy.mime(candidate.mimeType)
+        guard candidate.kind == .image, candidate.isCover != true,
+              let url = try? validatedURL(candidate.url.absoluteString), url == candidate.url, url.scheme == "https",
+              mime.isEmpty || mime.hasPrefix("image/") else { return false }
+        let urlKind = kind(for: url)
+        return urlKind == .image || (urlKind == .file && (url.pathExtension.isEmpty || mime.hasPrefix("image/")))
+    }
+
     private static func inspectPixiv(_ pageURL: URL) async throws -> [MediaCandidate] {
         do {
             try Task.checkCancellation()
@@ -346,12 +355,12 @@ enum MediaDiscovery {
                                explanation: "Choose what to save.", capped: media.count == DownloadPolicy.maximumCandidates)
     }
 
-    static func inspect(_ url: URL, videosOnly: Bool = false) async throws -> [MediaCandidate] {
+    static func inspect(_ url: URL, videosOnly: Bool = false, forSharedLink: Bool = false) async throws -> [MediaCandidate] {
         let safeURL = try validatedURL(url.absoluteString)
         let requestedReelURL = isInstagramReelURL(safeURL) ? safeURL : nil
         let requestedSnapchatURL = isSnapchatVideoURL(safeURL) ? safeURL : nil
         let requestedFacebookURL = isFacebookVideoURL(safeURL) ? safeURL : nil
-        if videosOnly, PageMediaDiscovery.isInstagramSignInURL(safeURL) {
+        if videosOnly || forSharedLink, PageMediaDiscovery.isInstagramSignInURL(safeURL) {
             throw DownloaderError.authenticationRequired
         }
         // An X post needs its own attachment lookup. Generic page images can
@@ -399,7 +408,7 @@ enum MediaDiscovery {
             }
             return try await inspectPixiv(finalURL)
         }
-        if videosOnly, PageMediaDiscovery.isInstagramSignInURL(finalURL) {
+        if videosOnly || forSharedLink, PageMediaDiscovery.isInstagramSignInURL(finalURL) {
             throw DownloaderError.authenticationRequired
         }
         // Apply the same rule after a short link redirects onto X.
@@ -449,7 +458,8 @@ enum MediaDiscovery {
         let facebookPost = FacebookPostDiscovery.isMediaPostURL(safeURL)
             && (FacebookPostDiscovery.postID(for: finalURL) != nil || FacebookPostDiscovery.photoID(for: finalURL) != nil)
             ? FacebookPostDiscovery.media(in: html, for: finalURL) : nil
-        let found = facebookPost?.candidates ?? candidates(in: html, pageURL: finalURL, requestedURL: safeURL, videosOnly: videosOnly)
+        let found = facebookPost?.candidates ?? candidates(in: html, pageURL: finalURL, requestedURL: safeURL,
+                                                          videosOnly: videosOnly, forSharedLink: forSharedLink)
         if found.isEmpty {
             if let postID = FacebookPostDiscovery.postID(for: safeURL),
                FacebookPostDiscovery.postID(for: finalURL) == postID {
@@ -625,7 +635,7 @@ enum MediaDiscovery {
     }
 
     static func candidates(in html: String, pageURL: URL, requestedURL: URL? = nil,
-                           videosOnly: Bool = false) -> [MediaCandidate] {
+                           videosOnly: Bool = false, forSharedLink: Bool = false) -> [MediaCandidate] {
         guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes,
               let safePageURL = try? validatedURL(pageURL.absoluteString) else { return [] }
         if let requestedURL, let id = xVideosID(for: requestedURL),
@@ -667,6 +677,7 @@ enum MediaDiscovery {
         let isReelPage = isInstagramReelURL(safePageURL)
         let isVideoPage = isReelPage || isFacebookVideoURL(safePageURL) || requestedURL.map(isFacebookVideoURL) == true || isSnapchatVideoURL(safePageURL)
             || requestedURL.map(isSnapchatVideoURL) == true
+        let includePagePictures = forSharedLink && !videosOnly && !isVideoPage && xVideosID(for: safePageURL) == nil
         let rawMarkup = replacing(pattern: "(?is)<!--.*?-->", in: html, with: "")
         let markup = replacing(pattern: "(?is)<(script|style)\\b[^>]*>.*?</\\1\\s*>", in: rawMarkup, with: "")
         let pageTitle = firstCapture(pattern: "(?is)<title\\b[^>]*>(.*?)</title\\s*>", in: markup)
@@ -679,10 +690,12 @@ enum MediaDiscovery {
         }
         var output: [MediaCandidate] = []
         var seen: [String: Int] = [:]
+        var pictures: [MediaCandidate] = []
+        var seenPictures: Set<String> = []
         func append(_ raw: String?, kind suggestedKind: MediaKind?, mime: String? = nil,
                     title candidateTitle: String? = nil, quality: MediaQuality? = nil,
                     preview: URL? = nil, dimensions: (Int?, Int?) = (nil, nil),
-                    literalURL: URL? = nil) {
+                    literalURL: URL? = nil, pagePicture: Bool = false) {
             if isVideoPage, suggestedKind == .image || suggestedKind == .audio { return }
             guard let resolved = literalURL ?? raw.flatMap({ resolve($0, relativeTo: baseURL) }) else { return }
             let inferred = kind(for: resolved, mimeType: mime)
@@ -700,8 +713,17 @@ enum MediaDiscovery {
                 guard let accepted = reelCandidate(candidate) else { return }
                 candidate = accepted
             }
-            if videosOnly {
-                guard let accepted = videoSearchCandidate(candidate) else { return }
+            if videosOnly || forSharedLink {
+                guard let accepted = videoSearchCandidate(candidate) else {
+                    // Reserve the existing video/GIF slots. Page pictures fill
+                    // the remaining choices after the scan, in document order.
+                    if includePagePictures, pagePicture, isSharedPagePicture(candidate),
+                       pictures.count < DownloadPolicy.maximumCandidates,
+                       seenPictures.insert(candidate.id).inserted {
+                        pictures.append(candidate)
+                    }
+                    return
+                }
                 candidate = accepted
             }
             if let index = seen[candidate.id] {
@@ -792,22 +814,26 @@ enum MediaDiscovery {
             case "source":
                 append(attrs["src"], kind: mediaContext, mime: attrs["type"],
                        quality: MediaQuality.from(attributes: attrs), preview: mediaPoster)
-                for source in srcset(attrs["data-srcset"] ?? attrs["srcset"]) { append(source, kind: .image, mime: attrs["type"]) }
+                for source in srcset(attrs["data-srcset"] ?? attrs["srcset"]) {
+                    append(source, kind: .image, mime: attrs["type"], pagePicture: mediaContext == nil)
+                }
             case "img":
                 let imageTitle = attrs["alt"].flatMap { $0.isEmpty ? nil : $0 } ?? pageTitle
                 for key in ["data-original", "data-full", "data-gif", "data-lazy-src", "data-src"] {
-                    append(attrs[key], kind: .image, title: imageTitle)
+                    append(attrs[key], kind: .image, title: imageTitle, pagePicture: true)
                 }
-                for source in srcset(attrs["data-srcset"] ?? attrs["srcset"]) { append(source, kind: .image, title: imageTitle) }
+                for source in srcset(attrs["data-srcset"] ?? attrs["srcset"]) {
+                    append(source, kind: .image, title: imageTitle, pagePicture: true)
+                }
                 append(attrs["src"], kind: .image, title: imageTitle,
-                       dimensions: (attrs["width"].flatMap { Int($0) }, attrs["height"].flatMap { Int($0) }))
+                       dimensions: (attrs["width"].flatMap { Int($0) }, attrs["height"].flatMap { Int($0) }), pagePicture: true)
             case "link":
                 let rel = (attrs["rel"] ?? "").lowercased().split(separator: " ")
                 if rel.contains("image_src") { append(attrs["href"], kind: .image) }
                 if rel.contains("enclosure") { append(attrs["href"], kind: nil, mime: attrs["type"], quality: MediaQuality.from(attributes: attrs)) }
             case "a":
                 if let href = attrs["href"], let url = resolve(href, relativeTo: baseURL), kind(for: url) != .file {
-                    append(href, kind: nil, title: attrs["title"], quality: MediaQuality.from(attributes: attrs))
+                    append(href, kind: nil, title: attrs["title"], quality: MediaQuality.from(attributes: attrs), pagePicture: true)
                 }
             default: break
             }
@@ -815,8 +841,9 @@ enum MediaDiscovery {
                 let references = matches(pattern: #"(?i)\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^()\s]+))\s*\)"#, in: style)
                 for reference in references.prefix(8) {
                     guard let raw = capture(reference, 1, in: style) ?? capture(reference, 2, in: style) ?? capture(reference, 3, in: style),
-                          let url = resolve(raw, relativeTo: baseURL), url.pathExtension.lowercased() == "gif" else { continue }
-                    append(nil, kind: .image, mime: "image/gif", literalURL: url)
+                          let url = resolve(raw, relativeTo: baseURL), kind(for: url) == .image else { continue }
+                    append(nil, kind: .image, mime: url.pathExtension.lowercased() == "gif" ? "image/gif" : nil,
+                           literalURL: url, pagePicture: true)
                 }
             }
         }
@@ -861,6 +888,8 @@ enum MediaDiscovery {
                 output[index].previewURL = cover
             }
         }
+        let remainingSlots = max(0, DownloadPolicy.maximumCandidates - output.count)
+        output.append(contentsOf: pictures.lazy.filter { seen[$0.id] == nil }.prefix(remainingSlots))
         return MediaQuality.orderedCandidates(output)
     }
 

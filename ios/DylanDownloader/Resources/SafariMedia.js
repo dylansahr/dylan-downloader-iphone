@@ -460,7 +460,11 @@ var ExtensionPreprocessingJS = new (function () {
             const references = image.matchAll(/\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^()\s]+))\s*\)/gi);
             for (const entry of references) {
               const address = absolute(entry[1] || entry[2] || entry[3]);
-              if (/\.gif(?:[?#]|$)/i.test(address)) add(address, 'image', pageTitle, 'image/gif', doc);
+              if (!address) continue;
+              const path = new URL(address).pathname;
+              if (/\.(?:gif|png|jpe?g|webp|avif|heic|heif|bmp|tiff?|svg)$/i.test(path)) {
+                add(address, 'image', pageTitle, /\.gif$/i.test(path) ? 'image/gif' : '', doc);
+            }
             }
           }
         }
