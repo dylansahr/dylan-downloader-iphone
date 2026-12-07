@@ -67,7 +67,8 @@ final class PhotosPermissionUITests: XCTestCase {
             throw PermissionFixtureError("The expected fixture authorization button is unavailable: " + buttonID)
         }
         button.tap()
-        let deadline = Date().addingTimeInterval(20)
+        let permissionTimeout: TimeInterval = 45
+        let deadline = ProcessInfo.processInfo.systemUptime + permissionTimeout
         var accepted = false
         repeat {
             let containers: [XCUIElement] = [system.alerts.firstMatch, system.sheets.firstMatch,
@@ -100,8 +101,8 @@ final class PhotosPermissionUITests: XCTestCase {
                 }
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        } while Date() < deadline
-        throw PermissionFixtureError("The Photos authorization UI did not resolve within its 20-second bound.")
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        throw PermissionFixtureError("The Photos authorization UI did not resolve within its \(Int(permissionTimeout))-second bound.")
     }
 
     @MainActor

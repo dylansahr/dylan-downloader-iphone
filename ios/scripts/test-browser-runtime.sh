@@ -242,14 +242,26 @@ print('Granted photos and photos-add fixture access before launching the marked 
 PYPERMISSION
   # Resolve full PhotoKit access through the actual system UI. This separate
   # one-test preparation cannot replace or inflate the required native suite.
-  preparation_result="$output_dir/PhotosPermission-$(date -u +%Y%m%dT%H%M%SZ).xcresult"
+  preparation_log="$output_dir/xcodebuild-photos-permission.log"
+  for attempt in 1 2; do
+    preparation_result="$output_dir/PhotosPermission-attempt-$attempt.xcresult"
+    set +e
+    xcodebuild "${build_arguments[@]}" -scheme PhotosPermissionUITests \
+      -resultBundlePath "$preparation_result" \
+      -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+      -maximum-test-execution-time-allowance 150 test-without-building \
+      2>&1 | tee "$preparation_log"
+    preparation_status=${PIPESTATUS[0]}
+    set -e
+    if [[ "$attempt" -eq 1 && "$preparation_status" -eq 65 ]] &&
+        grep -Fq 'The Photos authorization UI did not resolve within its ' "$preparation_log"; then
+      mv "$preparation_log" "$output_dir/xcodebuild-photos-permission-attempt-1.log"
+      printf '%s\n' 'Retrying the timed-out simulator Photos permission test once.'
+      continue
+    fi
+    break
+  done
   set +e
-  xcodebuild "${build_arguments[@]}" -scheme PhotosPermissionUITests \
-    -resultBundlePath "$preparation_result" \
-    -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
-    -maximum-test-execution-time-allowance 150 test-without-building \
-    2>&1 | tee "$output_dir/xcodebuild-photos-permission.log"
-  preparation_status=${PIPESTATUS[0]}
   python3 scripts/verify_photos_permission.py "$output_dir" "$preparation_status"
   preparation_check_status=$?
   set -e

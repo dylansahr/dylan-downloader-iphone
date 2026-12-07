@@ -97,7 +97,7 @@
     "KimikoCapture/SafariWebExtensionHandler.swift": "c430a5fce8177fcf0283d8f40b38679a7a385981386419f7aa3d5d818428c45b",
     "LICENSE": "82e8ea98b1ef0c1a98acb21302952dfd0d18a0c7a1bd21d95c20c01565eed9a4",
     "Package.swift": "326f7de8f17652a8c839015959615ec6edf0eb9fd08ba78e85ad57704419b4db",
-    "PermissionUITests/PhotosPermissionUITests.swift": "5bb47b2a3a9e9b8032970b22f87154f7654edae2554de060a28e8a7b7e15e524",
+    "PermissionUITests/PhotosPermissionUITests.swift": "fd8c84e92b560b90e0b19aa4345c8409924489ad26efa02e7c73e938c4e50f5b",
     "README.md": "5cfda312229ba66b1fa9d7a141aee0e6f0d46993bddf53ac09cdfa5497204747",
     "RuntimeSupport/PhotosPermissionFixture.swift": "2724351bef60f53a88600f03702078146e759527700dd26139d99c0019bc7331",
     "RuntimeTests/ArtworkShareBrowserTests.swift": "456e611031da6e9c1d8b3636e82a92643c7812e37fd1915c0c3a0f93c2147a69",
@@ -118,7 +118,7 @@
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "0933fe99e7591bd2507141e6bea76e25cf9202a1d2c929eba809074f2eea0863",
-    "SOURCE-SHA256SUMS.txt": "2f2018b72db9876e40d9c2031e3b8f17afee6d6bb71eaf2d67616e52f323aceb",
+    "SOURCE-SHA256SUMS.txt": "0059e7a5b9b898f279f6c6ce0f983607401db59d7802e2c3c6843b8471ad4f16",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "7e61ae278976db1175415877132ca8c98fdd4319c86c239580a10ffd4ce039d4",
     "Tests/ExperienceTests.swift": "3dce65680f8e4691076684908051e1c30db62cf3ab3d53cf751ccb873ccfaffa",
@@ -147,11 +147,11 @@
     "scripts/prepare-audio-codecs.sh": "43ddc6565a23a65d3d672b2357429b9e1768828780faf39e8bfc600586190b45",
     "scripts/render_icon_previews.py": "8be5e046c3b215ffc92bf9eedab0c2b745b3f9c5f5aa3bc8a56f7bd3572234d3",
     "scripts/source_manifest.py": "457ddd8a5e971537cd283f1999007c20c49afa7304e62b76a2f64c55cea20c5a",
-    "scripts/test-browser-runtime.sh": "46c20a000d64d4e08d5a9cb96f82473be1f9bf683716475328b8f67cf1455e49",
+    "scripts/test-browser-runtime.sh": "d11972189ff9ba2fdb418606318213fd3040bd0c9a391a48be6df3ee4753ed03",
     "scripts/validate_project.py": "a378f438d2f162bee947dffa949f46cc3656c51f4fe0068a09e301c4d9829ec1",
     "scripts/verify.sh": "1a7fe0937ae144dcc33a2db4ee682c05c89904cdcccaf6294b3a33091aa611a3",
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "30d9067048422ac208d475f426f372314f47584d8a25f1fc9c0efdf897a91e04"
   },
-  "sourceTreeSHA256": "4b6f6bff961377a0f91eed0c8baab1faf29151859e9e0207fbe3a4c8a6e6755c"
+  "sourceTreeSHA256": "57cc94bed918763595183c02d0bf0fd82f2e04ff40deabeb7991db6a452792ff"
 }
