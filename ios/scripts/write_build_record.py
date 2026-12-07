@@ -161,6 +161,8 @@ def release_fixture_evidence(directory):
         "app-paste-and-navigation": {"pasteUsesDeliveredProviders": True, "pasteMatchesVisibleCopiedText": True, "mainTabs": ["Add link", "Downloads"], "addTabKeptAfterSave": True, "localizedVisibleSpacePackaged": True, "physicalHomeScreenAppearanceTested": False},
         "audio-format-export": {"originalBytesUnchanged": True, "formats": ["wav", "mp3", "ogg", "flac", "m4a", "m4a", "wav", "aiff"],
                                 "allContainersVerified": True},
+        "audio-cover-video": {"artVisibleThroughEnd": True, "audioAndVideoTracks": True,
+                              "durationMatchesAudio": True, "importAndSoundCloudAAC": True},
         "instagram-reel-metadata": {"exactReelMatched": True, "videoBeforePlayback": True, "coverIgnored": True, "signedURLUnchanged": True},
         "instagram-reel-photos": {"exactReelMatched": True, "MP4BytesUnchanged": True, "photosSaved": True, "closedAfterPhotosSuccess": True},
         "instagram-full-frame-safari": {"width": 1440, "height": 1920, "squarePreviewRejected": True, "signedURLUnchanged": True, "nonMediaTextOmitted": True},

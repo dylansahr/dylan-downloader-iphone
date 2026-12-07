@@ -1,6 +1,8 @@
 import AVFoundation
 import AudioToolbox
+import CoreGraphics
 import CoreMedia
+import CoreVideo
 import Foundation
 import ImageIO
 import KimikoAudioCodecs
@@ -31,7 +33,7 @@ enum AudioExport {
     private static let maximumArtworkBytes = 4_194_304
 
     enum Failure: LocalizedError {
-        case invalidSource, tooLarge, unsupportedChannels, encodeFailed, invalidCover
+        case invalidSource, tooLarge, unsupportedChannels, encodeFailed, invalidCover, coverVideoFailed
         var errorDescription: String? {
             switch self {
             case .invalidSource: return "Choose a complete audio file that this iPhone can read."
@@ -39,6 +41,7 @@ enum AudioExport {
             case .unsupportedChannels: return "Choose a mono or stereo source for MP3 or Ogg."
             case .encodeFailed: return "Audio export failed. Try another format or save the original."
             case .invalidCover: return "Couldn’t read this SoundCloud cover image."
+            case .coverVideoFailed: return "Couldn’t create a complete video with this audio and cover art."
             }
         }
     }
@@ -181,6 +184,140 @@ enum AudioExport {
         }
     }
 
+    static func exportCoverVideo(_ source: URL, title: String, cover: URL) async throws -> Result {
+        try checkSource(source)
+        let artwork = try await downloadCover(cover)
+        return try await renderCoverVideo(source, title: title, artwork: artwork)
+    }
+
+    static func renderCoverVideo(_ source: URL, title: String, artwork: Data,
+                                 temporaryDirectory: URL = FileManager.default.temporaryDirectory) async throws -> Result {
+        let work = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            try checkSource(source)
+            let asset = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            guard let audio = try await asset.loadTracks(withMediaType: .audio).first else { throw Failure.invalidSource }
+            let audioRange = try await audio.load(.timeRange)
+            let duration = audioRange.duration
+            guard audioRange.isValid, duration.isNumeric, duration > .zero else { throw Failure.invalidSource }
+
+            let directory = temporaryDirectory.appendingPathComponent("KimikoCoverVideo-" + UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            do {
+                let still = directory.appendingPathComponent("cover.mov")
+                let output = directory.appendingPathComponent(clean(title)).appendingPathExtension("mp4")
+                try await writeCoverMovie(artwork, duration: duration, to: still)
+                let movie = AVURLAsset(url: still, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+                let composition = AVMutableComposition()
+                guard let video = try await movie.loadTracks(withMediaType: .video).first,
+                      let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+                      let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                    throw Failure.coverVideoFailed
+                }
+                let outputRange = CMTimeRange(start: .zero, duration: duration)
+                videoTrack.naturalTimeScale = duration.timescale
+                audioTrack.naturalTimeScale = duration.timescale
+                try videoTrack.insertTimeRange(outputRange, of: video, at: .zero)
+                try audioTrack.insertTimeRange(audioRange, of: audio, at: .zero)
+                guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality),
+                      session.supportedFileTypes.contains(.mp4) else { throw Failure.coverVideoFailed }
+                session.outputURL = output
+                session.outputFileType = .mp4
+                session.timeRange = outputRange
+                try await finishExport(session, failure: .coverVideoFailed)
+                try FileManager.default.removeItem(at: still)
+                return Result(directory: directory, files: [output], includedCover: true)
+            } catch {
+                try? FileManager.default.removeItem(at: directory)
+                throw error
+            }
+        }
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
+    private static func writeCoverMovie(_ artwork: Data, duration: CMTime, to url: URL) async throws {
+        let edge = 720
+        let buffer = try coverPixelBuffer(artwork, edge: edge)
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        writer.movieTimeScale = duration.timescale
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: edge,
+            AVVideoHeightKey: edge,
+            AVVideoCompressionPropertiesKey: [AVVideoAllowFrameReorderingKey: false]
+        ])
+        input.mediaTimeScale = duration.timescale
+        guard writer.canAdd(input) else { throw Failure.coverVideoFailed }
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? Failure.coverVideoFailed }
+        defer { if writer.status == .writing { writer.cancelWriting() } }
+        writer.startSession(atSourceTime: .zero)
+
+        var description: CMVideoFormatDescription?
+        guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault,
+            imageBuffer: buffer, formatDescriptionOut: &description) == noErr, let description else {
+            throw Failure.coverVideoFailed
+        }
+        let step = CMTime(value: 1, timescale: 1)
+        var start = CMTime.zero
+        while start < duration {
+            try Task.checkCancellation()
+            while !input.isReadyForMoreMediaData, writer.status == .writing {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard writer.status == .writing else { throw writer.error ?? Failure.coverVideoFailed }
+            // Hold the same artwork throughout and give the last frame the remaining audio time.
+            let end = CMTimeMinimum(CMTimeAdd(start, step), duration)
+            var timing = CMSampleTimingInfo(duration: CMTimeSubtract(end, start),
+                presentationTimeStamp: start, decodeTimeStamp: .invalid)
+            var frame: CMSampleBuffer?
+            guard CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: buffer,
+                formatDescription: description, sampleTiming: &timing, sampleBufferOut: &frame) == noErr,
+                let frame, input.append(frame) else { throw writer.error ?? Failure.coverVideoFailed }
+            start = end
+        }
+        writer.endSession(atSourceTime: duration)
+        input.markAsFinished()
+        await writer.finishWriting()
+        try Task.checkCancellation()
+        guard writer.status == .completed else { throw writer.error ?? Failure.coverVideoFailed }
+    }
+
+    private static func coverPixelBuffer(_ artwork: Data, edge: Int) throws -> CVPixelBuffer {
+        guard artwork.count <= maximumArtworkBytes,
+              let source = CGImageSourceCreateWithData(artwork as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: edge
+              ] as CFDictionary) else { throw Failure.invalidCover }
+        var pixelBuffer: CVPixelBuffer?
+        let attributes = [kCVPixelBufferCGImageCompatibilityKey as String: true,
+                          kCVPixelBufferCGBitmapContextCompatibilityKey as String: true]
+        guard CVPixelBufferCreate(kCFAllocatorDefault, edge, edge, kCVPixelFormatType_32BGRA,
+                                  attributes as CFDictionary, &pixelBuffer) == kCVReturnSuccess,
+              let pixelBuffer, CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else {
+            throw Failure.coverVideoFailed
+        }
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer),
+              let context = CGContext(data: base, width: edge, height: edge, bitsPerComponent: 8,
+                bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer), space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue) else {
+            throw Failure.coverVideoFailed
+        }
+        let canvas = CGRect(x: 0, y: 0, width: CGFloat(edge), height: CGFloat(edge))
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(canvas)
+        let scale = CGFloat(edge) / CGFloat(max(image.width, image.height))
+        let width = CGFloat(image.width) * scale
+        let height = CGFloat(image.height) * scale
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: (canvas.width - width) / 2, y: (canvas.height - height) / 2,
+                                      width: width, height: height))
+        return pixelBuffer
+    }
+
     private static func metadataString(_ key: AVMetadataIdentifier, in values: [AVMetadataItem]) async -> String? {
         guard let value = values.first(where: { $0.identifier == key }) else { return nil }
         return try? await value.load(.stringValue)
@@ -295,13 +432,18 @@ enum AudioExport {
             metadata.append(tag)
         }
         session.metadata = metadata
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
+        try await finishExport(session, failure: .encodeFailed)
+    }
+
+    private static func finishExport(_ session: AVAssetExportSession, failure: Failure) async throws {
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 session.exportAsynchronously { continuation.resume() }
             }
         } onCancel: { session.cancelExport() }
         try Task.checkCancellation()
-        guard session.status == .completed else { throw Failure.encodeFailed }
+        guard session.status == .completed else { throw failure }
     }
 
     private static func attachFLACPicture(_ picture: Data, to input: URL, output: URL) throws {

@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 import XCTest
 @testable import DylanDownloader
 
@@ -43,6 +44,68 @@ final class AudioExportTests: XCTestCase {
     }
 
     @MainActor
+    func testCoverVideoShowsTheArtAndEndsWithAudioFromFilesOrSoundCloud() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("KimikoCoverVideoFixture-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let tone = folder.appendingPathComponent("tone.wav")
+        try makeTone(at: tone, frames: 60_039)
+        let playback = folder.appendingPathComponent("playback.aac")
+        let segment = SoundCloudAACFixtureProtocol.aac
+        try (segment + segment).write(to: playback)
+        let square = CGRect(x: 0, y: 0, width: 48, height: 48)
+        let artwork = UIGraphicsImageRenderer(size: square.size).pngData { renderer in
+            UIColor(red: 0.9, green: 0.12, blue: 0.15, alpha: 1).setFill()
+            renderer.fill(square)
+        }
+
+        for source in [tone, playback] {
+            let original = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            let sourceTracks = try await original.loadTracks(withMediaType: .audio)
+            let sourceTrack = try XCTUnwrap(sourceTracks.first)
+            let duration = try await sourceTrack.load(.timeRange).duration.seconds
+            let result = try await AudioExport.renderCoverVideo(source, title: "Cover video", artwork: artwork,
+                                                               temporaryDirectory: folder)
+            XCTAssertTrue(result.includedCover)
+            XCTAssertEqual(result.files.count, 1)
+            let file = try XCTUnwrap(result.files.first)
+            XCTAssertEqual(file.lastPathComponent, "Cover video.mp4")
+            let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            let video = try await asset.loadTracks(withMediaType: .video)
+            let audio = try await asset.loadTracks(withMediaType: .audio)
+            XCTAssertEqual(video.count, 1)
+            XCTAssertEqual(audio.count, 1)
+            let imageTrack = try XCTUnwrap(video.first)
+            let soundTrack = try XCTUnwrap(audio.first)
+            let size = try await imageTrack.load(.naturalSize)
+            let imageTime = try await imageTrack.load(.timeRange)
+            let soundTime = try await soundTrack.load(.timeRange)
+            let videoDuration = try await asset.load(.duration)
+            XCTAssertEqual(size, CGSize(width: 720, height: 720))
+            XCTAssertEqual(videoDuration.seconds, duration, accuracy: 0.04)
+            XCTAssertEqual(soundTime.end.seconds, imageTime.end.seconds, accuracy: 0.04)
+            XCTAssertEqual(videoDuration.seconds, soundTime.end.seconds, accuracy: 0.04)
+
+            let generator = AVAssetImageGenerator(asset: asset)
+            let nearEnd = CMTime(seconds: duration - 0.08, preferredTimescale: 44_100)
+            for time in [CMTime.zero, nearEnd] {
+                let frame = try await generator.image(at: time).image
+                var pixel = [UInt8](repeating: 0, count: 4)
+                try pixel.withUnsafeMutableBytes { bytes in
+                    let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 1, height: 1,
+                        bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+                    context.draw(frame, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                }
+                XCTAssertGreaterThan(pixel[0], 180)
+                XCTAssertLessThan(pixel[1], 80)
+                XCTAssertLessThan(pixel[2], 80)
+            }
+        }
+        print(#"BROWSER_RUNTIME_REPORT audio-cover-video {"fixtureOnly":true,"artVisibleThroughEnd":true,"audioAndVideoTracks":true,"durationMatchesAudio":true,"importAndSoundCloudAAC":true}"#)
+    }
+
+    @MainActor
     func testSoundCloudAssemblesTheSelectedTracksCompletePublicAAC() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("KimikoAAC-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -78,9 +141,9 @@ final class AudioExportTests: XCTestCase {
         }
     }
 
-    private func makeTone(at file: URL) throws {
+    private func makeTone(at file: URL, frames: AVAudioFrameCount = 44_100) throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
-        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100))
+        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
         pcm.frameLength = pcm.frameCapacity
         let samples = try XCTUnwrap(pcm.floatChannelData?[0])
         for frame in 0..<Int(pcm.frameLength) { samples[frame] = 0.3 * sin(Float(frame) * 2 * .pi * 440 / 44_100) }

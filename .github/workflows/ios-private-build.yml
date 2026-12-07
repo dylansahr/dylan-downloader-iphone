@@ -70,10 +70,10 @@ jobs:
       - name: Upload verified unsigned IPA and build evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: KimikosDownloader-0.1.50-verified-unsigned
+          name: KimikosDownloader-0.1.51-verified-unsigned
           path: |
-            eas-artifacts/KimikosDownloader-0.1.50-unsigned.ipa
-            eas-artifacts/KimikosDownloader-0.1.50-verification.zip
+            eas-artifacts/KimikosDownloader-0.1.51-unsigned.ipa
+            eas-artifacts/KimikosDownloader-0.1.51-verification.zip
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -81,7 +81,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: KimikosDownloader-0.1.50-build-log
+          name: KimikosDownloader-0.1.51-build-log
           path: eas-build.log
           if-no-files-found: ignore
           retention-days: 3
