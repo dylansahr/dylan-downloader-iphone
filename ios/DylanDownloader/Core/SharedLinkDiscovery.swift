@@ -46,6 +46,9 @@ enum SharedLinkDiscovery {
         if YouTubeDiscovery.isWebsiteURL(requested) {
             return try await YouTubeDiscovery.inspect(requested)
         }
+        if TikTokVideoDiscovery.isWebsiteURL(requested) {
+            return try await MediaDiscovery.inspectTikTok(requested)
+        }
         if RedditPostDiscovery.isWebsiteURL(requested) {
             return try await MediaDiscovery.inspectReddit(requested)
         }
@@ -200,6 +203,7 @@ enum SharedLinkDiscovery {
         if let error = error as? FacebookVideoDiscoveryError { return error.localizedDescription }
         if let error = error as? FxEmbedLookupError { return error.localizedDescription }
         if let error = error as? YouTubeDiscoveryError { return error.localizedDescription }
+        if let error = error as? TikTokVideoError { return error.localizedDescription }
         if let error = error as? RedditDiscoveryError { return error.localizedDescription }
         if let error = error as? XPostDiscoveryError {
             switch error {
@@ -222,7 +226,7 @@ enum SharedLinkDiscovery {
             case .noMedia:
                 return SharedLinkDiscoveryError.noVideo.localizedDescription
             case .unsupportedStream:
-                return "This shared link is a playback stream without supported post information. Share the individual X post so its public video sources can be checked."
+                return "This link points to a playback stream without a supported downloadable file. Share the original post to check what it offers."
             case .invalidURL, .insecureURL:
                 return SharedLinkDiscoveryError.invalidSharedURL.localizedDescription
             default:

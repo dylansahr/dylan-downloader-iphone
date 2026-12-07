@@ -332,6 +332,17 @@ enum MediaDiscovery {
         return track
     }
 
+    static func inspectTikTok(_ url: URL, configuration: URLSessionConfiguration? = nil) async throws -> PageMediaResult {
+        try Task.checkCancellation()
+        guard TikTokVideoDiscovery.accepts(url) else { throw TikTokVideoError.chooseVideo }
+        let fetched = try await BoundedPageLoader.fetchTikTok(url, configuration: configuration)
+        try Task.checkCancellation()
+        guard let page = fetched.response.url, TikTokVideoDiscovery.postID(for: page) != nil else {
+            throw TikTokVideoError.unavailable
+        }
+        return try TikTokVideoDiscovery.result(in: fetched.data, for: page)
+    }
+
     static func inspectReddit(_ url: URL, configuration: URLSessionConfiguration? = nil) async throws -> PageMediaResult {
         try Task.checkCancellation()
         if let image = RedditPostDiscovery.wrappedImage(for: url) {
@@ -373,6 +384,9 @@ enum MediaDiscovery {
         }
         if YouTubeDiscovery.isWebsiteURL(safeURL) {
             return try await YouTubeDiscovery.inspect(safeURL).candidates
+        }
+        if TikTokVideoDiscovery.isWebsiteURL(safeURL) {
+            return try await inspectTikTok(safeURL).candidates
         }
         if RedditPostDiscovery.isWebsiteURL(safeURL) {
             return try await inspectReddit(safeURL).candidates
@@ -1103,6 +1117,7 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
     private var requiredJSONRequest: URLRequest?
     private var redditRequest: RedditPageRequest?
     private var soundCloudScope: URL?
+    private var tikTokScope: URL?
     private var readsXVideosManifest = false
     private var artworkContext = ArtworkLookupFailure.Context()
 
@@ -1154,6 +1169,18 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
     static func fetchSoundCloud(_ url: URL, configuration: URLSessionConfiguration?) async throws -> PageFetchResult {
         let loader = BoundedPageLoader()
         loader.soundCloudScope = url
+        var request = URLRequest(url: url)
+        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation {
+                loader.start(request, configuration: configuration, continuation: $0)
+            }
+        }, onCancel: { loader.cancel() })
+    }
+
+    static func fetchTikTok(_ url: URL, configuration: URLSessionConfiguration?) async throws -> PageFetchResult {
+        let loader = BoundedPageLoader()
+        loader.tikTokScope = url
         var request = URLRequest(url: url)
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
         return try await withTaskCancellationHandler(operation: {
@@ -1243,6 +1270,17 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
                 completionHandler(.cancel); finish(.failure(error)); return
             }
         }
+        if let tikTokScope {
+            guard TikTokVideoDiscovery.allowsLookup(from: tikTokScope, to: url) else {
+                completionHandler(.cancel); finish(.failure(TikTokVideoError.unavailable)); return
+            }
+            guard response.statusCode == 200 else {
+                completionHandler(.cancel); finish(.failure(TikTokVideoError.httpStatus(response.statusCode))); return
+            }
+            guard ["text/html", "application/xhtml+xml"].contains(DownloadPolicy.mime(response.mimeType)) else {
+                completionHandler(.cancel); finish(.failure(TikTokVideoError.unavailable)); return
+            }
+        }
         if response.statusCode == 401 || response.statusCode == 403 {
             completionHandler(.cancel); finish(.failure(DownloaderError.authenticationRequired)); return
         }
@@ -1322,6 +1360,11 @@ private final class BoundedPageLoader: NSObject, URLSessionDataDelegate, @unchec
             if let soundCloudScope {
                 guard SoundCloudTrack.allowsLookup(from: soundCloudScope, to: url) else { throw DownloaderError.invalidResponse }
                 if let track = SoundCloudTrack.canonicalPage(url) { self.soundCloudScope = track }
+            }
+            if let tikTokScope {
+                if TikTokVideoDiscovery.isSignInURL(url) { throw TikTokVideoError.signInRequired }
+                guard TikTokVideoDiscovery.allowsLookup(from: tikTokScope, to: url) else { throw TikTokVideoError.unavailable }
+                if TikTokVideoDiscovery.postID(for: url) != nil { self.tikTokScope = url }
             }
             _ = try MediaDiscovery.validatedURL(url.absoluteString)
             try observeArtworkURL(url)

@@ -746,8 +746,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         return " \(position + 1)/\(batchIndices.count)"
     }
 
-    private var isSharedYouTubeLink: Bool {
-        inputURL.map(YouTubeDiscovery.isWebsiteURL) == true
+    private var usesSiteSpecificVideoLookup: Bool {
+        inputURL.map { YouTubeDiscovery.isWebsiteURL($0) || TikTokVideoDiscovery.isWebsiteURL($0) } == true
     }
 
     private func show(_ stage: Stage, message: String, error: String? = nil) {
@@ -766,7 +766,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         case .savedPhotos: messageLabel.text = savedCandidateIndices.count > 1
             ? "Saved \(savedCandidateIndices.count) items to Photos." : "Saved to Photos."
         case .failed: messageLabel.text = "Couldn’t finish saving. Your original has not been replaced."
-        case .empty where isSharedYouTubeLink: messageLabel.text = message
+        case .empty where usesSiteSpecificVideoLookup: messageLabel.text = message
         case .empty: messageLabel.text = sharedPostURL != nil
             ? "This post needs another lookup. Open X in Kimiko to use its separate sign-in and find the media."
             : sharedArtworkURL != nil
@@ -802,7 +802,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         batchButton.isEnabled = !working && !remaining.isEmpty
         batchButton.configuration?.title = "Save all \(remaining.count) to Photos"
         choices.isHidden = !(stage == .choices || stage == .empty || stage == .failed)
-        recoveryLabel.isHidden = isSharedYouTubeLink || (stage != .empty && stage != .failed)
+        recoveryLabel.isHidden = usesSiteSpecificVideoLookup || (stage != .empty && stage != .failed)
             || (!receivedLink && sharedPostURL == nil && sharedArtworkURL == nil)
         if sharedPostURL != nil {
             recoveryLabel.text = "Open the post in Kimiko. Sign in if needed, play the video, then tap Find media."
@@ -939,12 +939,13 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let candidate = stage == .choices
             ? selectedRemainingIndices.first.flatMap { result?.candidates[$0] }
             : selectedCandidate
-        UIPasteboard.general.string = DownloadDiagnostics.report(candidate: candidate, sourceURL: inputURL, stage: String(describing: stage),
+        var report = DownloadDiagnostics.report(candidate: candidate, sourceURL: inputURL, stage: String(describing: stage),
             bytes: file?.byteCount ?? lastReceivedBytes, expectedBytes: expectedTransferBytes, status: detailMessage,
             error: diagnosticError, page: result, timeline: timeline)
-            + "\nX sign-in route: \(sharedPostURL == nil ? "not applicable" : "available"); opened=\(recoveryAttempts)"
-            + "\nArtwork page route: \(sharedArtworkURL == nil ? "not applicable" : "available"); opened=\(recoveryAttempts)"
-            + "\nItems: found=\(result?.candidates.count ?? 0); selected=\(selectedRemainingIndices.count); saved=\(savedCandidateIndices.count); batch-active=\(batchActive)"
+        if sharedPostURL != nil { report += "\nX sign-in route: available; opened=\(recoveryAttempts)" }
+        if sharedArtworkURL != nil { report += "\nArtwork page route: available; opened=\(recoveryAttempts)" }
+        report += "\nItems: found=\(result?.candidates.count ?? 0); selected=\(selectedRemainingIndices.count); saved=\(savedCandidateIndices.count); batch-active=\(batchActive)"
+        UIPasteboard.general.string = report
         diagnosticsButton.setTitle("Diagnostics copied", for: .normal)
     }
     private func loadPreview() {

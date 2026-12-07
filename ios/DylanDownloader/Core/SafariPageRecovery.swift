@@ -6,6 +6,7 @@ import Foundation
 enum SafariPageRecovery {
     static func needsPublicVideoLookup(_ page: PageMediaResult) -> Bool {
         if YouTubeDiscovery.isWebsiteURL(page.pageURL) { return true }
+        if TikTokVideoDiscovery.isWebsiteURL(page.pageURL) { return true }
         if MediaDiscovery.xVideosID(for: page.pageURL) != nil { return true }
         guard page.mode == .xPost, XPostDiscovery.isPostURL(page.pageURL),
               !page.candidates.contains(where: isDownloadableVideo) else { return false }
@@ -24,6 +25,14 @@ enum SafariPageRecovery {
             try Task.checkCancellation()
             guard YouTubeDiscovery.videoID(for: found.pageURL) == id else { throw YouTubeDiscoveryError.unavailable }
             return try SharedLinkDiscovery.result(from: found.candidates, requestedURL: page.pageURL)
+        }
+        if TikTokVideoDiscovery.isWebsiteURL(page.pageURL) {
+            let found = try await lookup(page.pageURL)
+            try Task.checkCancellation()
+            guard TikTokVideoDiscovery.allowsLookup(from: page.pageURL, to: found.pageURL) else {
+                throw TikTokVideoError.unavailable
+            }
+            return found
         }
         if RedditPostDiscovery.isWebsiteURL(page.pageURL) { return try await lookup(page.pageURL) }
         if MediaDiscovery.xVideosID(for: page.pageURL) != nil { return try await MediaDiscovery.resolveBrowserPageQuality(page) }

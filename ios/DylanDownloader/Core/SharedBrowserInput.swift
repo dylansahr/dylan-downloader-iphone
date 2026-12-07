@@ -79,6 +79,7 @@ enum SharedBrowserInput {
             guard let range = Range(match.range, in: text),
                   let url = try? SharedLinkDiscovery.sharedURL(from: String(text[range])),
                   allowGeneralWebLinks || XPostDiscovery.isPostURL(url) || YouTubeDiscovery.videoID(for: url) != nil
+                    || TikTokVideoDiscovery.accepts(url)
                     || SoundCloudTrack.accepts(url)
                     || MediaDiscovery.isFacebookVideoURL(url) || FacebookPostDiscovery.isMediaPostURL(url)
                     || InstagramPostDiscovery.postID(for: url) != nil

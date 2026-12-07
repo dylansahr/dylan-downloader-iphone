@@ -48,6 +48,7 @@ EXTENSION_CORE_SOURCES = [
     "DylanDownloader/Core/MediaDiscovery.swift",
     "DylanDownloader/Core/XPostDiscovery.swift",
     "DylanDownloader/Core/YouTubeDiscovery.swift",
+    "DylanDownloader/Core/TikTokVideoDiscovery.swift",
     "DylanDownloader/Core/RedditPostDiscovery.swift",
     "DylanDownloader/Core/RedditDASHVideo.swift",
     "DylanDownloader/Core/DownloadStorage.swift",

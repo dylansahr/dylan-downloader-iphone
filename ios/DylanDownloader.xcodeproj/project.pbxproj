@@ -106,6 +106,10 @@
 			isa = PBXBuildFile;
 			fileRef = 936265DF544609109C1D076D /* SoundCloudTrack.swift */;
 		};
+		99FDB7B8C1DEF19CEE83D865 /* TikTokVideoDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 52E3A713A8B0550886AB8BD7 /* TikTokVideoDiscovery.swift */;
+		};
 		7EA717262EC88E2A5CF1D976 /* UgoiraGIFConverter.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 9034E7C3F12E82D75FCFDD4D /* UgoiraGIFConverter.swift */;
@@ -265,6 +269,10 @@
 		9ECD9442B2D60153A91B1787 /* YouTubeDiscovery.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 854F035CE21737A5515972EB /* YouTubeDiscovery.swift */;
+		};
+		061EA045E47CCDDAF8D99985 /* TikTokVideoDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 52E3A713A8B0550886AB8BD7 /* TikTokVideoDiscovery.swift */;
 		};
 		958DA9B0B523F5E409750FD4 /* RedditPostDiscovery.swift */ = {
 			isa = PBXBuildFile;
@@ -746,6 +754,13 @@
 			path = "DylanDownloader/Core/SoundCloudTrack.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		52E3A713A8B0550886AB8BD7 /* TikTokVideoDiscovery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "TikTokVideoDiscovery.swift";
+			path = "DylanDownloader/Core/TikTokVideoDiscovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		9034E7C3F12E82D75FCFDD4D /* UgoiraGIFConverter.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -1192,6 +1207,7 @@
 				6D32DD78BA89668DEBBDD794 /* SharedBrowserInput.swift */,
 				57BEE9DCF6E06B1B5DA62B0B /* SharedLinkDiscovery.swift */,
 				936265DF544609109C1D076D /* SoundCloudTrack.swift */,
+				52E3A713A8B0550886AB8BD7 /* TikTokVideoDiscovery.swift */,
 				9034E7C3F12E82D75FCFDD4D /* UgoiraGIFConverter.swift */,
 				8AD09A1427BAB6F2A137974E /* UgoiraZIPArchive.swift */,
 				13EF488BE4DAE515FBE82BED /* VideoMetadata.swift */,
@@ -1551,6 +1567,7 @@
 				2E5ABB8CD7E4FB3706AB7AA7 /* SharedBrowserInput.swift */,
 				A9B8CF0A26562C43C10011E0 /* SharedLinkDiscovery.swift */,
 				A4F7A23EFEBE2DDF8D21E66B /* SoundCloudTrack.swift */,
+				99FDB7B8C1DEF19CEE83D865 /* TikTokVideoDiscovery.swift */,
 				7EA717262EC88E2A5CF1D976 /* UgoiraGIFConverter.swift */,
 				E59C6C9B5607440D2CAB110A /* UgoiraZIPArchive.swift */,
 				36372F746385274A51E48DA5 /* VideoMetadata.swift */,
@@ -1591,6 +1608,7 @@
 				03E79A2605856AEAD2F003A6 /* MediaDiscovery.swift */,
 				10EEC90B701A534D1AF15AC0 /* XPostDiscovery.swift */,
 				9ECD9442B2D60153A91B1787 /* YouTubeDiscovery.swift */,
+				061EA045E47CCDDAF8D99985 /* TikTokVideoDiscovery.swift */,
 				958DA9B0B523F5E409750FD4 /* RedditPostDiscovery.swift */,
 				F4FE8804B3C101D607E962C3 /* RedditDASHVideo.swift */,
 				3F3905C73E46B0465788BF55 /* DownloadStorage.swift */,

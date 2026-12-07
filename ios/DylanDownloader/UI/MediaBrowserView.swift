@@ -556,7 +556,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         isScanning = true
         let generation = UUID()
         scanGeneration = generation
-        if YouTubeDiscovery.isWebsiteURL(pageURL) {
+        if YouTubeDiscovery.isWebsiteURL(pageURL) || TikTokVideoDiscovery.isWebsiteURL(pageURL) {
             scanTask = Task { @MainActor [weak self] in
                 let result: Result<PageMediaResult, Error>
                 do { result = .success(try await SharedLinkDiscovery.inspect(pageURL)) }

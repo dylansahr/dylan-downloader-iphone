@@ -8,6 +8,32 @@ import UniformTypeIdentifiers
 /// HTML and injected public lookup. No real X account or host app is used.
 final class SharePostRecoveryTests: XCTestCase {
     @MainActor
+    func testTikTokShareExplainsTheMissingDownloadWithoutXDiagnostics() async throws {
+        let shared = URL(string: "https://www.tiktok.com/@fixture/video/7278798929410510001")!
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: ("Watch this on TikTok: " + shared.absoluteString) as NSString,
+                                           typeIdentifier: UTType.plainText.identifier)]
+        let controller = ActionViewController()
+        controller.fixtureSharedItems = [item]
+        controller.fixtureSharedLinkLookup = { url in
+            XCTAssertEqual(url, shared)
+            throw TikTokVideoError.downloadNotOffered
+        }
+        controller.loadViewIfNeeded()
+        let primary = try button("SafariDownloadPrimary", in: controller.view)
+        try await waitUntil { primary.configuration?.title == "Check shared link again" }
+        XCTAssertEqual(label("DylanShareStatus", in: controller.view)?.text,
+                       TikTokVideoError.downloadNotOffered.localizedDescription)
+        XCTAssertTrue(try XCTUnwrap(label("DylanSafariPageInstructions", in: controller.view)).isHidden)
+        try button("SafariCopyDiagnostics", in: controller.view).sendActions(for: .touchUpInside)
+        let report = try XCTUnwrap(UIPasteboard.general.string)
+        XCTAssertTrue(report.contains("Source host: www.tiktok.com"))
+        XCTAssertTrue(report.contains("Error: TikTok showed the video details without a downloadable file"))
+        XCTAssertFalse(report.contains("X sign-in route"))
+        XCTAssertFalse(report.contains("Artwork page route"))
+    }
+
+    @MainActor
     func testYouTubeLookupFailureCanRetryInShareWithoutSafariInstructions() async throws {
         let shared = URL(string: "https://youtube.com/watch?v=AbCdEfGh123")!
         let item = NSExtensionItem()
@@ -83,6 +109,7 @@ final class SharePostRecoveryTests: XCTestCase {
         let diagnostics = try XCTUnwrap(UIPasteboard.general.string)
         XCTAssertTrue(diagnostics.contains("Status: Found this post’s public attachments."))
         XCTAssertTrue(diagnostics.contains("Error: None"))
+        XCTAssertTrue(diagnostics.contains("X sign-in route: available"))
         report("share-three-main-actions", ["videoVisible": true, "GIFVisible": true,
             "combinedVisible": true, "verticalLayout": true, "moreRemoved": true,
             "stablePositionWhenSelectingCover": true, "choiceStatusIsNotAnError": true])
