@@ -331,6 +331,49 @@ final class PhotoLibrarySaveTests: XCTestCase {
         ])
     }
 
+    func testPhotosUsesSaveTimeForDatedPicturesVideosAndGIFs() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let directory = fixture.directory
+        let video = try await fixture.download()
+        let gif = directory.appendingPathComponent("Dated animation.gif")
+        let gifBytes = try XCTUnwrap(Data(base64Encoded: Self.gif))
+        try gifBytes.write(to: gif)
+
+        let jpeg = directory.appendingPathComponent("Dated photo.jpg")
+        let imageSource = try XCTUnwrap(CGImageSourceCreateWithData(gifBytes as CFData, nil))
+        let frame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(imageSource, 0, nil))
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(jpeg as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        let sourceDate = "2001:02:03 04:05:06"
+        let metadata: [CFString: Any] = [
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: sourceDate],
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFDateTime: sourceDate]
+        ]
+        CGImageDestinationAddImage(destination, frame, metadata as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let datedPhoto = try XCTUnwrap(CGImageSourceCreateWithURL(jpeg as CFURL, nil))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(datedPhoto, 0, nil) as? [CFString: Any])
+        let exif = try XCTUnwrap(properties[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        XCTAssertEqual(exif[kCGImagePropertyExifDateTimeOriginal] as? String, sourceDate)
+
+        let oldFileDate = Date(timeIntervalSince1970: 981_173_106)
+        let files: [(URL, PHAssetResourceType)] = [(jpeg, .photo), (video, .video), (gif, .photo)]
+        for (file, resourceType) in files {
+            try FileManager.default.setAttributes([.creationDate: oldFileDate, .modificationDate: oldFileDate],
+                                                  ofItemAtPath: file.path)
+            let original = try Data(contentsOf: file)
+            let started = Date()
+            let identifier = try await PhotoLibrarySaver.save(file)
+            let finished = Date()
+            let (asset, _, savedBytes) = try await readOriginal(identifier, type: resourceType, directory: directory)
+            let creation = try XCTUnwrap(asset.creationDate)
+            XCTAssertGreaterThanOrEqual(creation, started.addingTimeInterval(-1), file.lastPathComponent)
+            XCTAssertLessThanOrEqual(creation, finished.addingTimeInterval(1), file.lastPathComponent)
+            XCTAssertEqual(savedBytes, original, file.lastPathComponent)
+        }
+    }
+
     func testUnsupportedRemoteAndCancelledSavesDoNotCommit() async throws {
         XCTAssertTrue(PhotoLibrarySaver.canSave(URL(string: "https://example.test/movie.mp4?signature=fixture")!))
         XCTAssertTrue(PhotoLibrarySaver.canSave(URL(string: "https://example.test/animation.GIF")!))

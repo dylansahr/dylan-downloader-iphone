@@ -79,6 +79,8 @@ enum PhotoLibrarySaver {
                 options.uniformTypeIdentifier = imageType
                 options.shouldMoveFile = false
                 request.addResource(with: type, fileURL: staged.file, options: options)
+                // Use the device's save time for the Photos timeline.
+                request.creationDate = Date()
                 identifier.set(request.placeholderForCreatedAsset?.localIdentifier)
             } completionHandler: { success, error in
                 if success, let value = identifier.get(), !value.isEmpty {
