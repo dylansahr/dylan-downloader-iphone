@@ -220,6 +220,7 @@ enum AudioExport {
                 try checkSource(source)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
                 let audioFile = directory.appendingPathComponent("audio.caf")
+                let original = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
                 let prepared: AVURLAsset
                 let decodedDuration: CMTime?
                 do {
@@ -230,16 +231,21 @@ enum AudioExport {
                     try? FileManager.default.removeItem(at: audioFile)
                     progress("Trying the system audio reader (\(DownloadDiagnostics.errorCode(error)))")
                     decodedDuration = nil
-                    prepared = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+                    prepared = original
                 }
                 guard let audio = try await prepared.loadTracks(withMediaType: .audio).first else { throw Failure.invalidSource }
-                let audioRange = try await audio.load(.timeRange)
+                var audioRange = try await audio.load(.timeRange)
                 guard audioRange.isValid, audioRange.duration.isNumeric, audioRange.duration > .zero else {
                     throw Failure.invalidSource
                 }
-                if let decodedDuration, abs(decodedDuration.seconds - audioRange.duration.seconds) > 0.001 {
-                    throw Failure.invalidSource
+                if let decodedDuration {
+                    guard abs(decodedDuration.seconds - audioRange.duration.seconds) <= 0.001 else {
+                        throw Failure.invalidSource
+                    }
+                    audioRange = await coverAudioPresentationRange(of: original, decodedRange: audioRange,
+                                                                   sampleRate: decodedDuration.timescale)
                 }
+                try Task.checkCancellation()
                 let duration = audioRange.duration
                 let still = directory.appendingPathComponent("cover.mov")
                 let output = directory.appendingPathComponent(clean(title)).appendingPathExtension("mp4")
@@ -315,6 +321,20 @@ enum AudioExport {
             frames += AVAudioFramePosition(buffer.frameLength)
         }
         return CMTime(value: frames, timescale: CMTimeScale(format.sampleRate.rounded()))
+    }
+
+    private static func coverAudioPresentationRange(of original: AVURLAsset, decodedRange: CMTimeRange,
+                                                    sampleRate: CMTimeScale) async -> CMTimeRange {
+        // An ADTS reader can return PCM with the AAC priming samples still attached.
+        // Match the original asset's playable range when it reports that exact delay.
+        guard ["aac", "adts"].contains(original.url.pathExtension.lowercased()),
+              let track = try? await original.loadTracks(withMediaType: .audio).first,
+              let range = try? await track.load(.timeRange),
+              range.isValid, range.duration.isNumeric, range.duration > .zero else { return decodedRange }
+        let padding = CMTimeSubtract(decodedRange.duration, range.duration)
+        let priming = CMTime(value: 2_112, timescale: sampleRate)
+        guard abs(padding.seconds - priming.seconds) <= 1 / Double(sampleRate) else { return decodedRange }
+        return CMTimeRange(start: CMTimeAdd(decodedRange.start, padding), duration: range.duration)
     }
 
     private static func writeCoverMovie(_ artwork: Data, duration: CMTime, to url: URL) async throws {

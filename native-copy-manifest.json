@@ -42,7 +42,7 @@
     "DylanDownloader/Assets.xcassets/Contents.json": "05c454d8d05afffe7c99481daf6b3ad2bb0ee023d703d085f2eebdad3e82fc85",
     "DylanDownloader/Assets.xcassets/LaunchBackground.colorset/Contents.json": "ed9698bf049c1230b67d2289af79536f7f158092c70db7322136574b8a63b837",
     "DylanDownloader/Core/ArtworkPageScanner.swift": "4c778bf99bae6e0c1f5d1fbfa0cd42ff9f4e37473b5580f53d81fb2149d7ef77",
-    "DylanDownloader/Core/AudioExport.swift": "0de5566161c66a0100bba4814f9eacc402a7987a49a4015117aa91a1a692ffa7",
+    "DylanDownloader/Core/AudioExport.swift": "cfcf2bc98dc676a3d14d69cb106b6a9d95331fdf20fa140dddb999649d4772a7",
     "DylanDownloader/Core/DownloadStorage.swift": "671ebaa863468c5eb6d171e19a4e77bdb08ba569c02528671bae8007f87062f7",
     "DylanDownloader/Core/DownloadStore.swift": "979152d0c19b48f993b5a1469b45a8bc38e0515886c62235af832d4597e58312",
     "DylanDownloader/Core/FacebookPostDiscovery.swift": "fa2e66c49ad027f331a7175553bba80fcaf036f6b9eabf30b1fd88a38c1bd67e",
@@ -118,7 +118,7 @@
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "0933fe99e7591bd2507141e6bea76e25cf9202a1d2c929eba809074f2eea0863",
-    "SOURCE-SHA256SUMS.txt": "f9f994dc010534e6186a2157d17388bd4d62f138d54aa0fc196d2fabb7ba8a9e",
+    "SOURCE-SHA256SUMS.txt": "9c27cd0bcc5ed45fd31c9c615ec3bce4743a439d59739c46dd3270e6d42474b6",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "7e61ae278976db1175415877132ca8c98fdd4319c86c239580a10ffd4ce039d4",
     "Tests/ExperienceTests.swift": "d3e38203c3704bfcd05ebdcba0cd17417157a83c8ac99fc951a16ae573b92c38",
@@ -153,5 +153,5 @@
     "scripts/verify_photos_permission.py": "f27add6097e8cce9917452a5b3717c181f346e5a5b3b752a68cae7a33d2b1bf1",
     "scripts/write_build_record.py": "30d9067048422ac208d475f426f372314f47584d8a25f1fc9c0efdf897a91e04"
   },
-  "sourceTreeSHA256": "53f176c8c27652a84b95fd275bd9e2a8ede168f4b56084e63b7b31143eac6f45"
+  "sourceTreeSHA256": "208b45e28cb104df1eb584823a17e29529a0b7decb3496b0e6ad204e3b1ffa05"
 }
