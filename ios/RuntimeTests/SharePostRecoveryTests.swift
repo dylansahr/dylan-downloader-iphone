@@ -401,17 +401,26 @@ final class SharePostRecoveryTests: XCTestCase {
     }
 
     @MainActor
-    func testTappingPosterlessVideosRequestsTheFrameForThatRow() async throws {
+    func testPosterlessVideoRowsShowThumbnailsBeforeSelectionAndKeepTheLargerPreview() async throws {
         let controller = makeController(browserFixture: SharePostRecoveryBrowserFixture())
         let first = try XCTUnwrap(URL(string: "https://media.example.test/first.mp4"))
         let second = try XCTUnwrap(URL(string: "https://media.example.test/second.mp4"))
-        var requests: [URL] = []
-        controller.fixturePreviewLoader = { address in
-            requests.append(address)
-            return UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+        func fixtureImage(for address: URL) -> UIImage {
+            UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
                 (address == first ? UIColor.red : UIColor.blue).setFill()
                 context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
             }
+        }
+        var thumbnails: [URL: UIImage] = [:]
+        controller.fixtureChoiceThumbnailLoader = { address in
+            let image = fixtureImage(for: address)
+            thumbnails[address] = image
+            return image
+        }
+        var requests: [URL] = []
+        controller.fixturePreviewLoader = { address in
+            requests.append(address)
+            return fixtureImage(for: address)
         }
         controller.fixtureSharedLinkLookup = { url in
             PageMediaResult(pageURL: url, candidates: [first, second].map {
@@ -421,18 +430,26 @@ final class SharePostRecoveryTests: XCTestCase {
         let host = try await SharePostRecoveryWindow.make(controller)
         defer { host.close() }
         try await waitUntil { (try? self.button("SafariMediaChoice1", in: controller.view)) != nil }
-        func preview(in view: UIView) -> UIImageView? {
-            if view.accessibilityIdentifier == "SafariMediaPreview" { return view as? UIImageView }
-            return view.subviews.lazy.compactMap { preview(in: $0) }.first
+        func preview(_ identifier: String, in view: UIView) -> UIImageView? {
+            if view.accessibilityIdentifier == identifier { return view as? UIImageView }
+            return view.subviews.lazy.compactMap { preview(identifier, in: $0) }.first
         }
-        let image = try XCTUnwrap(preview(in: controller.view))
-        XCTAssertTrue(image.isHidden)
-        try button("SafariMediaChoice0", in: controller.view).sendActions(for: .touchUpInside)
-        try await waitUntil { requests == [first] && !image.isHidden && image.image != nil }
-        let firstImage = try XCTUnwrap(image.image)
-        try button("SafariMediaChoice1", in: controller.view).sendActions(for: .touchUpInside)
-        try await waitUntil { requests == [first, second] && !image.isHidden && image.image !== firstImage }
-        XCTAssertNotNil(image.image)
+        let firstButton = try button("SafariMediaChoice0", in: controller.view)
+        let secondButton = try button("SafariMediaChoice1", in: controller.view)
+        let firstRowImage = try XCTUnwrap(preview("SafariMediaChoiceThumbnail0", in: firstButton))
+        let secondRowImage = try XCTUnwrap(preview("SafariMediaChoiceThumbnail1", in: secondButton))
+        let selectedImage = try XCTUnwrap(preview("SafariMediaPreview", in: controller.view))
+        try await waitUntil { firstRowImage.contentMode == .scaleAspectFill && secondRowImage.contentMode == .scaleAspectFill }
+        XCTAssertTrue(firstRowImage.image === thumbnails[first])
+        XCTAssertTrue(secondRowImage.image === thumbnails[second])
+        XCTAssertTrue(selectedImage.isHidden)
+        XCTAssertTrue(requests.isEmpty)
+        firstButton.sendActions(for: .touchUpInside)
+        try await waitUntil { requests == [first] && !selectedImage.isHidden && selectedImage.image != nil }
+        let firstImage = try XCTUnwrap(selectedImage.image)
+        secondButton.sendActions(for: .touchUpInside)
+        try await waitUntil { requests == [first, second] && !selectedImage.isHidden && selectedImage.image !== firstImage }
+        XCTAssertNotNil(selectedImage.image)
     }
 
     @MainActor

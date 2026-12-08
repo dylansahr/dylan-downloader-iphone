@@ -219,25 +219,28 @@ enum AudioExport {
             do {
                 try checkSource(source)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-                let audioFile = directory.appendingPathComponent("audio.m4a")
-                let decodedDuration: CMTime
+                let audioFile = directory.appendingPathComponent("audio.caf")
+                let prepared: AVURLAsset
+                let decodedDuration: CMTime?
                 do {
                     decodedDuration = try prepareCoverAudio(source, to: audioFile)
+                    prepared = AVURLAsset(url: audioFile, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
                 } catch {
                     try Task.checkCancellation()
                     try? FileManager.default.removeItem(at: audioFile)
-                    progress("Trying the system audio converter (\(DownloadDiagnostics.errorCode(error)))")
-                    let input = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-                    guard let track = try await input.loadTracks(withMediaType: .audio).first else { throw Failure.invalidSource }
-                    decodedDuration = try await track.load(.timeRange).duration
-                    try await encodeAAC(input, to: audioFile, title: clean(title), artist: "", artwork: nil)
+                    progress("Trying the system audio reader (\(DownloadDiagnostics.errorCode(error)))")
+                    decodedDuration = nil
+                    prepared = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
                 }
-                let prepared = AVURLAsset(url: audioFile, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
                 guard let audio = try await prepared.loadTracks(withMediaType: .audio).first else { throw Failure.invalidSource }
                 let audioRange = try await audio.load(.timeRange)
-                guard audioRange.isValid, audioRange.duration.isNumeric, audioRange.duration > .zero,
-                      abs(decodedDuration.seconds - audioRange.duration.seconds) < 0.08 else { throw Failure.invalidSource }
-                let duration = CMTimeMinimum(decodedDuration, audioRange.duration)
+                guard audioRange.isValid, audioRange.duration.isNumeric, audioRange.duration > .zero else {
+                    throw Failure.invalidSource
+                }
+                if let decodedDuration, abs(decodedDuration.seconds - audioRange.duration.seconds) > 0.001 {
+                    throw Failure.invalidSource
+                }
+                let duration = audioRange.duration
                 let still = directory.appendingPathComponent("cover.mov")
                 let output = directory.appendingPathComponent(clean(title)).appendingPathExtension("mp4")
                 step = "Encoding the cover image"
@@ -254,7 +257,6 @@ enum AudioExport {
                       let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
                     throw Failure.coverVideoFailed
                 }
-                let outputRange = CMTimeRange(start: .zero, duration: duration)
                 let videoRange = try await video.load(.timeRange)
                 guard videoRange.isValid, videoRange.duration.isNumeric, videoRange.duration > .zero else { throw Failure.coverVideoFailed }
                 let stillRange = CMTimeRange(start: videoRange.start, duration: CMTimeMinimum(videoRange.duration, duration))
@@ -265,7 +267,12 @@ enum AudioExport {
                     videoTrack.scaleTimeRange(CMTimeRange(start: .zero, duration: stillRange.duration), toDuration: duration)
                 }
                 try audioTrack.insertTimeRange(CMTimeRange(start: audioRange.start, duration: duration), of: audio, at: .zero)
-                try await writeCoverMP4(composition, outputRange: outputRange, to: output, progress: progress)
+                guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality),
+                      session.supportedFileTypes.contains(.mp4) else { throw Failure.coverVideoFailed }
+                session.outputURL = output
+                session.outputFileType = .mp4
+                session.timeRange = CMTimeRange(start: .zero, duration: duration)
+                try await finishExport(session, failure: .coverVideoFailed)
 
                 step = "Checking audio, video, and duration in the MP4"
                 progress(step)
@@ -275,10 +282,12 @@ enum AudioExport {
                 guard let image = outputVideo.first, let sound = outputAudio.first else { throw Failure.coverVideoFailed }
                 let imageRange = try await image.load(.timeRange)
                 let soundRange = try await sound.load(.timeRange)
-                guard abs(imageRange.end.seconds - duration.seconds) < 0.06,
-                      abs(soundRange.end.seconds - duration.seconds) < 0.06 else { throw Failure.coverVideoFailed }
+                let tolerance = 0.04
+                guard abs(imageRange.end.seconds - duration.seconds) <= tolerance,
+                      abs(soundRange.end.seconds - duration.seconds) <= tolerance,
+                      abs(soundRange.end.seconds - imageRange.end.seconds) <= tolerance else { throw Failure.coverVideoFailed }
                 try FileManager.default.removeItem(at: still)
-                try FileManager.default.removeItem(at: audioFile)
+                if decodedDuration != nil { try FileManager.default.removeItem(at: audioFile) }
                 return Result(directory: directory, files: [output], includedCover: true)
             } catch {
                 try? FileManager.default.removeItem(at: directory)
@@ -290,45 +299,22 @@ enum AudioExport {
     }
 
     private static func prepareCoverAudio(_ source: URL, to output: URL) throws -> CMTime {
-        // Normalize ADTS and imported audio into a seekable, zero-based AAC
-        // timeline before adding it to the MP4. Read in bounded PCM buffers.
-        let input = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false)
+        // Decode to a seekable PCM timeline so the final MP4 export handles
+        // AAC encoder delay once, with the cover and audio on the same timeline.
+        let input = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: true)
         let format = input.processingFormat
-        guard (8_000...96_000).contains(format.sampleRate), format.channelCount > 0 else { throw Failure.invalidSource }
+        guard (8_000...192_000).contains(format.sampleRate), format.channelCount > 0 else { throw Failure.invalidSource }
         let normalized = try AVAudioFile(forWriting: output, settings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: format.sampleRate,
-            AVNumberOfChannelsKey: format.channelCount, AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
-        ], commonFormat: .pcmFormatFloat32, interleaved: false)
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: format.sampleRate,
+            AVNumberOfChannelsKey: format.channelCount, AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false
+        ], commonFormat: .pcmFormatFloat32, interleaved: true)
         var frames: AVAudioFramePosition = 0
         try readPCM(input) { buffer in
             try normalized.write(from: buffer)
             frames += AVAudioFramePosition(buffer.frameLength)
         }
         return CMTime(value: frames, timescale: CMTimeScale(format.sampleRate.rounded()))
-    }
-
-    private static func writeCoverMP4(_ composition: AVComposition, outputRange: CMTimeRange, to output: URL,
-                                      progress: @Sendable (String) -> Void) async throws {
-        var lastError: Error = Failure.coverVideoFailed
-        for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality] {
-            guard let session = AVAssetExportSession(asset: composition, presetName: preset),
-                  session.supportedFileTypes.contains(.mp4) else { continue }
-            session.outputURL = output
-            session.outputFileType = .mp4
-            session.timeRange = outputRange
-            do {
-                try await finishExport(session, failure: .coverVideoFailed)
-                return
-            } catch {
-                try Task.checkCancellation()
-                lastError = error
-                if preset == AVAssetExportPresetPassthrough {
-                    try? FileManager.default.removeItem(at: output)
-                    progress("Retrying the MP4 export after \(DownloadDiagnostics.errorCode(error))")
-                }
-            }
-        }
-        throw lastError
     }
 
     private static func writeCoverMovie(_ artwork: Data, duration: CMTime, to url: URL) async throws {

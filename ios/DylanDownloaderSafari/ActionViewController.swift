@@ -10,7 +10,7 @@ import ImageIO
 /// user can explicitly open the original page in Kimiko's own website session.
 /// Browser dismissal is not a save result; only a validated page can add sources.
 @MainActor
-final class ActionViewController: UIViewController, UIAdaptivePresentationControllerDelegate {
+final class ActionViewController: UIViewController, UIAdaptivePresentationControllerDelegate, UIScrollViewDelegate {
     private enum Stage: Equatable { case loading, browsing, choices, downloading, ready, convertingGIF, savingPhotos, savedPhotos, empty, failed }
     private var stage: Stage = .loading
     private var result: PageMediaResult?
@@ -43,7 +43,14 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var hasSavedToPhotos = false
     private var photoSave: Task<Void, Never>?
     private var receivedLocalFileDirectory: URL?
-    private var choiceButtons: [UIButton] = []
+    private struct ChoiceRow {
+        let button: UIButton
+        let thumbnail: UIImageView
+        let previewSource: MediaPreviewSource
+        var requestedThumbnail = false
+    }
+    private var choiceRows: [ChoiceRow] = []
+    private var choiceThumbnailTasks: [Int: Task<Void, Never>] = [:]
     private var sharedPostURL: URL?
     private var sharedArtworkURL: URL?
     private var inputURL: URL?
@@ -73,6 +80,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     var fixtureSaveOriginal: ((URL) async throws -> String)?
     var fixtureDisableAutomaticPhotoSave = false
     var fixturePreviewLoader: ((URL) async -> UIImage?)?
+    var fixtureChoiceThumbnailLoader: ((URL) async -> UIImage?)?
     var fixtureSizeLookup: (@MainActor (MediaCandidate) async -> Int64?)?
 
     private func fixtureBytes(for candidate: MediaCandidate) async -> Int64? {
@@ -92,6 +100,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let progressLabel = UILabel()
     private let progressView = UIProgressView(progressViewStyle: .default)
     private let spinner = UIActivityIndicatorView(style: .medium)
+    private let scroll = UIScrollView()
     private let choices = UIStackView()
     private let primary = UIButton(type: .system)
     private var showDetails = false
@@ -133,6 +142,15 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         presentPendingAudioTrack()
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        loadVisibleChoiceThumbnails()
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        loadVisibleChoiceThumbnails()
+    }
+
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         hasAppeared = false
@@ -156,6 +174,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     deinit {
         lookup?.cancel()
         previewTask?.cancel()
+        for task in choiceThumbnailTasks.values { task.cancel() }
         sizeTask?.cancel()
         photoSave?.cancel()
         transfer?.cleanup()
@@ -165,7 +184,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private func buildInterface() {
         view.backgroundColor = background
         overrideUserInterfaceStyle = .dark
-        let scroll = UIScrollView()
+        scroll.delegate = self
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
         let stack = UIStackView()
@@ -667,7 +686,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     let candidate = page.candidates[index]
                     self.sizes[candidate.id] = bytes
                     self.checkedSizes.insert(candidate.id)
-                    self.choiceButtons[index].configuration?.subtitle = self.choiceSubtitle(for: candidate, index: index)
+                    self.choiceRows[index].button.configuration?.subtitle = self.choiceSubtitle(for: candidate, index: index)
                     enqueueNext()
                 }
             }
@@ -679,9 +698,28 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private func makeChoices(_ candidates: [MediaCandidate]) {
+        cancelChoiceThumbnails()
         for child in choices.arrangedSubviews { choices.removeArrangedSubview(child); child.removeFromSuperview() }
-        choiceButtons = candidates.enumerated().map { index, candidate in
+        choiceRows = candidates.enumerated().map { index, candidate in
             let button = UIButton(type: .system)
+            let thumbnail = UIImageView(image: UIImage(systemName: candidate.kind == .image ? "photo" : "play.rectangle"))
+            thumbnail.tintColor = muted
+            thumbnail.backgroundColor = background
+            thumbnail.contentMode = .center
+            thumbnail.layer.cornerRadius = 7
+            thumbnail.clipsToBounds = true
+            thumbnail.translatesAutoresizingMaskIntoConstraints = false
+            thumbnail.accessibilityIdentifier = "SafariMediaChoiceThumbnail\(index)"
+            button.addSubview(thumbnail)
+            let thumbnailWidth: CGFloat = 56
+            let rowInset: CGFloat = 14
+            NSLayoutConstraint.activate([
+                thumbnail.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: rowInset),
+                thumbnail.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                thumbnail.widthAnchor.constraint(equalToConstant: thumbnailWidth),
+                thumbnail.heightAnchor.constraint(equalToConstant: 44),
+                button.heightAnchor.constraint(greaterThanOrEqualToConstant: 64)
+            ])
             var configuration = UIButton.Configuration.filled()
             configuration.baseBackgroundColor = panel
             configuration.baseForegroundColor = .white
@@ -695,8 +733,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             configuration.subtitle = choiceSubtitle(for: candidate, index: index)
             configuration.titleLineBreakMode = .byWordWrapping
             configuration.subtitleLineBreakMode = .byWordWrapping
+            configuration.imagePlacement = .trailing
             configuration.imagePadding = 12
-            configuration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: rowInset, leading: rowInset + thumbnailWidth + 12,
+                                                                      bottom: rowInset, trailing: rowInset)
             button.configuration = configuration
             button.contentHorizontalAlignment = .leading
             button.tag = index
@@ -705,8 +745,45 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             button.addTarget(self, action: #selector(choose(_:)), for: .touchUpInside)
             button.accessibilityIdentifier = "SafariMediaChoice\(index)"
             choices.addArrangedSubview(button)
-            return button
+            return ChoiceRow(button: button, thumbnail: thumbnail, previewSource: MediaPreviewSource(candidate))
         }
+    }
+
+    private func loadVisibleChoiceThumbnails() {
+        let available = 3 - choiceThumbnailTasks.count
+        guard available > 0, !hasFinished, !choices.isHidden, scroll.window != nil else { return }
+        let viewport = scroll.bounds.insetBy(dx: 0, dy: -44)
+        let visibleRows = choiceRows.indices.filter { index in
+            let row = choiceRows[index]
+            return !row.requestedThumbnail && (row.previewSource.poster != nil || row.previewSource.video != nil)
+                && viewport.intersects(row.button.convert(row.button.bounds, to: scroll))
+        }
+        for index in visibleRows.prefix(available) {
+            choiceRows[index].requestedThumbnail = true
+            let source = choiceRows[index].previewSource
+            choiceThumbnailTasks[index] = Task { @MainActor [weak self] in
+                let image: UIImage?
+                #if DYLAN_SHARE_RUNTIME_TESTS
+                if let address = source.poster ?? source.video { image = await self?.fixtureChoiceThumbnailLoader?(address) }
+                else { image = nil }
+                #else
+                image = await MediaPreviewLoader.shared.image(for: source)
+                #endif
+                guard !Task.isCancelled, let self else { return }
+                self.choiceThumbnailTasks[index] = nil
+                if let image {
+                    let thumbnail = self.choiceRows[index].thumbnail
+                    thumbnail.image = image
+                    thumbnail.contentMode = .scaleAspectFill
+                }
+                self.loadVisibleChoiceThumbnails()
+            }
+        }
+    }
+
+    private func cancelChoiceThumbnails() {
+        for task in choiceThumbnailTasks.values { task.cancel() }
+        choiceThumbnailTasks.removeAll()
     }
 
     private func choiceSubtitle(for candidate: MediaCandidate, index: Int) -> String {
@@ -860,7 +937,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             (stage == .ready && !originalVideoSavedForGIF ? "Discard and close" : stage == .savedPhotos ? "Done" : "Close")
         closeButton.isEnabled = stage != .savingPhotos
         isModalInPresentation = working
-        for (index, button) in choiceButtons.enumerated() {
+        for (index, row) in choiceRows.enumerated() {
+            let button = row.button
             button.isEnabled = !working && !savedCandidateIndices.contains(index) && (result.map { canDownload($0.candidates[index]) } ?? false)
             let unsupported = result.map { !canDownload($0.candidates[index]) } ?? true
             if let candidate = result?.candidates[index] {
@@ -1340,6 +1418,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         guard !hasFinished else { return }
         hasFinished = true
         previewTask?.cancel()
+        cancelChoiceThumbnails()
         dismissPostBrowser(animated: false)
         dismissArtworkBrowser(animated: false)
         lookupID = nil
