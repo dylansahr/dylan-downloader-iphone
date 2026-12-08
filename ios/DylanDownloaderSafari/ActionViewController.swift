@@ -51,6 +51,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
     private var choiceRows: [ChoiceRow] = []
     private var choiceThumbnailTasks: [Int: Task<Void, Never>] = [:]
+    private let choiceThumbnailSize = CGSize(width: 56, height: 44)
     private var sharedPostURL: URL?
     private var sharedArtworkURL: URL?
     private var inputURL: URL?
@@ -711,13 +712,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             thumbnail.translatesAutoresizingMaskIntoConstraints = false
             thumbnail.accessibilityIdentifier = "SafariMediaChoiceThumbnail\(index)"
             button.addSubview(thumbnail)
-            let thumbnailWidth: CGFloat = 56
             let rowInset: CGFloat = 14
             NSLayoutConstraint.activate([
                 thumbnail.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: rowInset),
                 thumbnail.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-                thumbnail.widthAnchor.constraint(equalToConstant: thumbnailWidth),
-                thumbnail.heightAnchor.constraint(equalToConstant: 44),
+                thumbnail.widthAnchor.constraint(equalToConstant: choiceThumbnailSize.width),
+                thumbnail.heightAnchor.constraint(equalToConstant: choiceThumbnailSize.height),
                 button.heightAnchor.constraint(greaterThanOrEqualToConstant: 64)
             ])
             var configuration = UIButton.Configuration.filled()
@@ -735,7 +735,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             configuration.subtitleLineBreakMode = .byWordWrapping
             configuration.imagePlacement = .trailing
             configuration.imagePadding = 12
-            configuration.contentInsets = NSDirectionalEdgeInsets(top: rowInset, leading: rowInset + thumbnailWidth + 12,
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: rowInset, leading: rowInset + choiceThumbnailSize.width + 12,
                                                                       bottom: rowInset, trailing: rowInset)
             button.configuration = configuration
             button.contentHorizontalAlignment = .leading
@@ -753,12 +753,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let available = 3 - choiceThumbnailTasks.count
         guard available > 0, !hasFinished, !choices.isHidden, scroll.window != nil else { return }
         let viewport = scroll.bounds.insetBy(dx: 0, dy: -44)
-        let visibleRows = choiceRows.indices.filter { index in
-            let row = choiceRows[index]
+        let visibleRows = choiceRows.indices.lazy.filter { [self] index in
+            let row = self.choiceRows[index]
             return !row.requestedThumbnail && (row.previewSource.poster != nil || row.previewSource.video != nil)
-                && viewport.intersects(row.button.convert(row.button.bounds, to: scroll))
+                && viewport.intersects(row.button.convert(row.button.bounds, to: self.scroll))
         }
-        for index in visibleRows.prefix(available) {
+        for index in Array(visibleRows.prefix(available)) {
             choiceRows[index].requestedThumbnail = true
             let source = choiceRows[index].previewSource
             choiceThumbnailTasks[index] = Task { @MainActor [weak self] in
@@ -771,10 +771,15 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 #endif
                 guard !Task.isCancelled, let self else { return }
                 self.choiceThumbnailTasks[index] = nil
-                if let image {
+                if let image, let pixels = image.cgImage {
                     let thumbnail = self.choiceRows[index].thumbnail
-                    thumbnail.image = image
-                    thumbnail.contentMode = .scaleAspectFill
+                    let scale = max(1, thumbnail.traitCollection.displayScale)
+                    let size = CGSize(width: self.choiceThumbnailSize.width * scale, height: self.choiceThumbnailSize.height * scale)
+                    let needsResizing = CGFloat(pixels.width) > size.width || CGFloat(pixels.height) > size.height
+                    if let fitted = needsResizing ? image.preparingThumbnail(of: size) : image {
+                        thumbnail.image = fitted
+                        thumbnail.contentMode = .scaleAspectFill
+                    }
                 }
                 self.loadVisibleChoiceThumbnails()
             }
