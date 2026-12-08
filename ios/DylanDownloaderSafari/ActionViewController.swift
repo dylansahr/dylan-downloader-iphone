@@ -941,7 +941,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             : selectedCandidate
         var report = DownloadDiagnostics.report(candidate: candidate, sourceURL: inputURL, stage: String(describing: stage),
             bytes: file?.byteCount ?? lastReceivedBytes, expectedBytes: expectedTransferBytes, status: detailMessage,
-            error: diagnosticError, page: result, timeline: timeline)
+            error: diagnosticError, page: result, timeline: timeline,
+            isActive: [.loading, .downloading, .convertingGIF, .savingPhotos].contains(stage))
         if sharedPostURL != nil { report += "\nX sign-in route: available; opened=\(recoveryAttempts)" }
         if sharedArtworkURL != nil { report += "\nArtwork page route: available; opened=\(recoveryAttempts)" }
         report += "\nItems: found=\(result?.candidates.count ?? 0); selected=\(selectedRemainingIndices.count); saved=\(savedCandidateIndices.count); batch-active=\(batchActive)"
@@ -1113,6 +1114,16 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 guard self?.transferID == id else { return }
                 self?.updateProgress(received: received, expected: expected)
             }
+        }, diagnostic: { [weak self] update in
+            Task { @MainActor [weak self] in
+                guard let self, self.transferID == id, !self.hasFinished else { return }
+                self.timeline.apply(update)
+                switch update {
+                case .step(let step): self.progressLabel.text = step
+                case .frames: self.progressLabel.text = self.timeline.framesSummary
+                case .connection: break
+                }
+            }
         }, completion: { [weak self] result in
             Task { @MainActor [weak self] in
                 guard let self, !self.hasFinished else { return }
@@ -1157,7 +1168,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     private func updateProgress(received: Int64, expected: Int64) {
         guard !hasFinished, stage == .downloading else { return }
-        if lastReceivedBytes == 0, received > 0 { timeline.record("Received first download bytes") }
+        timeline.received(received, expected: expected)
         if expected > 0 { expectedTransferBytes = expected }
         lastReceivedBytes = max(lastReceivedBytes, received)
         let receivedText = ByteCountFormatter.string(fromByteCount: received, countStyle: .file)
@@ -1196,6 +1207,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             transfer = nil
             file = nil
             let message = Self.message(for: error)
+            timeline.recordFailure(error)
             show(.failed, message: message + " You can try again or choose another source.", error: message)
             checkVisibleSizes()
         }
@@ -1212,6 +1224,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     guard let source = CGImageSourceCreateWithURL(file.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
                           CGImageSourceGetType(source) as String? == UTType.gif.identifier else { throw PhotoLibrarySaveError.unsupportedFormat }
                 }
+                if let frames = await VideoMetadata.gifFrameCount(for: file.url) {
+                    self?.timeline.countFrames(frames, total: frames)
+                    self?.timeline.record("Verified \(frames) GIF frames in the downloaded file")
+                }
+                self?.timeline.record("Importing the file into Photos")
                 let savedIdentifier: String
                 #if DYLAN_SHARE_RUNTIME_TESTS
                 if let save = self?.fixtureSaveOriginal { savedIdentifier = try await save(file.url) }
@@ -1227,6 +1244,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             } catch {
                 guard let self, !self.hasFinished else { return }
                 self.photoSave = nil
+                self.timeline.recordFailure(error)
                 self.lastSaveError = error.localizedDescription
                 self.show(.ready, message: error.localizedDescription + " Your temporary download remains available to retry Photos until you close this window.", error: error.localizedDescription)
             }
@@ -1259,15 +1277,23 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     self.show(.convertingGIF, message: "Original file saved. Creating its GIF… Keep this screen open.")
                 }
                 try Task.checkCancellation()
-                let result = try await XGIFConverter.convert(original, into: original.deletingLastPathComponent(), throttleProgress: true) { [weak self] done, total in
+                let diagnostic: @Sendable (DownloadDiagnostics.Update) -> Void = { [weak self] update in
                     Task { @MainActor [weak self] in
                         guard let self, !self.hasFinished, self.stage == .convertingGIF else { return }
-                        self.progressLabel.text = "Frame \(done) of \(total)"
+                        self.timeline.apply(update)
+                        switch update {
+                        case .step(let step): self.progressLabel.text = step
+                        case .frames: self.progressLabel.text = self.timeline.framesSummary
+                        case .connection: break
+                        }
                     }
                 }
+                let result = try await XGIFConverter.convert(original, into: original.deletingLastPathComponent(),
+                    throttleProgress: true, diagnostic: diagnostic) { diagnostic(.frames($0, $1)) }
                 defer { try? FileManager.default.removeItem(at: result.fileURL) }
                 try Task.checkCancellation()
                 guard let self, !self.hasFinished else { return }
+                self.timeline.countFrames(result.frames, total: result.frames)
                 self.show(.savingPhotos, message: "Adding the completed GIF to Photos…")
                 let savedIdentifier = try await PhotoLibrarySaver.save(result.fileURL)
                 #if DYLAN_SHARE_RUNTIME_TESTS
@@ -1280,6 +1306,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 guard let self, !self.hasFinished else { return }
                 self.photoSave = nil
                 let detail = error is CancellationError ? "GIF conversion cancelled." : error.localizedDescription
+                if !(error is CancellationError) { self.timeline.recordFailure(error) }
                 self.lastSaveError = self.originalVideoSavedForGIF
                     ? "Original file saved to Photos. GIF not saved. " + detail + " Retry the GIF here without saving the original again."
                     : detail + " You can still save the original file to Photos."

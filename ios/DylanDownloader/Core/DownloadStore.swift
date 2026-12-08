@@ -140,6 +140,8 @@ final class DownloadStore: ObservableObject {
             let selectedCookies = candidate.pixivAnimation == nil && candidate.youTubeTracks == nil && !YouTubeDiscovery.isMobileFile(candidate)
                 ? DownloadPolicy.eligibleCookies(cookies, for: url) : []
             var item = DownloadItem(candidate: normalized, requiresBrowserSession: !selectedCookies.isEmpty)
+            item.diagnostics = DownloadDiagnostics.Timeline()
+            item.diagnostics?.record("Waiting for a transfer slot")
             item.autoSaveToPhotos = true
             item.convertToGIF = (asGIF ?? candidate.isVideoAnimation) && candidate.canConvertToGIF
             item.saveOriginalWithGIF = item.convertToGIF == true && withOriginalVideo
@@ -165,6 +167,7 @@ final class DownloadStore: ObservableObject {
         guard let index = index(id), items[index].status == .queued || items[index].status == .downloading else { return }
         items[index].status = .cancelled
         items[index].error = nil
+        items[index].diagnostics?.record("Canceled by the user")
         bridge.register([items[index]])
         running[id]?.cancel()
         streamTasks[id]?.cancel()
@@ -202,6 +205,8 @@ final class DownloadStore: ObservableObject {
         items[index].error = nil
         items[index].taskIdentifier = nil
         items[index].useListedXPhoto = nil
+        items[index].diagnostics = DownloadDiagnostics.Timeline()
+        items[index].diagnostics?.record("Retry queued")
         guard persist() else {
             items[index].status = .failed
             items[index].error = DownloaderError.storageUnavailable.localizedDescription
@@ -224,6 +229,20 @@ final class DownloadStore: ObservableObject {
 
     func fileURL(for item: DownloadItem) -> URL? { item.savedToPhotos == true ? nil : disk?.fileURL(for: item) }
 
+    func recordDiagnostics(_ update: DownloadDiagnostics.Update, for id: UUID) {
+        guard let index = index(id) else { return }
+        if items[index].diagnostics == nil { items[index].diagnostics = DownloadDiagnostics.Timeline() }
+        items[index].diagnostics?.apply(update)
+    }
+
+    func recordPhotoFailure(_ error: Error, message: String, for id: UUID) {
+        guard let index = index(id) else { return }
+        if items[index].diagnostics == nil { items[index].diagnostics = DownloadDiagnostics.Timeline() }
+        items[index].diagnostics?.recordFailure(error)
+        items[index].error = message
+        _ = persist()
+    }
+
     /// Invoke only after PhotoKit confirms a successful import. Persist the
     /// Photos record BEFORE removing the private temporary original; on a
     /// queue-write failure, keep the original so it can be retried safely.
@@ -240,6 +259,8 @@ final class DownloadStore: ObservableObject {
         items[index].savedToPhotos = true
         items[index].filename = nil
         items[index].error = nil
+        items[index].diagnostics?.clearFailure()
+        items[index].diagnostics?.record("Photos confirmed the save")
         guard persist() else {
             items[index] = original
             return
@@ -276,6 +297,8 @@ final class DownloadStore: ObservableObject {
         guard let disk, let position = index(item.id) else { return }
         items[position].status = .downloading
         items[position].taskIdentifier = nil
+        recordDiagnostics(.step("Starting media transfer"), for: item.id)
+        let traceID = items[position].diagnostics?.id
         guard persist() else { items[position].status = .failed; return }
         let directory = disk.jobDirectory(item.id)
         streamTasks[item.id] = Task { @MainActor [weak self] in
@@ -283,18 +306,30 @@ final class DownloadStore: ObservableObject {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 let progress: @Sendable (Int64, Int64) -> Void = { bytes, expected in
                     Task { @MainActor [weak self] in
-                        guard let self, let index = self.index(item.id), self.items[index].status == .downloading else { return }
+                        guard let self, let index = self.index(item.id), self.items[index].status == .downloading,
+                              self.items[index].diagnostics?.id == traceID else { return }
                         self.items[index].receivedBytes = max(self.items[index].receivedBytes, bytes)
                         self.items[index].expectedBytes = expected
+                        self.items[index].diagnostics?.received(bytes, expected: expected)
+                    }
+                }
+                let diagnostic: @Sendable (DownloadDiagnostics.Update) -> Void = { update in
+                    Task { @MainActor [weak self] in
+                        guard let self, let index = self.index(item.id), self.items[index].status == .downloading,
+                              self.items[index].diagnostics?.id == traceID else { return }
+                        self.recordDiagnostics(update, for: item.id)
                     }
                 }
                 let file: URL
+                var frames: Int? = nil
                 if item.candidate.pixivAnimation != nil {
-                    file = try await PixivAnimationDownload.download(candidate: item.candidate, directory: directory,
-                        progress: progress, configuration: self?.streamConfiguration ?? .ephemeral).fileURL
+                    let gif = try await PixivAnimationDownload.download(candidate: item.candidate, directory: directory,
+                        progress: progress, configuration: self?.streamConfiguration ?? .ephemeral, diagnostic: diagnostic)
+                    file = gif.fileURL
+                    frames = gif.frames
                 } else {
                     file = try await HLSVideoDownload.download(candidate: item.candidate, directory: directory,
-                        progress: progress, configuration: self?.streamConfiguration ?? .ephemeral)
+                        progress: progress, configuration: self?.streamConfiguration ?? .ephemeral, diagnostic: diagnostic)
                 }
                 try Task.checkCancellation()
                 guard let self, let index = self.index(item.id), self.items[index].status == .downloading else {
@@ -305,10 +340,13 @@ final class DownloadStore: ObservableObject {
                 self.items[index].expectedBytes = self.items[index].receivedBytes
                 self.items[index].status = .completed
                 self.items[index].error = nil
+                if let frames { self.items[index].diagnostics?.countFrames(frames, total: frames) }
+                self.items[index].diagnostics?.record("Media file is ready")
             } catch {
                 if let self, let index = self.index(item.id), self.items[index].status != .cancelled {
                     self.items[index].status = error is CancellationError ? .cancelled : .failed
                     self.items[index].error = error is CancellationError ? nil : error.localizedDescription
+                    if !(error is CancellationError) { self.items[index].diagnostics?.recordFailure(error) }
                 }
             }
             guard let self else { return }
@@ -326,15 +364,35 @@ final class DownloadStore: ObservableObject {
               let item = items.reversed().first(where: { $0.status == .completed && $0.autoSaveToPhotos == true && $0.savedToPhotos != true }),
               let file = fileURL(for: item) else { return }
         savingPhotoID = item.id
+        recordDiagnostics(.step("Inspecting the downloaded file before saving"), for: item.id)
         photoTask = Task { @MainActor [weak self] in
             do {
                 let metadata = await VideoMetadata.displayLabel(for: file)
+                if let frames = await VideoMetadata.gifFrameCount(for: file) {
+                    self?.recordDiagnostics(.frames(frames, frames), for: item.id)
+                    self?.recordDiagnostics(.step("Verified \(frames) GIF frames in the downloaded file"), for: item.id)
+                }
                 if item.convertToGIF == true, item.saveOriginalWithGIF == true, item.originalVideoSavedToPhotos != true {
+                    self?.recordDiagnostics(.step("Saving original video to Photos"), for: item.id)
                     _ = try await PhotoLibrarySaver.save(file)
                     self?.recordedOriginalVideoSave(item.id)
                 }
-                let gif = item.convertToGIF == true ? try await XGIFConverter.convert(file) : nil
+                var gif: XGIFConverter.Result? = nil
+                if item.convertToGIF == true {
+                    self?.recordDiagnostics(.step("Preparing GIF conversion"), for: item.id)
+                    let diagnostic: @Sendable (DownloadDiagnostics.Update) -> Void = { [weak self] update in
+                        Task { @MainActor [weak self] in
+                            guard self?.savingPhotoID == item.id else { return }
+                            self?.recordDiagnostics(update, for: item.id)
+                        }
+                    }
+                    gif = try await XGIFConverter.convert(file, throttleProgress: true, diagnostic: diagnostic) {
+                        diagnostic(.frames($0, $1))
+                    }
+                    if let gif { self?.recordDiagnostics(.frames(gif.frames, gif.frames), for: item.id) }
+                }
                 defer { if let gif { try? FileManager.default.removeItem(at: gif.fileURL) } }
+                self?.recordDiagnostics(.step(gif == nil ? "Importing the file into Photos" : "Importing the GIF into Photos"), for: item.id)
                 _ = try await PhotoLibrarySaver.save(gif?.fileURL ?? file)
                 guard let self else { return }
                 if let index = self.index(item.id) { self.items[index].measuredMetadata = item.convertToGIF == true ? (self.items[index].originalVideoSavedToPhotos == true ? "Original video + animated GIF" : "Animated GIF (converted)") : metadata }
@@ -346,7 +404,7 @@ final class DownloadStore: ObservableObject {
                     let message = self.items[index].originalVideoSavedToPhotos == true
                         ? "Original file saved to Photos. GIF not saved. " + error.localizedDescription + " Retry GIF conversion from Downloads."
                         : error.localizedDescription
-                    self.items[index].error = message
+                    self.recordPhotoFailure(error, message: message, for: item.id)
                     self.notice = message
                 }
             }
@@ -397,6 +455,8 @@ final class DownloadStore: ObservableObject {
             items[index].taskIdentifier = task.taskIdentifier
             items[index].status = .downloading
             items[index].error = nil
+            recordDiagnostics(.step("Waiting for the server response"), for: item.id)
+            items[index].diagnostics?.networkTaskID = task.taskIdentifier
             bridge.register([items[index]])
             guard persist() else {
                 items[index].status = .failed
@@ -439,6 +499,8 @@ final class DownloadStore: ObservableObject {
                 for other in existing where other.taskIdentifier != task.taskIdentifier { other.cancel() }
                 items[index].taskIdentifier = task.taskIdentifier
                 items[index].status = .downloading
+                if items[index].diagnostics == nil { items[index].diagnostics = DownloadDiagnostics.Timeline() }
+                items[index].diagnostics?.networkTaskID = task.taskIdentifier
                 running[id] = task
                 bridge.register([items[index]])
                 if task.state == .suspended { task.resume() }
@@ -446,6 +508,7 @@ final class DownloadStore: ObservableObject {
                 items[index].taskIdentifier = nil
                 items[index].status = .failed
                 items[index].error = DownloaderError.interrupted.localizedDescription
+                items[index].diagnostics?.recordFailure(DownloaderError.interrupted)
             }
         }
         isReconciling = false
@@ -463,13 +526,21 @@ final class DownloadStore: ObservableObject {
         }
         backgroundEventsDrained = false
         let id = event.id
-        guard let index = index(id), items[index].taskIdentifier == event.taskIdentifier || items[index].taskIdentifier == nil && isReconciling else { return }
+        guard let index = index(id) else { return }
+        if case .diagnostic(_, let taskID, let update) = event {
+            guard items[index].diagnostics?.networkTaskID == taskID else { return }
+            recordDiagnostics(update, for: id)
+            if case .connection = update { _ = persist() }
+            return
+        }
+        guard items[index].taskIdentifier == event.taskIdentifier || items[index].taskIdentifier == nil && isReconciling else { return }
         switch event {
         case .progress(_, _, let received, let expected):
             guard items[index].status == .queued || items[index].status == .downloading else { return }
             items[index].status = .downloading
             items[index].receivedBytes = max(0, received)
             items[index].expectedBytes = expected
+            items[index].diagnostics?.received(received, expected: expected)
             if Date().timeIntervalSince(lastProgressSave) > 2 {
                 lastProgressSave = Date()
                 _ = persist()
@@ -481,18 +552,20 @@ final class DownloadStore: ObservableObject {
             items[index].status = .completed
             items[index].error = nil
             items[index].taskIdentifier = nil
+            items[index].diagnostics?.record("Verified and stored the downloaded file")
             running.removeValue(forKey: id)
             bridge.register([items[index]])
             _ = persist()
             pump()
             resumePhotosSaves()
-        case .failed(_, _, let message, let cancelled):
+        case .failed(_, _, let message, let cancelled, let code):
             running.removeValue(forKey: id)
             items[index].taskIdentifier = nil
             if items[index].status != .completed {
                 let wasCancelled = cancelled || items[index].status == .cancelled
                 items[index].status = wasCancelled ? .cancelled : .failed
                 items[index].error = wasCancelled ? nil : message
+                if !wasCancelled { items[index].diagnostics?.recordFailureCode(code) }
             }
             bridge.register([items[index]])
             _ = persist()
@@ -505,6 +578,7 @@ final class DownloadStore: ObservableObject {
                 items[index].status = .queued
                 items[index].receivedBytes = 0
                 items[index].expectedBytes = -1
+                items[index].diagnostics?.record("Retrying the image at the size listed by the post")
             }
             if !persist(), items[index].status == .queued {
                 items[index].status = .failed
@@ -512,7 +586,7 @@ final class DownloadStore: ObservableObject {
             }
             bridge.register([items[index]])
             pump()
-        case .drained: break
+        case .diagnostic, .drained: break
         }
     }
 
@@ -527,20 +601,23 @@ final class DownloadStore: ObservableObject {
 
 private enum DownloadEvent: Sendable {
     case progress(UUID, Int, Int64, Int64)
+    case diagnostic(UUID, Int, DownloadDiagnostics.Update)
     case completed(UUID, Int, SavedDownload)
-    case failed(UUID, Int, String, Bool)
+    case failed(UUID, Int, String, Bool, String)
     case retryListedXPhoto(UUID, Int)
     case drained
 
     var id: UUID {
         switch self {
-        case .progress(let id, _, _, _), .completed(let id, _, _), .failed(let id, _, _, _), .retryListedXPhoto(let id, _): return id
+        case .progress(let id, _, _, _), .diagnostic(let id, _, _), .completed(let id, _, _),
+             .failed(let id, _, _, _, _), .retryListedXPhoto(let id, _): return id
         case .drained: preconditionFailure("A drain event has no download identifier")
         }
     }
     var taskIdentifier: Int {
         switch self {
-        case .progress(_, let task, _, _), .completed(_, let task, _), .failed(_, let task, _, _), .retryListedXPhoto(_, let task): return task
+        case .progress(_, let task, _, _), .diagnostic(_, let task, _), .completed(_, let task, _),
+             .failed(_, let task, _, _, _), .retryListedXPhoto(_, let task): return task
         case .drained: preconditionFailure("A drain event has no task identifier")
         }
     }
@@ -557,7 +634,7 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
     // The following collections are only touched on the serial delegate queue.
     private var finished = Set<Int>()
     private var headerChecked = Set<Int>()
-    private var failures: [Int: String] = [:]
+    private var failures: [Int: (message: String, code: String)] = [:]
     private var lastProgress: [Int: Date] = [:]
 
     init(disk: DownloadDiskStore?) { self.disk = disk }
@@ -583,14 +660,16 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard let item = context(downloadTask), failures[downloadTask.taskIdentifier] == nil else { return }
         if !headerChecked.contains(downloadTask.taskIdentifier), let response = downloadTask.response as? HTTPURLResponse {
+            deliver?(.diagnostic(item.id, downloadTask.taskIdentifier, .step("Checking HTTP \(response.statusCode) response headers")))
             do {
                 try DownloadDiskStore.validateHeaders(response)
                 let encoding = response.value(forHTTPHeaderField: "Content-Encoding")?.lowercased() ?? "identity"
                 if encoding == "identity", totalBytesExpectedToWrite > 0, let free = disk?.availableBytes(),
                    totalBytesExpectedToWrite - totalBytesWritten > free { throw DownloaderError.insufficientSpace }
                 headerChecked.insert(downloadTask.taskIdentifier)
+                deliver?(.diagnostic(item.id, downloadTask.taskIdentifier, .step("Downloading the source file")))
             } catch {
-                failures[downloadTask.taskIdentifier] = Self.message(for: error)
+                failures[downloadTask.taskIdentifier] = (Self.message(for: error), DownloadDiagnostics.errorCode(error))
                 downloadTask.cancel()
                 return
             }
@@ -606,21 +685,23 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
         guard let item = context(downloadTask) else { return }
         finished.insert(downloadTask.taskIdentifier)
         if item.status == .cancelled {
-            deliver?(.failed(item.id, downloadTask.taskIdentifier, "", true))
+            deliver?(.failed(item.id, downloadTask.taskIdentifier, "", true, "Canceled"))
             return
         }
         if retryListedXPhoto(for: item, task: downloadTask) { return }
         if let failure = failures[downloadTask.taskIdentifier] {
-            deliver?(.failed(item.id, downloadTask.taskIdentifier, failure, false))
+            deliver?(.failed(item.id, downloadTask.taskIdentifier, failure.message, false, failure.code))
             return
         }
         do {
             guard let disk = disk else { throw DownloaderError.storageUnavailable }
             guard let response = downloadTask.response as? HTTPURLResponse else { throw DownloaderError.invalidResponse }
+            deliver?(.progress(item.id, downloadTask.taskIdentifier, downloadTask.countOfBytesReceived, downloadTask.countOfBytesExpectedToReceive))
+            deliver?(.diagnostic(item.id, downloadTask.taskIdentifier, .step("Checking the downloaded file after HTTP \(response.statusCode)")))
             let result = try disk.commit(temporaryURL: location, item: item, response: response)
             deliver?(.completed(item.id, downloadTask.taskIdentifier, result))
         } catch {
-            deliver?(.failed(item.id, downloadTask.taskIdentifier, Self.message(for: error), false))
+            deliver?(.failed(item.id, downloadTask.taskIdentifier, Self.message(for: error), false, DownloadDiagnostics.errorCode(error)))
         }
     }
 
@@ -634,14 +715,25 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
         guard !finished.contains(task.taskIdentifier), let item = context(task) else { return }
         if retryListedXPhoto(for: item, task: task) { return }
         if let failure = failures[task.taskIdentifier] {
-            deliver?(.failed(item.id, task.taskIdentifier, failure, false))
+            deliver?(.failed(item.id, task.taskIdentifier, failure.message, false, failure.code))
         } else if let error = error {
             let nsError = error as NSError
             let cancelled = nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
-            deliver?(.failed(item.id, task.taskIdentifier, Self.message(for: error), cancelled))
+            deliver?(.failed(item.id, task.taskIdentifier, Self.message(for: error), cancelled, DownloadDiagnostics.errorCode(error)))
         } else {
-            deliver?(.failed(item.id, task.taskIdentifier, DownloaderError.incompleteFile.localizedDescription, false))
+            deliver?(.failed(item.id, task.taskIdentifier, DownloaderError.incompleteFile.localizedDescription, false,
+                             DownloadDiagnostics.errorCode(DownloaderError.incompleteFile)))
         }
+    }
+
+    func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
+        guard let item = context(task) else { return }
+        deliver?(.diagnostic(item.id, task.taskIdentifier, .step("iOS is waiting for a network connection")))
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        guard let item = context(task) else { return }
+        deliver?(.diagnostic(item.id, task.taskIdentifier, .connection(DownloadDiagnostics.connectionTiming(metrics))))
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) { deliver?(.drained) }
@@ -665,8 +757,11 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
         }
         if error.domain == NSURLErrorDomain {
             switch error.code {
-            case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut, NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost:
-                return "The connection was interrupted. Check your internet connection and retry. If the link expired, choose it again from the page."
+            case NSURLErrorTimedOut: return "The transfer timed out waiting for the server."
+            case NSURLErrorNotConnectedToInternet: return "The iPhone was offline when the transfer tried to connect."
+            case NSURLErrorNetworkConnectionLost: return "The network connection dropped during the transfer."
+            case NSURLErrorCannotFindHost: return "The iPhone couldn’t find the media server."
+            case NSURLErrorCannotConnectToHost: return "The iPhone couldn’t connect to the media server."
             case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate, NSURLErrorAppTransportSecurityRequiresSecureConnection:
                 return "The website could not establish a trusted HTTPS connection. The app keeps connection security enabled; try the site's current secure link."
             case NSURLErrorCancelled: return "Cancelled"

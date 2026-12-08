@@ -16,6 +16,9 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
     private var verifiedPage: URL?
     private var playbackTask: Task<Void, Never>?
     private var isTransferring = false
+    private var diagnostics = DownloadDiagnostics.Timeline()
+    private var diagnosticError: String?
+    private var receivedBytes: Int64 = 0
 
     init(url: URL, trackPage: SoundCloudTrack.Page?, transferred: @escaping (URL, Details) -> Void) {
         requested = url
@@ -73,7 +76,17 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
         notice.font = .preferredFont(forTextStyle: .footnote)
         notice.numberOfLines = 0
         notice.textAlignment = .center
-        let stack = UIStackView(arrangedSubviews: [notice, browser])
+        diagnostics.record("Opening the SoundCloud player")
+        let copy = UIButton(type: .system)
+        copy.setTitle("Copy diagnostics", for: .normal)
+        copy.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            UIPasteboard.general.string = DownloadDiagnostics.report(candidate: nil, sourceURL: self.verifiedPage ?? self.requested,
+                stage: "SoundCloud playback", bytes: self.receivedBytes, status: self.notice.text,
+                error: self.diagnosticError, timeline: self.diagnostics, operation: "Get playback audio",
+                isActive: self.isTransferring)
+        }, for: .touchUpInside)
+        let stack = UIStackView(arrangedSubviews: [notice, copy, browser])
         stack.axis = .vertical
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -113,12 +126,17 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
         let failure = error as NSError
         if failure.domain != NSURLErrorDomain || failure.code != NSURLErrorCancelled {
             notice.text = "Couldn’t open the SoundCloud player."
+            diagnosticError = notice.text
+            diagnostics.recordFailure(error)
         }
     }
 
     private func findPlayback() {
         guard let page = verifiedPage, !isTransferring else { return }
         playbackTask?.cancel()
+        diagnosticError = nil
+        diagnostics.clearFailure()
+        diagnostics.record("Looking for playback of this track")
         playbackTask = Task { @MainActor [weak self] in
             var observedPlayback = false
             let deadline = Date().addingTimeInterval(50)
@@ -132,8 +150,9 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
                         await self.savePlayback(source, metadata: data)
                         return
                     }
-                    if data["playing"] as? Bool == true {
+                    if data["playing"] as? Bool == true, !observedPlayback {
                         observedPlayback = true
+                        self.diagnostics.record("SoundCloud is playing the track. Checking for the complete audio source")
                         self.notice.text = "Checking the audio SoundCloud is playing…"
                     }
                 }
@@ -143,6 +162,8 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
                 self?.notice.text = observedPlayback
                     ? "SoundCloud played the track, but Kimiko couldn’t verify a complete audio source."
                     : "Play this track, then tap Find Audio to check again."
+                if observedPlayback { self?.diagnosticError = self?.notice.text }
+                self?.diagnostics.record(observedPlayback ? "No complete audio source found" : "Waiting for the track to play")
             }
         }
     }
@@ -152,6 +173,8 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
         browser.isUserInteractionEnabled = false
         navigationItem.rightBarButtonItem?.isEnabled = false
         notice.text = "Downloading the full playback audio…"
+        receivedBytes = 0
+        diagnostics.record("Found audio for the selected track")
         defer {
             isTransferring = false
             browser.isUserInteractionEnabled = true
@@ -159,7 +182,20 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
         }
         do {
             let file = try await HLSVideoDownload.downloadSoundCloudAudio(source.url,
-                expectedDuration: source.duration, directory: FileManager.default.temporaryDirectory)
+                expectedDuration: source.duration, directory: FileManager.default.temporaryDirectory,
+                progress: { [weak self] bytes, expected in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isTransferring else { return }
+                        self.receivedBytes = max(self.receivedBytes, bytes)
+                        self.diagnostics.received(bytes, expected: expected)
+                    }
+                }, diagnostic: { [weak self] update in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isTransferring else { return }
+                        self.diagnostics.apply(update)
+                        if case .step(let step) = update { self.notice.text = step + "…" }
+                    }
+                })
             guard !Task.isCancelled else {
                 try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
                 return
@@ -172,9 +208,13 @@ final class SoundCloudDownloadViewController: UIViewController, WKNavigationDele
             dismiss(animated: true) { transferred(file, details) }
         } catch HLSPlaylistError.encrypted {
             notice.text = "SoundCloud provided protected playback for this track."
+            diagnosticError = notice.text
+            diagnostics.recordFailure(HLSPlaylistError.encrypted)
         } catch {
             if !Task.isCancelled {
-                notice.text = "Kimiko found playback audio but couldn’t finish saving the full track. Tap Find Audio to retry."
+                diagnosticError = error.localizedDescription
+                notice.text = diagnosticError
+                diagnostics.recordFailure(error)
             }
         }
     }

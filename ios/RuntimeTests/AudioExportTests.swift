@@ -52,7 +52,9 @@ final class AudioExportTests: XCTestCase {
         try makeTone(at: tone, frames: 60_039)
         let playback = folder.appendingPathComponent("playback.aac")
         let segment = SoundCloudAACFixtureProtocol.aac
-        try (segment + segment).write(to: playback)
+        var playbackBytes = Data()
+        for _ in 0..<80 { playbackBytes.append(segment) }
+        try playbackBytes.write(to: playback)
         let square = CGRect(x: 0, y: 0, width: 48, height: 48)
         let artwork = UIGraphicsImageRenderer(size: square.size).pngData { renderer in
             UIColor(red: 0.9, green: 0.12, blue: 0.15, alpha: 1).setFill()
@@ -64,12 +66,13 @@ final class AudioExportTests: XCTestCase {
             let sourceTracks = try await original.loadTracks(withMediaType: .audio)
             let sourceTrack = try XCTUnwrap(sourceTracks.first)
             let duration = try await sourceTrack.load(.timeRange).duration.seconds
-            let result = try await AudioExport.renderCoverVideo(source, title: "Cover video", artwork: artwork,
+            let title = source == playback ? "Team Dark: This Machine" : "Cover video"
+            let result = try await AudioExport.renderCoverVideo(source, title: title, artwork: artwork,
                                                                temporaryDirectory: folder)
             XCTAssertTrue(result.includedCover)
             XCTAssertEqual(result.files.count, 1)
             let file = try XCTUnwrap(result.files.first)
-            XCTAssertEqual(file.lastPathComponent, "Cover video.mp4")
+            XCTAssertEqual(file.lastPathComponent, source == playback ? "Team Dark - This Machine.mp4" : "Cover video.mp4")
             let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             let video = try await asset.loadTracks(withMediaType: .video)
             let audio = try await asset.loadTracks(withMediaType: .audio)
@@ -102,7 +105,8 @@ final class AudioExportTests: XCTestCase {
                 XCTAssertLessThan(pixel[2], 80)
             }
         }
-        print(#"BROWSER_RUNTIME_REPORT audio-cover-video {"fixtureOnly":true,"artVisibleThroughEnd":true,"audioAndVideoTracks":true,"durationMatchesAudio":true,"importAndSoundCloudAAC":true}"#)
+        XCTAssertEqual(try Data(contentsOf: playback), playbackBytes)
+        print(#"BROWSER_RUNTIME_REPORT audio-cover-video {"fixtureOnly":true,"artVisibleThroughEnd":true,"audioAndVideoTracks":true,"durationMatchesAudio":true,"importAndSoundCloudAAC":true,"longPackedAAC":true}"#)
     }
 
     @MainActor

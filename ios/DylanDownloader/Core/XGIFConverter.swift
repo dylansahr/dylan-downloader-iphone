@@ -30,12 +30,14 @@ enum XGIFConverter {
     }
 
     static func convert(_ mp4: URL, into directory: URL? = nil, throttleProgress: Bool = false,
+                        diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in },
                         progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Result {
         try Task.checkCancellation()
         guard mp4.isFileURL, ["mp4", "mov", "m4v"].contains(mp4.pathExtension.lowercased()) else { throw ConversionError.notMovie }
         let outputDirectory = directory ?? FileManager.default.temporaryDirectory
         let conversion = Task.detached(priority: .userInitiated) { () async throws -> Result in
             try Task.checkCancellation()
+            diagnostic(.step("Reading video size and duration"))
             let asset = AVURLAsset(url: mp4)
             let duration = try await asset.load(.duration)
             guard duration.isNumeric, duration.seconds.isFinite, duration.seconds > 0 else { throw ConversionError.noVideo }
@@ -53,6 +55,7 @@ enum XGIFConverter {
             probe.add(compressed)
             guard probe.startReading() else { throw ConversionError.decodeFailed }
             defer { if probe.status == .reading { probe.cancelReading() } }
+            diagnostic(.step("Counting source video frames"))
             // Count compressed samples without keeping a timeline in memory.
             // Decoding below retains only the current and next picture.
             var expectedFrames = 0
@@ -93,6 +96,7 @@ enum XGIFConverter {
                 orientationCanvas = canvas
             }
             guard reader.startReading() else { throw ConversionError.decodeFailed }
+            diagnostic(.step("Decoding and writing \(expectedFrames) GIF frames at \(width) × \(height)"))
             var written = 0
             var progressGate = DownloadProgressGate()
             _ = progressGate.shouldReport(received: 0, expected: Int64(expectedFrames))
@@ -142,6 +146,7 @@ enum XGIFConverter {
             }
             try Task.checkCancellation()
             guard reader.status == .completed, written == expectedFrames else { throw ConversionError.decodeFailed }
+            diagnostic(.step("Finalizing and verifying the GIF"))
             try writer.finish()
             guard let inspect = CGImageSourceCreateWithURL(gif as CFURL,
                     [kCGImageSourceShouldCache: false] as CFDictionary),

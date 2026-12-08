@@ -1,9 +1,19 @@
 import AVFoundation
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Source-reported labels are not always available from a shared URL. Once
 /// the actual bytes have arrived, this reads metadata from the file itself.
 enum VideoMetadata {
+    static func gifFrameCount(for localURL: URL) async -> Int? {
+        guard localURL.isFileURL, localURL.pathExtension.lowercased() == "gif",
+              let source = CGImageSourceCreateWithURL(localURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetType(source) as String? == UTType.gif.identifier else { return nil }
+        let count = CGImageSourceGetCount(source)
+        return count > 0 ? count : nil
+    }
+
     static func displayLabel(for localURL: URL) async -> String? {
         guard localURL.isFileURL,
               ["mp4", "m4v", "mov"].contains(localURL.pathExtension.lowercased()) else { return nil }

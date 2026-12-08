@@ -20,6 +20,8 @@ final class DownloadPhotoSaveState: ObservableObject {
 
     func save(id: UUID, url: URL, asGIF: Bool = false, withOriginalVideo: Bool = false,
               originalAlreadySaved: Bool = false, onOriginalSaved: @escaping @MainActor () -> Void = {},
+              diagnostic: @escaping @MainActor @Sendable (DownloadDiagnostics.Update) -> Void = { _ in },
+              onFailure: @escaping @MainActor (Error, String) -> Void = { _, _ in },
               onSaved: @escaping @MainActor () -> Void = {}) {
         guard savingID == nil, !savedIDs.contains(id) else { return }
         savingID = id
@@ -28,12 +30,30 @@ final class DownloadPhotoSaveState: ObservableObject {
         task = Task { @MainActor [weak self] in
             do {
                 if asGIF, withOriginalVideo, !originalAlreadySaved, self?.originalSavedIDs.contains(id) != true {
+                    diagnostic(.step("Saving original video to Photos"))
                     _ = try await operation(url)
                     self?.originalSavedIDs.insert(id)
                     onOriginalSaved()
                 }
-                let converted = asGIF ? try await XGIFConverter.convert(url) : nil
+                var converted: XGIFConverter.Result? = nil
+                if asGIF {
+                    diagnostic(.step("Preparing GIF conversion"))
+                    let report: @Sendable (DownloadDiagnostics.Update) -> Void = { [weak self] update in
+                        Task { @MainActor [weak self] in
+                            guard self?.savingID == id else { return }
+                            diagnostic(update)
+                        }
+                    }
+                    converted = try await XGIFConverter.convert(url, throttleProgress: true, diagnostic: report) {
+                        report(.frames($0, $1))
+                    }
+                    if let converted { diagnostic(.frames(converted.frames, converted.frames)) }
+                } else if let frames = await VideoMetadata.gifFrameCount(for: url) {
+                    diagnostic(.frames(frames, frames))
+                    diagnostic(.step("Verified \(frames) GIF frames in the downloaded file"))
+                }
                 defer { if let converted { try? FileManager.default.removeItem(at: converted.fileURL) } }
+                diagnostic(.step(asGIF ? "Importing the GIF into Photos" : "Importing the file into Photos"))
                 _ = try await operation(converted?.fileURL ?? url)
                 guard let self else { return }
                 onSaved()
@@ -42,8 +62,10 @@ final class DownloadPhotoSaveState: ObservableObject {
                 self.task = nil
             } catch {
                 guard let self else { return }
-                self.errorMessage = (originalAlreadySaved || self.originalSavedIDs.contains(id)
+                let message = (originalAlreadySaved || self.originalSavedIDs.contains(id)
                     ? "Original file saved to Photos. GIF not saved. " : "") + error.localizedDescription + " Your original is still held privately for another Photos attempt."
+                self.errorMessage = message
+                onFailure(error, message)
                 self.savingID = nil
                 self.task = nil
             }
@@ -200,7 +222,9 @@ struct DownloadListView: View {
         }
         photoSave.save(id: item.id, url: url, asGIF: asGIF, withOriginalVideo: withOriginalVideo,
             originalAlreadySaved: item.originalVideoSavedToPhotos == true,
-            onOriginalSaved: { downloads.recordedOriginalVideoSave(item.id) }) {
+            onOriginalSaved: { downloads.recordedOriginalVideoSave(item.id) },
+            diagnostic: { downloads.recordDiagnostics($0, for: item.id) },
+            onFailure: { downloads.recordPhotoFailure($0, message: $1, for: item.id) }) {
             downloads.completedPhotosSave(item.id)
         }
     }
@@ -305,13 +329,25 @@ private struct DownloadItemCard: View {
                 }
 
                 if let metadata = item.measuredMetadata { Text(metadata).font(.caption).foregroundStyle(DDTheme.muted) }
+                if (isActive || isSavingToPhotos), let step = item.diagnostics?.currentStep {
+                    Text(step).font(.caption).foregroundStyle(DDTheme.muted)
+                    if let frames = item.diagnostics?.framesSummary {
+                        Text(frames).font(.caption.monospacedDigit()).foregroundStyle(DDTheme.muted)
+                    }
+                }
                 DisclosureGroup("Details") {
                     if let error = item.error { Text(error).font(.footnote).foregroundStyle(DDTheme.warning) }
-                    Text(item.candidate.kind == .stream ? "Original stream assembled without re-encoding. Keep Kimiko’s Downloader open while saving." : "Original source file.").font(.caption)
+                    if let timeline = item.diagnostics, !timeline.summary.isEmpty {
+                        Text(timeline.summary).font(.caption.monospacedDigit()).textSelection(.enabled)
+                    }
                     Button("Copy diagnostics") {
                         UIPasteboard.general.string = DownloadDiagnostics.report(candidate: item.candidate, stage: statusLabel,
                                                                                 bytes: item.receivedBytes, expectedBytes: item.expectedBytes,
-                                                                                status: item.measuredMetadata, error: item.error)
+                                                                                status: item.measuredMetadata, error: item.error,
+                                                                                timeline: item.diagnostics,
+                                                                                outputFormat: item.convertToGIF == true ?
+                                                                                    (item.saveOriginalWithGIF == true ? "Video and GIF" : "GIF") : nil,
+                                                                                isActive: isActive || isSavingToPhotos)
                     }
                 }
 

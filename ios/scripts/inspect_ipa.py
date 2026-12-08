@@ -14,7 +14,7 @@ APP_PREFIX = "Payload/DylanDownloader.app/"
 EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
 CAPTURE_PREFIX = APP_PREFIX + "PlugIns/KimikoCapture.appex/"
 VERSION = "0.1.51"
-BUILD = "57"
+BUILD = "58"
 
 
 def require(condition, message):

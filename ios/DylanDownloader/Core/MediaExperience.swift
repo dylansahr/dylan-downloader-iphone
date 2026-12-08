@@ -102,34 +102,174 @@ actor XPostResponseCache {
 }
 
 enum DownloadDiagnostics {
-    struct Timeline {
-        private let start = ProcessInfo.processInfo.systemUptime
-        private var events: [String] = []
+    enum Update: Sendable {
+        case step(String)
+        case frames(Int, Int?)
+        case connection(String)
+    }
 
-        mutating func record(_ event: String) {
-            let milliseconds = Int(max(0, ProcessInfo.processInfo.systemUptime - start) * 1_000)
-            if events.count == 24 { events.removeFirst() }
-            events.append("  +\(milliseconds) ms  \(event)")
+    struct Timeline: Codable, Sendable {
+        private struct Event: Codable, Sendable {
+            let milliseconds: Int
+            let stage: String
         }
 
-        var summary: String { events.isEmpty ? "" : "Stage timings:\n" + events.joined(separator: "\n") + "\n" }
+        private let start: Date
+        let id: UUID
+        var networkTaskID: Int?
+        private var events: [Event] = []
+        private var networkStart: Int?
+        private var lastByteTime: Int?
+        private var firstBytes: Int64 = 0
+        private var receivedBytes: Int64 = 0
+        private var totalBytes: Int64?
+        private var framesDone: Int?
+        private var totalFrames: Int?
+        private var lastFrameTime: Int?
+        private var failure: String?
+        private var connection: String?
+
+        init() { start = Date(); id = UUID() }
+
+        mutating func apply(_ update: Update) {
+            switch update {
+            case .step(let stage): record(stage)
+            case .frames(let done, let total): countFrames(done, total: total)
+            case .connection(let timing): recordConnection(timing)
+            }
+        }
+
+        var currentStep: String? { events.last?.stage }
+        var framesSummary: String? {
+            guard let framesDone else { return nil }
+            let count = totalFrames.map { "\(framesDone) of \($0)" } ?? "\(framesDone)"
+            return "\(count) frames"
+        }
+
+        private var elapsed: Int {
+            let wallMilliseconds = max(0, min(Date().timeIntervalSince(start) * 1_000, Double(Int32.max)))
+            return max(Int(wallMilliseconds), events.last?.milliseconds ?? 0)
+        }
+
+        mutating func record(_ stage: String) {
+            let event = Event(milliseconds: elapsed, stage: DownloadDiagnostics.summary(stage))
+            guard event.stage != currentStep else { return }
+            if events.count == 32 { events.remove(at: 1) }
+            events.append(event)
+        }
+
+        mutating func received(_ bytes: Int64, expected: Int64) {
+            if expected > 0 { totalBytes = expected }
+            guard bytes > receivedBytes else { return }
+            let time = elapsed
+            if networkStart == nil {
+                networkStart = time
+                firstBytes = bytes
+            }
+            receivedBytes = bytes
+            lastByteTime = time
+        }
+
+        mutating func countFrames(_ done: Int, total: Int? = nil) {
+            framesDone = max(0, done)
+            totalFrames = total
+            lastFrameTime = elapsed
+        }
+
+        mutating func recordConnection(_ timing: String) {
+            connection = DownloadDiagnostics.summary(timing)
+        }
+
+        mutating func recordFailure(_ error: Error) {
+            recordFailureCode(DownloadDiagnostics.errorCode(error))
+        }
+
+        mutating func recordFailureCode(_ code: String) {
+            let phase = currentStep ?? "Starting the operation"
+            failure = "\(phase) · \(DownloadDiagnostics.summary(code))"
+            record("Operation failed")
+        }
+
+        mutating func clearFailure() { failure = nil }
+
+        var activeSummary: String {
+            guard let current = events.last else { return "" }
+            let now = elapsed
+            var lines = ["Current step: \(current.stage) · \(now - current.milliseconds) ms elapsed"]
+            if let lastByteTime { lines.append("Last byte update: \(max(0, now - lastByteTime)) ms ago") }
+            if let lastFrameTime { lines.append("Last frame update: \(max(0, now - lastFrameTime)) ms ago") }
+            return lines.joined(separator: "\n") + "\n"
+        }
+
+        var summary: String {
+            guard !events.isEmpty else { return "" }
+            let steps = events.enumerated().map { index, event in
+                let duration = events.indices.contains(index + 1)
+                    ? " (\(events[index + 1].milliseconds - event.milliseconds) ms)" : ""
+                return "  +\(event.milliseconds) ms  \(event.stage)\(duration)"
+            }
+            var lines = ["Stage timings:"] + steps
+            if let networkStart, let lastByteTime {
+                let expected = totalBytes.map { " of \($0)" } ?? ""
+                lines.append("Transfer progress: \(receivedBytes)\(expected) bytes · first at +\(networkStart) ms · last at +\(lastByteTime) ms")
+                if lastByteTime > networkStart {
+                    let rate = Double(receivedBytes - firstBytes) * 1_000 / Double(lastByteTime - networkStart)
+                    lines.append("Mean transfer rate: \(String(format: "%.1f", rate / 1_024)) KiB/s")
+                }
+            }
+            if let framesSummary, let lastFrameTime { lines.append("Frame progress: \(framesSummary) at +\(lastFrameTime) ms") }
+            if let connection { lines.append("Connection timing: \(connection)") }
+            if let failure { lines.append("Failed step and code: \(failure)") }
+            return lines.joined(separator: "\n") + "\n"
+        }
+    }
+
+    static func connectionTiming(_ metrics: URLSessionTaskMetrics) -> String {
+        guard let transaction = metrics.transactionMetrics.last else { return "No HTTP transaction timing reported by iOS" }
+        func part(_ title: String, _ start: Date?, _ end: Date?) -> String? {
+            guard let start, let end, end >= start else { return nil }
+            return "\(title) \(Int(end.timeIntervalSince(start) * 1_000)) ms"
+        }
+        let status = (transaction.response as? HTTPURLResponse).map { "HTTP \($0.statusCode)" }
+        return [status, part("DNS", transaction.domainLookupStartDate, transaction.domainLookupEndDate),
+                part("Connect", transaction.connectStartDate, transaction.connectEndDate),
+                part("TLS", transaction.secureConnectionStartDate, transaction.secureConnectionEndDate),
+                part("Server response", transaction.requestEndDate, transaction.responseStartDate),
+                part("Response body", transaction.responseStartDate, transaction.responseEndDate),
+                "Redirects: \(metrics.redirectCount)"].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static func errorCode(_ error: Error) -> String {
+        let value = error as NSError
+        let domain = value.domain.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) }
+            ? String(value.domain.prefix(120)) : "System error"
+        let code = "\(domain) \(value.code)"
+        if let underlying = value.userInfo[NSUnderlyingErrorKey] as? NSError, underlying !== value {
+            let validDomain = underlying.domain.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) }
+            return "\(code) · underlying \(validDomain ? String(underlying.domain.prefix(120)) : "system error") \(underlying.code)"
+        }
+        return code
+    }
+
+    private static func summary(_ message: String) -> String {
+        let patterns = [#"(?i)\b[a-z][a-z0-9+.-]*://\S+"#,
+                        #"(?i)\b(?:cookie|authorization|session|signature|token|password|secret)\s*[:=].*"#,
+                        #"(?:^|\s)/(?:private|var|Users|tmp)/\S+"#]
+        let redacted = patterns.reduce(message) { value, pattern in
+            value.replacingOccurrences(of: pattern, with: "[redacted]", options: .regularExpression)
+        }
+        return String(redacted.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(1_500))
     }
 
     static func report(candidate: MediaCandidate?, sourceURL: URL? = nil, stage: String, bytes: Int64 = 0,
                        expectedBytes: Int64? = nil, status: String? = nil, error: String? = nil,
-                       page: PageMediaResult? = nil, timeline: Timeline? = nil) -> String {
+                       page: PageMediaResult? = nil, timeline: Timeline? = nil,
+                       operation: String? = nil, outputFormat: String? = nil, isActive: Bool = false) -> String {
         let info = Bundle.main.infoDictionary ?? [:]
         let version = info["CFBundleShortVersionString"] as? String ?? "development"
         let build = info["CFBundleVersion"] as? String ?? "unknown"
-        func summary(_ message: String) -> String {
-            let patterns = [#"(?i)\b[a-z][a-z0-9+.-]*://\S+"#,
-                            #"(?i)\b(?:cookie|authorization|session|signature|token|password|secret)\s*[:=].*"#]
-            let redacted = patterns.reduce(message) { value, pattern in
-                value.replacingOccurrences(of: pattern, with: "[redacted]", options: .regularExpression)
-            }
-            return String(redacted.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(1_500))
-        }
-        let saveFormat = candidate.map { $0.savesAsGIFByDefault ? "GIF" : $0.animationFileFormat } ?? "No file selected"
+        let saveFormat = outputFormat.map(summary)
+            ?? candidate.map { $0.savesAsGIFByDefault ? "GIF" : $0.animationFileFormat } ?? "No file selected"
         let statusLine = status.map { "Status: \(summary($0))\n" } ?? ""
         let byteLine = expectedBytes.flatMap { $0 > 0 ? " of \($0)" : nil } ?? ""
         let pageHost = (sourceURL?.host ?? candidate?.sourcePageURL?.host).map { "Page host: \($0)\n" } ?? ""
@@ -157,8 +297,9 @@ enum DownloadDiagnostics {
             "Source host: \(candidate?.url.host ?? sourceURL?.host ?? "not available")\n" +
             "Default save format: \(saveFormat)\nSource file format: \(candidate?.formatLabel ?? "unknown")\n" +
             "Animation: \(candidate.map { $0.isAnimation ? "yes" : "no" } ?? "unknown")\n" +
-            "Transfer: \(transfer)\n" + observed + "Bytes received: \(max(0, bytes))\(byteLine)\n" +
+            "Transfer: \(operation.map(summary) ?? transfer)\n" + observed + "Bytes received: \(max(0, bytes))\(byteLine)\n" +
             "Error: \(error.map(summary) ?? "None")\n" + (timeline?.summary ?? "") +
+            (isActive ? (timeline?.activeSummary ?? "") : "") +
             "Full URLs, cookies, credentials and page content are not included."
     }
 }

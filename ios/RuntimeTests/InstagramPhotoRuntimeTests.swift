@@ -59,13 +59,22 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
             return nil
         }
         let linkToPaste = "https://on.soundcloud.com/fixture"
+        let copiedText = "\u{feff}\u{200e}Team Dark: This Machine\n\(linkToPaste)"
+        let packedText = NSItemProvider()
+        packedText.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all) { finish in
+            finish(Data(copiedText.utf8), nil)
+            return nil
+        }
+        let packedLink = try await SharedBrowserInput.pastedLink(from: [packedText])
+        XCTAssertEqual(packedLink.absoluteString, linkToPaste)
+        XCTAssertEqual(try SharedBrowserInput.pastedLink(in: [copiedText]).absoluteString, linkToPaste)
         func hasPastedLink(in view: UIView) -> Bool {
             if (view as? UITextView)?.text == linkToPaste || (view as? UITextField)?.text == linkToPaste { return true }
             return view.subviews.contains { hasPastedLink(in: $0) }
         }
         let control = try XCTUnwrap(pasteControl(in: window))
         let target = try XCTUnwrap(control.target)
-        target.paste?(itemProviders: [NSItemProvider(item: linkToPaste as NSString, typeIdentifier: UTType.plainText.identifier)])
+        target.paste?(itemProviders: [packedText])
         while !hasPastedLink(in: window), Date() < deadline {
             window.layoutIfNeeded()
             try await Task.sleep(nanoseconds: 20_000_000)
@@ -88,6 +97,7 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleSpokenName") as? String, "Kimiko’s Downloader")
         report("app-paste-and-navigation", ["pasteUsesDeliveredProviders": true, "pasteMatchesVisibleCopiedText": true, "mainTabs": ["Add link", "Downloads"],
             "pasteFillsFieldWithoutOpeningDownload": true, "addTabKeptAfterSave": true,
+            "pastedSoundCloudTextRepresentation": true,
             "localizedVisibleSpacePackaged": true, "physicalHomeScreenAppearanceTested": false])
     }
 

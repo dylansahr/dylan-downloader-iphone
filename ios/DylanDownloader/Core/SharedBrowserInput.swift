@@ -42,13 +42,24 @@ enum SharedBrowserInput {
         )
     }
 
-    /// Receives only the item providers delivered by Apple's Paste button.
-    /// No direct UIPasteboard read or background clipboard check is performed.
+    /// Prefer the item providers delivered by Apple's Paste button.
     static func pastedLink(from providers: [NSItemProvider], timeout: TimeInterval = 12) async throws -> URL {
         guard providers.count <= 16 else { throw InputError.tooManyItems }
         let value = try await read(Reader(providers: providers, contentText: [], timeout: timeout, pasteOnly: true))
         guard case .link(let url) = value else { throw InputError.noLink }
         return url
+    }
+
+    static func pastedLink(in strings: [String]) throws -> URL {
+        guard strings.count <= 16 else { throw InputError.tooManyItems }
+        var selected: URL?
+        for string in strings {
+            guard let url = try link(inSharedText: string, allowGeneralWebLinks: true) else { continue }
+            if let selected, selected != url { throw InputError.tooManyItems }
+            selected = url
+        }
+        guard let selected else { throw InputError.noLink }
+        return selected
     }
 
     private static func read(_ reader: Reader) async throws -> Value {
@@ -70,6 +81,8 @@ enum SharedBrowserInput {
         guard text.utf8.prefix(maximumTextBytes + 1).count <= maximumTextBytes else {
             throw InputError.textTooLarge
         }
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{feff}\u{200b}\u{200e}\u{200f}"))
+        let text = allowGeneralWebLinks ? text.trimmingCharacters(in: separators) : text
         if allowGeneralWebLinks, let url = try? MediaDiscovery.inputURL(text), url.scheme == "https" { return url }
         let detector = try NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         let matches = detector.matches(in: text, range: NSRange(text.startIndex..., in: text))
@@ -110,6 +123,18 @@ enum SharedBrowserInput {
         // A host may register public.text directly. Do not request public.text
         // merely because a rich-text/HTML or preview representation conforms.
         return provider.registeredTypeIdentifiers.contains(UTType.text.identifier) ? UTType.text.identifier : nil
+    }
+
+    private static func text(from item: NSSecureCoding?, isPaste: Bool) throws -> String? {
+        if let text = item as? String { return text }
+        if isPaste, let url = item as? URL { return url.absoluteString }
+        if isPaste, let attributed = item as? NSAttributedString { return attributed.string }
+        guard let data = item as? Data else { return nil }
+        guard data.count <= maximumTextBytes else { throw InputError.textTooLarge }
+        if data.starts(with: [0xff, 0xfe]) || data.starts(with: [0xfe, 0xff]) {
+            return String(data: data, encoding: .utf16)
+        }
+        return String(data: data, encoding: .utf8)
     }
 
     @MainActor
@@ -239,7 +264,10 @@ enum SharedBrowserInput {
             do {
                 for text in contentText { try acceptText(text) }
                 textProviders = providers.compactMap { provider in
-                    SharedBrowserInput.plainTextType(for: provider).map { (provider, $0) }
+                    if pasteOnly, let exact = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .plainText) == true }) {
+                        return (provider, exact)
+                    }
+                    return SharedBrowserInput.plainTextType(for: provider).map { (provider, $0) }
                 }
                 readNextText()
             } catch { finish(.failure(error)) }
@@ -273,14 +301,7 @@ enum SharedBrowserInput {
                         return
                     }
                     do {
-                        let text: String?
-                        if let value = item as? String { text = value }
-                        else if let data = item as? Data {
-                            guard data.count <= SharedBrowserInput.maximumTextBytes else { throw InputError.textTooLarge }
-                            text = String(data: data, encoding: .utf8)
-                                ?? ((data.starts(with: [0xff, 0xfe]) || data.starts(with: [0xfe, 0xff]))
-                                    ? String(data: data, encoding: .utf16) : nil)
-                        } else { text = nil }
+                        let text = try SharedBrowserInput.text(from: item, isPaste: self.pasteOnly)
                         guard let text else {
                             if self.pasteOnly { self.readNextText(); return }
                             throw InputError.noLink
@@ -305,19 +326,29 @@ enum SharedBrowserInput {
             provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { [weak self] item, error in
                 Task { @MainActor [weak self] in
                     guard let self, !self.finished else { return }
-                    guard error == nil else { self.finish(.failure(InputError.noLink)); return }
+                    guard error == nil else {
+                        if self.pasteOnly { self.readNextURL() }
+                        else { self.finish(.failure(InputError.noLink)) }
+                        return
+                    }
                     let text: String?
                     if let url = item as? URL { text = url.absoluteString }
                     else if let value = item as? String { text = value }
                     else if let data = item as? Data, data.count <= 8_192 { text = String(data: data, encoding: .utf8) }
                     else { text = nil }
                     do {
+                        if self.pasteOnly {
+                            if let text { try self.acceptText(text) }
+                            self.readNextURL()
+                            return
+                        }
                         guard let text else { throw InputError.noLink }
                         let url = try SharedLinkDiscovery.sharedURL(from: text)
                         if let previous = self.sharedURL, previous != url { throw InputError.tooManyItems }
                         self.sharedURL = url
                         self.readNextURL()
-                    } catch { self.finish(.failure(error)) }
+                    } catch InputError.noLink where self.pasteOnly { self.readNextURL() }
+                    catch { self.finish(.failure(error)) }
                 }
             }
         }

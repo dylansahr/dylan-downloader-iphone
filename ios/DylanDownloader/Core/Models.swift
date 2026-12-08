@@ -62,6 +62,7 @@ struct DownloadItem: Identifiable, Codable, Sendable {
     var saveOriginalWithGIF: Bool? = nil
     var originalVideoSavedToPhotos: Bool? = nil
     var measuredMetadata: String? = nil
+    var diagnostics: DownloadDiagnostics.Timeline? = nil
     // Persist the one fallback attempt across background session relaunches.
     var useListedXPhoto: Bool? = nil
 

@@ -42,6 +42,7 @@ enum UgoiraGIFConverter {
     }
 
     static func convert(input: URL, animation: PixivAnimation, into directory: URL? = nil,
+                        diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in },
                         progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Result {
         try Task.checkCancellation()
         let delays = try validatedDelays(animation.frames)
@@ -49,6 +50,7 @@ enum UgoiraGIFConverter {
         let conversion = Task.detached(priority: .userInitiated) { () throws -> Result in
             try Task.checkCancellation()
             do {
+                diagnostic(.step("Checking the downloaded frame archive"))
                 let archive = try UgoiraZIPArchive(url: input, expectedFileNames: animation.frames.map(\.file))
                 let gif = outputDirectory.appendingPathComponent("ugoira-\(UUID().uuidString).gif")
                 guard !FileManager.default.fileExists(atPath: gif.path) else { throw ConversionError.encodeFailed }
@@ -56,6 +58,11 @@ enum UgoiraGIFConverter {
                 defer { if !succeeded { try? FileManager.default.removeItem(at: gif) } }
                 var writer: GIFFrameWriter?
                 var width = 0, height = 0
+                let total = Int64(animation.frames.count)
+                var gate = DownloadProgressGate()
+                diagnostic(.step("Writing the archive frames to GIF"))
+                diagnostic(.frames(0, animation.frames.count))
+                _ = gate.shouldReport(received: 0, expected: total)
                 progress(0, animation.frames.count)
                 for (index, frame) in animation.frames.enumerated() {
                     try autoreleasepool {
@@ -72,11 +79,15 @@ enum UgoiraGIFConverter {
                             writer = newWriter
                             try newWriter.add(image, delayCentiseconds: delays[index], restoreBackground: true)
                         }
+                        if gate.shouldReport(received: Int64(index + 1), expected: total) {
+                            diagnostic(.frames(index + 1, animation.frames.count))
+                        }
                         progress(index + 1, animation.frames.count)
                     }
                 }
                 try Task.checkCancellation()
                 guard let writer, writer.frames == animation.frames.count else { throw ConversionError.encodeFailed }
+                diagnostic(.step("Finalizing and verifying the GIF"))
                 try writer.finish()
                 guard let inspect = CGImageSourceCreateWithURL(gif as CFURL,
                         [kCGImageSourceShouldCache: false] as CFDictionary),

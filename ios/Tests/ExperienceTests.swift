@@ -51,14 +51,25 @@ final class ExperienceTests: XCTestCase {
         XCTAssertNil(candidate.byteCount)
         XCTAssertTrue(candidate.isDownloadable)
     }
-    func testDiagnosticsRemoveSignedURLsAndDoNotIncludeCredentials() {
+    func testDiagnosticsRemoveSignedURLsAndDoNotIncludeCredentials() throws {
         let candidate = MediaCandidate(url: URL(string: "https://video.twimg.com/clip.mp4?token=SECRET")!, title: "Private title", kind: .video)
+        var timeline = DownloadDiagnostics.Timeline()
+        timeline.record("Waiting for server at https://video.twimg.com/clip.mp4?token=SECRET")
+        timeline.received(123, expected: 192)
+        timeline.record("Writing GIF frames")
+        timeline.apply(.frames(7, 19))
+        timeline.recordFailure(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut,
+                                       userInfo: [NSLocalizedDescriptionKey: "SECRET https://media.example.test/private"]))
+        let reloaded = try JSONDecoder().decode(DownloadDiagnostics.Timeline.self, from: JSONEncoder().encode(timeline))
         let text = DownloadDiagnostics.report(candidate: candidate, stage: "download", bytes: 123,
-            error: "Failed https://video.twimg.com/clip.mp4?token=SECRET")
+            error: "Failed https://video.twimg.com/clip.mp4?token=SECRET", timeline: reloaded)
         XCTAssertFalse(text.contains("SECRET"))
         XCTAssertFalse(text.contains("Private title"))
         XCTAssertFalse(text.contains("https://"))
         XCTAssertTrue(text.contains("123"))
+        XCTAssertTrue(text.contains("Frame progress: 7 of 19 frames"))
+        XCTAssertTrue(text.contains("Failed step and code: Writing GIF frames · NSURLErrorDomain -1001"))
+        XCTAssertTrue(text.contains("Transfer progress: 123 of 192 bytes"))
     }
     func testChoiceDiagnosticsDistinguishGIFOutputAndLookupStatusFromErrors() {
         let clip = MediaCandidate(url: URL(string: "https://video.twimg.com/clip.mp4")!,

@@ -5,7 +5,8 @@ import Foundation
 enum PixivAnimationDownload {
     static func download(candidate: MediaCandidate, directory: URL,
                          progress: @escaping @Sendable (Int64, Int64) -> Void,
-                         configuration: URLSessionConfiguration = .ephemeral) async throws -> UgoiraGIFConverter.Result {
+                         configuration: URLSessionConfiguration = .ephemeral,
+                         diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in }) async throws -> UgoiraGIFConverter.Result {
         try Task.checkCancellation()
         guard directory.isFileURL, let animation = candidate.pixivAnimation,
               animation.zipURL == candidate.url, let page = candidate.sourcePageURL,
@@ -17,10 +18,12 @@ enum PixivAnimationDownload {
         let destination = directory.appendingPathComponent("ugoira-source-\(UUID().uuidString).zip")
         let transfer = PixivArchiveTransfer(url: candidate.url, sourcePage: page, destination: destination,
                                             configuration: configuration, progress: progress)
+        diagnostic(.step("Downloading the archive for \(animation.frames.count) animation frames"))
         let archive = try await transfer.fetch()
         defer { try? FileManager.default.removeItem(at: archive) }
         try Task.checkCancellation()
-        let result = try await UgoiraGIFConverter.convert(input: archive, animation: animation, into: directory)
+        let result = try await UgoiraGIFConverter.convert(input: archive, animation: animation, into: directory,
+                                                         diagnostic: diagnostic)
         if Task.isCancelled {
             try? FileManager.default.removeItem(at: result.fileURL)
             throw CancellationError()

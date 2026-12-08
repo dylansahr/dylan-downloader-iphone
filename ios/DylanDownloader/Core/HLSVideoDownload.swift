@@ -54,7 +54,9 @@ enum HLSVideoDownload {
     }
 
     static func downloadSoundCloudAudio(_ url: URL, expectedDuration: Double,
-                                        directory: URL, configuration: URLSessionConfiguration = .ephemeral) async throws -> URL {
+                                        directory: URL, configuration: URLSessionConfiguration = .ephemeral,
+                                        progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in },
+                                        diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in }) async throws -> URL {
         guard let ext = SoundCloudTrack.playbackExtension(url), expectedDuration.isFinite,
               expectedDuration > 0, expectedDuration <= HLSDownloadPolicy.maximumDuration else {
             throw HLSPlaylistError.untrustedURL
@@ -69,13 +71,15 @@ enum HLSVideoDownload {
         do {
             return try await withTaskCancellationHandler(operation: {
                 let coordinator = HLSAssemblyCoordinator(workers: workers, workspace: workspace,
-                                                          source: .soundCloud, progress: { _, _ in })
+                                                          source: .soundCloud, progress: progress)
                 let file: URL
                 if ext == "m3u8" {
+                    diagnostic(.step("Checking the SoundCloud audio playlist"))
                     let playlist = try await coordinator.selectAudio(url)
                     guard SoundCloudTrack.durationMatches(playlist.duration, expected: expectedDuration) else {
                         throw HLSVideoDownloadError.incompleteMediaAtStage("SoundCloud playlist duration")
                     }
+                    diagnostic(.step("Downloading and assembling the audio segments"))
                     let assembled = try await coordinator.assemble(playlist, name: "playback",
                                                                    packedAAC: playlist.initialization == nil)
                     if playlist.initialization != nil {
@@ -83,10 +87,12 @@ enum HLSVideoDownload {
                         try FileManager.default.moveItem(at: assembled, to: file)
                     } else { file = assembled }
                 } else {
+                    diagnostic(.step("Downloading the audio file"))
                     file = workspace.appendingPathComponent("playback").appendingPathExtension(ext)
                     _ = try await workers[0].fetch(HLSResource(url: url, byteRange: nil), to: file,
-                                                   maximumBytes: AudioExport.maximumSourceBytes) { _ in }
+                                                   maximumBytes: AudioExport.maximumSourceBytes) { progress($0, -1) }
                 }
+                diagnostic(.step("Verifying that the audio contains the full track"))
                 try AudioExport.checkSource(file)
                 let asset = AVURLAsset(url: file)
                 let protected = try await asset.load(.hasProtectedContent)
@@ -111,17 +117,18 @@ enum HLSVideoDownload {
     /// Even an injected configuration has cookies, credentials and caches off.
     static func download(candidate: MediaCandidate, directory: URL,
                          progress: @escaping @Sendable (Int64, Int64) -> Void,
-                         configuration: URLSessionConfiguration) async throws -> URL {
+                         configuration: URLSessionConfiguration,
+                         diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in }) async throws -> URL {
         if RedditPostDiscovery.canDownloadVideo(candidate), let id = RedditPostDiscovery.videoID(for: candidate.url) {
             return try await downloadRedditVideo(candidate.url, id: id, directory: directory,
-                                                 progress: progress, configuration: configuration)
+                                                 progress: progress, configuration: configuration, diagnostic: diagnostic)
         }
         if let pair = candidate.youTubeTracks {
             guard YouTubeDiscovery.canSavePair(candidate), let total = pair.totalBytes else {
                 throw YouTubeDiscoveryError.unsupportedPlayback
             }
             return try await downloadYouTubePair(candidate, pair: pair, total: total, directory: directory,
-                                                 progress: progress, configuration: configuration)
+                                                 progress: progress, configuration: configuration, diagnostic: diagnostic)
         }
         guard HLSDownloadPolicy.canDownload(candidate), let source = HLSDownloadPolicy.source(for: candidate) else {
             throw HLSVideoDownloadError.unsupportedContainer
@@ -141,17 +148,21 @@ enum HLSVideoDownload {
         do {
             return try await withTaskCancellationHandler(operation: {
                 let coordinator = HLSAssemblyCoordinator(workers: workers, workspace: workspace, source: source, progress: progress)
+                diagnostic(.step("Reading the video and audio playlists"))
                 let selection = try await coordinator.select(candidate.url, rendition: candidate.hlsVariantURL)
                 guard selection.video.initialization != nil,
                       selection.audio.map({ $0.initialization != nil }) ?? true else {
                     throw HLSVideoDownloadError.unsupportedContainer
                 }
+                diagnostic(.step("Downloading and assembling video segments"))
                 let video = try await coordinator.assemble(selection.video, name: "video")
                 let audio: URL?
                 if let playlist = selection.audio {
+                    diagnostic(.step("Downloading and assembling audio segments"))
                     audio = try await coordinator.assemble(playlist, name: "audio")
                 } else { audio = nil }
                 try Task.checkCancellation()
+                diagnostic(.step("Joining and verifying the video file"))
                 try await mux(video: video, audio: audio, timing: MuxTiming(videoDuration: selection.video.duration,
                     audioDuration: selection.audio?.duration, requiresAudio: selection.requiresAudio,
                     allowsSilentVideo: selection.allowsSilentVideo), output: output)
@@ -166,7 +177,8 @@ enum HLSVideoDownload {
 
     private static func downloadYouTubePair(_ candidate: MediaCandidate, pair: YouTubeTrackPair, total: Int64,
                                             directory: URL, progress: @escaping @Sendable (Int64, Int64) -> Void,
-                                            configuration: URLSessionConfiguration) async throws -> URL {
+                                            configuration: URLSessionConfiguration,
+                                            diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void) async throws -> URL {
         try Task.checkCancellation()
         let workspace = directory.appendingPathComponent("YouTube-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
@@ -189,6 +201,7 @@ enum HLSVideoDownload {
         let meter = BatchProgress(base: 0, expected: total, report: progress)
         do {
             return try await withTaskCancellationHandler(operation: {
+                diagnostic(.step("Downloading separate video and audio files"))
                 try await withThrowingTaskGroup(of: Void.self) { group in
                     for (lane, track) in tracks.enumerated() {
                         let worker = workers[lane]
@@ -207,6 +220,7 @@ enum HLSVideoDownload {
                     }
                 }
                 try Task.checkCancellation()
+                diagnostic(.step("Joining and verifying video and audio"))
                 try await mux(video: video, audio: audio, timing: MuxTiming(
                     videoDuration: Double(pair.videoDurationMilliseconds) / 1_000,
                     audioDuration: Double(pair.audioDurationMilliseconds) / 1_000, requiresAudio: true,
@@ -222,7 +236,8 @@ enum HLSVideoDownload {
 
     private static func downloadRedditVideo(_ manifest: URL, id: String, directory: URL,
                                             progress: @escaping @Sendable (Int64, Int64) -> Void,
-                                            configuration: URLSessionConfiguration) async throws -> URL {
+                                            configuration: URLSessionConfiguration,
+                                            diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void) async throws -> URL {
         try Task.checkCancellation()
         let workspace = directory.appendingPathComponent("Reddit-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
@@ -235,12 +250,14 @@ enum HLSVideoDownload {
         do {
             return try await withTaskCancellationHandler(operation: {
                 let index = workspace.appendingPathComponent("manifest.mpd")
+                diagnostic(.step("Reading the Reddit video manifest"))
                 let response = try await worker.fetch(HLSResource(url: manifest, byteRange: nil),
                     to: index, maximumBytes: maximumManifestBytes, progress: { _ in })
                 let selection = try RedditDASHVideo.select(in: Data(contentsOf: index), at: response.responseURL)
                 let audio: URL?
                 let audioBytes: Int64
                 if let audioURL = selection.audioURL {
+                    diagnostic(.step("Downloading audio"))
                     let destination = workspace.appendingPathComponent("audio.mp4")
                     let response = try await worker.fetch(HLSResource(url: audioURL, byteRange: nil),
                         to: destination, maximumBytes: maximumTotalBytes) { bytes in progress(bytes, -1) }
@@ -250,10 +267,12 @@ enum HLSVideoDownload {
                     audio = nil
                     audioBytes = 0
                 }
+                diagnostic(.step("Downloading video"))
                 let video = workspace.appendingPathComponent("video.mp4")
                 _ = try await worker.fetch(HLSResource(url: selection.videoURL, byteRange: nil),
                     to: video, maximumBytes: maximumTotalBytes - audioBytes) { bytes in progress(audioBytes + bytes, -1) }
                 try Task.checkCancellation()
+                diagnostic(.step("Joining and verifying the video file"))
                 try await mux(video: video, audio: audio, timing: MuxTiming(
                     videoDuration: selection.duration, audioDuration: audio == nil ? nil : selection.duration,
                     requiresAudio: audio != nil, allowsSilentVideo: audio == nil), output: output)

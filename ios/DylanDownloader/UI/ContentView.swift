@@ -113,6 +113,7 @@ private struct AddLinkView: View {
     @State private var audioSheet: AudioSheetRequest?
     @State private var pasteTask: Task<Void, Never>?
     @State private var isPasting = false
+    @State private var diagnosticStage = "Link lookup"
     @State private var lookupTimeline = DownloadDiagnostics.Timeline()
     @State private var recentJobIDs: Set<UUID> = []
     @FocusState private var linkFocused: Bool
@@ -205,14 +206,16 @@ private struct AddLinkView: View {
                 } else if didInspect && errorMessage == nil {
                     noSources
                 }
-                if isInspecting || isPasting || didInspect || errorMessage != nil {
+                if isInspecting || isPasting || didInspect || errorMessage != nil || diagnosticStage == "Paste" {
                     DisclosureGroup("Details") {
                         Button("Copy diagnostics") {
                             UIPasteboard.general.string = DownloadDiagnostics.report(candidate: selectedCandidates.first,
-                                sourceURL: inspectedURL, stage: isPasting ? "Paste" : "Link lookup",
+                                sourceURL: inspectedURL ?? (try? MediaDiscovery.inputURL(link)), stage: diagnosticStage,
                                 status: isPasting ? "Reading the copied link" :
                                     (isInspecting ? "Checking this link" : (didInspect ? "Found \(candidates.count) choices" : nil)),
-                                error: errorMessage, timeline: lookupTimeline)
+                                error: errorMessage, timeline: lookupTimeline,
+                                operation: diagnosticStage == "Paste" ? "Read the copied link" : nil,
+                                isActive: isInspecting || isPasting)
                         }
                     }
                 }
@@ -331,13 +334,14 @@ private struct AddLinkView: View {
 
     private func downloadLink() {
         guard !isInspecting, !isPasting else { return }
+        diagnosticStage = "Link lookup"
         lookupTimeline = DownloadDiagnostics.Timeline()
         lookupTimeline.record("Checking the link")
         let url: URL
         do { url = try MediaDiscovery.inputURL(link) }
         catch {
             errorMessage = error.localizedDescription
-            lookupTimeline.record("Link check failed")
+            lookupTimeline.recordFailure(error)
             return
         }
         linkFocused = false
@@ -364,6 +368,7 @@ private struct AddLinkView: View {
                 }
             }
             do {
+                lookupTimeline.record("Requesting the page and looking for downloadable files")
                 let found = try await MediaDiscovery.inspect(url)
                 guard !Task.isCancelled, inspectionGeneration == generation,
                       inspectedURL == url, link == submittedLink else { return }
@@ -371,13 +376,14 @@ private struct AddLinkView: View {
                 // Reel/Snapchat pages can include other videos. Keep these
                 // choices unselected because filtering does not prove ownership.
                 if !requiresVideoChoice, let first = found.first(where: { $0.isDownloadable }) { selectedIDs = [first.id] }
-                lookupTimeline.record("Found \(candidates.count) choices")
+                let downloadable = candidates.filter(\.isDownloadable).count
+                lookupTimeline.record("Found \(candidates.count) choices, \(downloadable) downloadable")
                 didInspect = true
             } catch {
                 guard !Task.isCancelled, inspectionGeneration == generation,
                       inspectedURL == url, link == submittedLink else { return }
                 errorMessage = error.localizedDescription
-                lookupTimeline.record("Lookup failed")
+                lookupTimeline.recordFailure(error)
             }
         }
     }
@@ -386,22 +392,45 @@ private struct AddLinkView: View {
         guard !isInspecting, !isPasting else { return }
         let previousLink = link
         isPasting = true
+        diagnosticStage = "Paste"
         errorMessage = nil
         linkFocused = false
         lookupTimeline = DownloadDiagnostics.Timeline()
         lookupTimeline.record("Reading the copied link")
+        lookupTimeline.record("iOS supplied \(providers.count) paste item(s)")
         pasteTask = Task { @MainActor in
             defer { isPasting = false; pasteTask = nil }
             do {
-                let url = try await SharedBrowserInput.pastedLink(from: providers)
+                let url: URL
+                do {
+                    url = try await SharedBrowserInput.pastedLink(from: providers, timeout: 4)
+                } catch let issue as SharedBrowserInput.InputError where issue == .noLink || issue == .timedOut {
+                    guard !Task.isCancelled, link == previousLink else { return }
+                    // Some apps supply an item provider iOS accepts but cannot
+                    // decode into a link. Read only URL/text on this explicit tap.
+                    lookupTimeline.record(issue == .timedOut
+                        ? "The iOS paste item timed out. Trying the copied text and URL types"
+                        : "Trying the copied text and URL types")
+                    let board = UIPasteboard.general
+                    do { url = try SharedBrowserInput.pastedLink(in: board.hasStrings ? board.strings ?? [] : []) }
+                    catch SharedBrowserInput.InputError.noLink {
+                        do { url = try SharedBrowserInput.pastedLink(in: board.hasURLs ? board.urls?.map(\.absoluteString) ?? [] : []) }
+                        catch SharedBrowserInput.InputError.noLink { throw issue }
+                    }
+                }
                 guard !Task.isCancelled, link == previousLink else { return }
                 resetResults()
                 link = url.absoluteString
-                lookupTimeline.record("Link pasted")
+                lookupTimeline.record("Filled the link field")
             } catch {
                 guard !Task.isCancelled, link == previousLink else { return }
-                errorMessage = "Copy one complete link, then tap Paste again."
-                lookupTimeline.record("No link found on the clipboard")
+                switch error as? SharedBrowserInput.InputError {
+                case .tooManyItems: errorMessage = "The copied item contains more than one link. Copy the track or post link on its own."
+                case .timedOut: errorMessage = "The copied item took too long to open. Copy the link again and retry Paste."
+                case .textTooLarge: errorMessage = "The copied text is too large. Use Copy Link in the source app."
+                default: errorMessage = "Kimiko couldn’t read a web link from the copied item. Use Copy Link in the source app."
+                }
+                lookupTimeline.recordFailure(error)
             }
         }
     }

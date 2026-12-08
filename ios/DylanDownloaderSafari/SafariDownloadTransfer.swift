@@ -17,6 +17,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
     private let directory: URL
     private let configuration: URLSessionConfiguration?
     private let progressHandler: @Sendable (Int64, Int64) -> Void
+    private let diagnostic: @Sendable (DownloadDiagnostics.Update) -> Void
     private let completionHandler: @Sendable (Result<SafariDownloadedFile, Error>) -> Void
     private let lock = NSLock()
     private var session: URLSession?
@@ -34,6 +35,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
     init(candidate: MediaCandidate,
          configuration: URLSessionConfiguration? = nil, temporaryDirectory: URL? = nil,
          progress: @escaping @Sendable (Int64, Int64) -> Void,
+         diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in },
          completion: @escaping @Sendable (Result<SafariDownloadedFile, Error>) -> Void) throws {
         _ = try MediaDiscovery.validatedURL(candidate.url.absoluteString)
         let isStream = candidate.kind == .stream || MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) == .stream
@@ -46,6 +48,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
         self.candidate = candidate
         self.configuration = configuration?.copy() as? URLSessionConfiguration
         self.progressHandler = progress
+        self.diagnostic = diagnostic
         self.completionHandler = completion
         directory = (temporaryDirectory ?? FileManager.default.temporaryDirectory)
             .appendingPathComponent("DylanSafari-" + UUID().uuidString, isDirectory: true)
@@ -63,7 +66,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
                     let converted = try await PixivAnimationDownload.download(candidate: candidate, directory: directory,
                         progress: { [weak self] received, expected in
                             self?.reportProgress(received: received, expected: expected)
-                        }, configuration: self.configuration ?? .ephemeral)
+                        }, configuration: self.configuration ?? .ephemeral, diagnostic: diagnostic)
                     try Task.checkCancellation()
                     guard let size = DownloadDiskStore.fileSize(converted.fileURL), size > 0 else { throw DownloaderError.emptyFile }
                     finish(.success(SafariDownloadedFile(url: converted.fileURL, byteCount: size)))
@@ -78,7 +81,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
                     let url = try await HLSVideoDownload.download(candidate: candidate, directory: directory,
                                                                  progress: { [weak self] received, expected in
                                                                      self?.reportProgress(received: received, expected: expected)
-                                                                 }, configuration: self.configuration ?? .ephemeral)
+                                                                 }, configuration: self.configuration ?? .ephemeral, diagnostic: diagnostic)
                     try Task.checkCancellation()
                     let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
                     guard let size = (attributes[.size] as? NSNumber)?.int64Value, size > 0 else {
@@ -134,6 +137,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
         session = newSession
         task = newTask
         lock.unlock()
+        diagnostic(.step("Waiting for the server response"))
         newTask.resume()
     }
 
@@ -251,6 +255,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
                 guard let response = downloadTask.response as? HTTPURLResponse else {
                     throw DownloaderError.invalidResponse
                 }
+                diagnostic(.step("Received HTTP \(response.statusCode). Checking the response headers"))
                 try DownloadDiskStore.validateHeaders(response)
                 if candidate.kind == .video && DownloadPolicy.mime(response.mimeType).hasPrefix("image/") {
                     throw DownloaderError.invalidMedia
@@ -260,6 +265,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
                     let remaining = max(0, totalBytesExpectedToWrite - totalBytesWritten)
                     if remaining > available { throw DownloaderError.insufficientSpace }
                 }
+                diagnostic(.step("Downloading the source file"))
             } catch {
                 fail(error, cancelling: downloadTask)
                 return
@@ -278,6 +284,8 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
             guard let response = downloadTask.response as? HTTPURLResponse else {
                 throw DownloaderError.invalidResponse
             }
+            reportProgress(received: downloadTask.countOfBytesReceived, expected: downloadTask.countOfBytesExpectedToReceive)
+            diagnostic(.step("Verifying the downloaded file after HTTP \(response.statusCode)"))
             let byteCount = try DownloadDiskStore.validate(temporaryURL: location, response: response,
                 expectedKind: candidate.kind,
                 expectedMP4Bytes: YouTubeDiscovery.isMobileFile(candidate) ? candidate.byteCount : nil)
@@ -313,6 +321,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
             redirects = 0
             progressGate = DownloadProgressGate()
             lock.unlock()
+            diagnostic(.step("Retrying the image at the size listed by the post"))
             fallback.resume()
             return
         }
@@ -322,5 +331,9 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
         if let failure { finish(.failure(failure)) }
         else if let file { finish(.success(file)) }
         else { finish(.failure(DownloaderError.invalidResponse)) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        diagnostic(.connection(DownloadDiagnostics.connectionTiming(metrics)))
     }
 }
