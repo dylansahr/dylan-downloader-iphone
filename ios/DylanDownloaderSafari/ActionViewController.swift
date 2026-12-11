@@ -82,6 +82,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     var fixtureDisableAutomaticPhotoSave = false
     var fixturePreviewLoader: ((URL) async -> UIImage?)?
     var fixtureChoiceThumbnailLoader: ((URL) async -> UIImage?)?
+    var fixtureCopyBackgroundLink: ((URL) -> Void)?
     var fixtureSizeLookup: (@MainActor (MediaCandidate) async -> Int64?)?
 
     private func fixtureBytes(for candidate: MediaCandidate) async -> Int64? {
@@ -124,6 +125,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let gifSlot = UIView()
     private let bothSlot = UIView()
     private let batchButton = UIButton(type: .system)
+    private let copyBackgroundLinkButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
     private let extraActions = UIStackView()
 
@@ -195,7 +197,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         scroll.addSubview(stack)
         extraActions.axis = .vertical
         extraActions.spacing = 4
-        for button in [batchButton, detailsButton, diagnosticsButton, closeButton] {
+        for button in [batchButton, copyBackgroundLinkButton, detailsButton, diagnosticsButton, closeButton] {
             extraActions.addArrangedSubview(button)
         }
         extraActions.isHidden = true
@@ -298,6 +300,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         batchButton.configuration?.image = UIImage(systemName: "square.and.arrow.down.on.square")
         batchButton.accessibilityIdentifier = "SafariSaveAll"
         batchButton.addTarget(self, action: #selector(batchTapped), for: .touchUpInside)
+        copyBackgroundLinkButton.configuration = gifConfiguration
+        copyBackgroundLinkButton.configuration?.title = "Copy link for background download"
+        copyBackgroundLinkButton.configuration?.titleLineBreakMode = .byWordWrapping
+        copyBackgroundLinkButton.configuration?.image = UIImage(systemName: "link")
+        copyBackgroundLinkButton.accessibilityIdentifier = "SafariCopyBackgroundLink"
+        copyBackgroundLinkButton.addTarget(self, action: #selector(copyBackgroundLinkTapped), for: .touchUpInside)
         var closeConfiguration = UIButton.Configuration.plain()
         closeConfiguration.baseForegroundColor = mint
         closeConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
@@ -633,6 +641,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                                    mode: original.mode, explanation: original.explanation, capped: original.capped,
                                    xVideoState: original.xVideoState, xVideoCount: original.xVideoCount, xDiscovery: original.xDiscovery)
         result = page
+        if sharedPostURL == nil, XPostDiscovery.isPostURL(page.pageURL) {
+            sharedPostURL = page.pageURL
+        }
         selectedIndex = nil
         selectedAssetIndices = []
         sourceLabel.text = "From " + (page.pageURL.host ?? "your browser")
@@ -866,6 +877,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             spinner.stopAnimating()
             primary.isEnabled = false
             batchButton.isEnabled = false
+            copyBackgroundLinkButton.isEnabled = false
             detailsButton.isEnabled = false
             diagnosticsButton.isEnabled = false
             gifButton.isEnabled = false
@@ -883,6 +895,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         batchButton.isHidden = !((stage == .choices || stage == .failed) && remaining.count > 1)
         batchButton.isEnabled = !working && !remaining.isEmpty
         batchButton.configuration?.title = "Save all \(remaining.count) to Photos"
+        copyBackgroundLinkButton.isHidden = backgroundPostLink == nil
         choices.isHidden = !(stage == .choices || stage == .empty || stage == .failed)
         recoveryLabel.isHidden = usesSiteSpecificVideoLookup || (stage != .empty && stage != .failed)
             || (!receivedLink && sharedPostURL == nil && sharedArtworkURL == nil)
@@ -956,6 +969,31 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             if selected { button.accessibilityTraits.insert(.selected) }
             else { button.accessibilityTraits.remove(.selected) }
         }
+    }
+
+    private var backgroundPostLink: URL? {
+        guard stage == .choices || stage == .failed || stage == .empty,
+              let sharedPostURL, XPostDiscovery.isPostURL(sharedPostURL),
+              var link = URLComponents(url: sharedPostURL, resolvingAgainstBaseURL: false) else { return nil }
+        link.query = nil
+        link.fragment = nil
+        return link.url
+    }
+
+    @objc private func copyBackgroundLinkTapped() {
+        guard !hasFinished, let link = backgroundPostLink else { return }
+        #if DYLAN_SHARE_RUNTIME_TESTS
+        if let copy = fixtureCopyBackgroundLink {
+            copy(link)
+            return
+        }
+        #endif
+        UIPasteboard.general.setItems([[UTType.url.identifier: link as NSURL]], options: [.localOnly: true])
+        let instructions = UIAlertController(title: "X post link copied",
+            message: "Open Kimiko’s Downloader, tap Paste, then choose the video to download. Downloads shows whether you can switch apps.",
+            preferredStyle: .alert)
+        instructions.addAction(UIAlertAction(title: "Done", style: .default) { [weak self] _ in self?.finishExtension() })
+        present(instructions, animated: true)
     }
 
     @objc private func primaryTapped() {
@@ -1315,9 +1353,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 let savedIdentifier: String
                 #if DYLAN_SHARE_RUNTIME_TESTS
                 if let save = self?.fixtureSaveOriginal { savedIdentifier = try await save(file.url) }
-                else { savedIdentifier = try await PhotoLibrarySaver.save(file.url) }
+                else { savedIdentifier = try await PhotoLibrarySaver.save(file.url, downloadedAt: file.downloadedAt) }
                 #else
-                savedIdentifier = try await PhotoLibrarySaver.save(file.url)
+                savedIdentifier = try await PhotoLibrarySaver.save(file.url, downloadedAt: file.downloadedAt)
                 #endif
                 guard let self, !self.hasFinished else { return }
                 #if DYLAN_SHARE_RUNTIME_TESTS
@@ -1336,8 +1374,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     private func saveAsGIFToPhotos(saveOriginalToo: Bool = false) {
         guard stage == .ready, photoSave == nil, !hasSavedToPhotos,
-              let original = file?.url, ["mp4", "mov", "m4v"].contains(original.pathExtension.lowercased()),
+              let file, ["mp4", "mov", "m4v"].contains(file.url.pathExtension.lowercased()),
               selectedCandidate.map({ $0.canConvertToGIF }) == true else { return }
+        let original = file.url
         lastSaveError = nil
         progressLabel.text = "Preparing frames…"
         show(.convertingGIF, message: "Creating a GIF one frame at a time, then saving to Photos. Keep this screen open.")
@@ -1348,9 +1387,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     let identifier: String
                     #if DYLAN_SHARE_RUNTIME_TESTS
                     if let save = self?.fixtureSaveOriginal { identifier = try await save(original) }
-                    else { identifier = try await PhotoLibrarySaver.save(original) }
+                    else { identifier = try await PhotoLibrarySaver.save(original, downloadedAt: file.downloadedAt) }
                     #else
-                    identifier = try await PhotoLibrarySaver.save(original)
+                    identifier = try await PhotoLibrarySaver.save(original, downloadedAt: file.downloadedAt)
                     #endif
                     guard let self, !self.hasFinished else { return }
                     self.originalVideoSavedForGIF = true
@@ -1378,7 +1417,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 guard let self, !self.hasFinished else { return }
                 self.timeline.countFrames(result.frames, total: result.frames)
                 self.show(.savingPhotos, message: "Adding the completed GIF to Photos…")
-                let savedIdentifier = try await PhotoLibrarySaver.save(result.fileURL)
+                let savedIdentifier = try await PhotoLibrarySaver.save(result.fileURL, downloadedAt: file.downloadedAt)
                 #if DYLAN_SHARE_RUNTIME_TESTS
                 self.fixtureSavedPhotoIdentifier = savedIdentifier
                 self.fixtureSavedPhotoIdentifiers.append(savedIdentifier)

@@ -6,6 +6,7 @@ import Foundation
 struct SafariDownloadedFile: Sendable {
     let url: URL
     let byteCount: Int64
+    let downloadedAt = Date()
 }
 
 /// One foreground transfer owned by an open Safari action. It has no browser

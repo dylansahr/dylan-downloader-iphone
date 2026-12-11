@@ -49,18 +49,22 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let deadline = Date().addingTimeInterval(30)
         while !primary.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(primary.isEnabled)
+        let started = Date()
         primary.sendActions(for: .touchUpInside)
         while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(done.configuration?.title, "Done")
         XCTAssertEqual(ending.completions, 1)
         let id = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
-        let (_, _, returned) = try await readOriginal(id, type: .video, directory: fixture.directory)
+        let (asset, _, returned) = try await readOriginal(id, type: .video, directory: fixture.directory)
+        let creation = try XCTUnwrap(asset.creationDate)
+        XCTAssertGreaterThanOrEqual(creation, started.addingTimeInterval(-1))
+        XCTAssertLessThanOrEqual(creation, Date().addingTimeInterval(1))
         XCTAssertEqual(returned, original)
         XCTAssertTrue(fallbackUsed)
         done.sendActions(for: .touchUpInside)
         XCTAssertEqual(ending.completions, 1)
         report("x-fxembed-share-photos", ["fallbackUsed": true, "exactPostPreserved": true,
-            "originalBytesPreserved": true, "photosAssetVerified": true,
+            "originalBytesPreserved": true, "photosAssetVerified": true, "photosUsesDownloadTime": true,
             "noHostLoginImported": true, "physicalXShareInvocationTested": false])
     }
 
@@ -358,18 +362,33 @@ final class PhotoLibrarySaveTests: XCTestCase {
         XCTAssertEqual(exif[kCGImagePropertyExifDateTimeOriginal] as? String, sourceDate)
 
         let oldFileDate = Date(timeIntervalSince1970: 981_173_106)
+        // MP4 stores movie creation time in seconds since 1904. Put an old
+        // upload date inside the synthetic video as well as on its file.
+        var movie = try Data(contentsOf: video)
+        let movieHeader = try XCTUnwrap(movie.range(of: Data("mvhd".utf8)))
+        let timeOffset = movieHeader.upperBound + 4
+        let movieDate = UInt64(oldFileDate.timeIntervalSince1970 + 2_082_844_800)
+        let version = movie[movieHeader.upperBound]
+        XCTAssertTrue(version == 0 || version == 1)
+        let timeWidth = version == 1 ? 8 : 4
+        let oldMP4Time = (0..<timeWidth).reversed().map { UInt8(truncatingIfNeeded: movieDate >> ($0 * 8)) }
+        movie.replaceSubrange(timeOffset..<(timeOffset + timeWidth), with: oldMP4Time)
+        try movie.write(to: video)
+
+        let earlierDownload = Date().addingTimeInterval(-120)
         let files: [(URL, PHAssetResourceType)] = [(jpeg, .photo), (video, .video), (gif, .photo)]
         for (file, resourceType) in files {
             try FileManager.default.setAttributes([.creationDate: oldFileDate, .modificationDate: oldFileDate],
                                                   ofItemAtPath: file.path)
             let original = try Data(contentsOf: file)
             let started = Date()
-            let identifier = try await PhotoLibrarySaver.save(file)
+            let downloadedAt = resourceType == .video ? earlierDownload : nil
+            let identifier = try await PhotoLibrarySaver.save(file, downloadedAt: downloadedAt)
             let finished = Date()
             let (asset, _, savedBytes) = try await readOriginal(identifier, type: resourceType, directory: directory)
             let creation = try XCTUnwrap(asset.creationDate)
-            XCTAssertGreaterThanOrEqual(creation, started.addingTimeInterval(-1), file.lastPathComponent)
-            XCTAssertLessThanOrEqual(creation, finished.addingTimeInterval(1), file.lastPathComponent)
+            XCTAssertGreaterThanOrEqual(creation, (downloadedAt ?? started).addingTimeInterval(-1), file.lastPathComponent)
+            XCTAssertLessThanOrEqual(creation, (downloadedAt ?? finished).addingTimeInterval(1), file.lastPathComponent)
             XCTAssertEqual(savedBytes, original, file.lastPathComponent)
         }
     }
@@ -910,7 +929,8 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let urls = ["first.mp4", "second.mp4", "original.gif"].map { URL(string: "https://media.example.test/\(tag)/" + $0)! }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [HLSFixtureURLProtocol.self]
-        let store = DownloadStore.fixtureStore(directory: fixture.directory.appendingPathComponent("BatchQueue"), configuration: config)
+        let queueDirectory = fixture.directory.appendingPathComponent("BatchQueue")
+        let store = DownloadStore.fixtureStore(directory: queueDirectory, configuration: config)
         defer { store.fixtureClose() }
         let candidates = urls.enumerated().map { i, url in
             HLSFixtureURLProtocol.register(.data(i == 2 ? gif : video, status: 200,
@@ -918,6 +938,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
             return MediaCandidate(url: url, title: "Animation", kind: i == 2 ? .image : .video,
                 mimeType: i == 2 ? "image/gif" : "video/mp4", animated: i == 0)
         }
+        let queuedAt = Date()
         store.enqueue(candidates[0])
         store.enqueue([candidates[1], candidates[2], candidates[1]], asGIF: true)
         let deadline = Date().addingTimeInterval(40)
@@ -927,6 +948,13 @@ final class PhotoLibrarySaveTests: XCTestCase {
         }
         XCTAssertEqual(store.items.count, 3)
         XCTAssertTrue(store.items.allSatisfy { $0.savedToPhotos == true && $0.error == nil })
+        let stored = try DownloadDiskStore(documentsURL: queueDirectory, applicationSupportURL: queueDirectory).load()
+        XCTAssertEqual(stored.count, 3)
+        for item in stored {
+            let downloadedAt = try XCTUnwrap(item.downloadedAt)
+            XCTAssertGreaterThanOrEqual(downloadedAt, queuedAt)
+            XCTAssertLessThanOrEqual(downloadedAt, Date())
+        }
         XCTAssertEqual(store.items.filter { $0.convertToGIF == true }.count, 2)
         XCTAssertEqual(store.items.first(where: { $0.candidate.url == urls[2] })?.convertToGIF, false)
         for url in urls { XCTAssertEqual(HLSFixtureURLProtocol.requests(for: tag).filter { $0.url == url }.count, 1) }

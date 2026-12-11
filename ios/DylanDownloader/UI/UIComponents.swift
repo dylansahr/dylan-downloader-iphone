@@ -184,7 +184,7 @@ struct MediaCandidateRow: View {
                         .foregroundStyle(DDTheme.muted)
                         .lineLimit(1)
                     if candidate.kind == .stream {
-                        Text(candidate.isDownloadable ? "Keep Kimiko’s Downloader open while saving." : "Unsupported stream format.").font(.caption2)
+                        Text(candidate.isDownloadable ? "Video and audio are assembled into an MP4." : "Unsupported stream format.").font(.caption2)
                     }
 
                 }

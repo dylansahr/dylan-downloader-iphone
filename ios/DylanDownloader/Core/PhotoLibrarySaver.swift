@@ -40,7 +40,7 @@ enum PhotoLibrarySaver {
     /// The caller invokes this only for an explicit Save to Photos action.
     /// Cancellation is honored before committing; after PhotoKit starts its
     /// transaction, await and report its real outcome to avoid accidental duplicates.
-    static func save(_ url: URL) async throws -> String {
+    static func save(_ url: URL, downloadedAt: Date? = nil, mayRequestAccess: Bool = true) async throws -> String {
         try Task.checkCancellation()
         guard let type = resourceType(for: url) else { throw PhotoLibrarySaveError.unsupportedFormat }
         guard url.isFileURL else { throw PhotoLibrarySaveError.missingFile }
@@ -50,6 +50,7 @@ enum PhotoLibrarySaver {
 
         let status: PHAuthorizationStatus
         if PHPhotoLibrary.authorizationStatus(for: .addOnly) == .notDetermined {
+            guard mayRequestAccess else { throw CancellationError() }
             status = await withCheckedContinuation { continuation in
                 PHPhotoLibrary.requestAuthorization(for: .addOnly) { continuation.resume(returning: $0) }
             }
@@ -79,8 +80,8 @@ enum PhotoLibrarySaver {
                 options.uniformTypeIdentifier = imageType
                 options.shouldMoveFile = false
                 request.addResource(with: type, fileURL: staged.file, options: options)
-                // Use the device's save time for the Photos timeline.
-                request.creationDate = Date()
+                // An import can happen after a background transfer finished.
+                request.creationDate = downloadedAt ?? Date()
                 identifier.set(request.placeholderForCreatedAsset?.localIdentifier)
             } completionHandler: { success, error in
                 if success, let value = identifier.get(), !value.isEmpty {

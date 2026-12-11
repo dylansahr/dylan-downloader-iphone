@@ -95,7 +95,7 @@ def stage():
     manifest_path = regular_file(release / "source-manifest.json")
     checksums = regular_file(release / "SHA256SUMS")
     ipa_digest = digest(ipa)
-    if (record.get("version") != "0.1.51" or record.get("build") != "59"
+    if (record.get("version") != "0.1.51" or record.get("build") != "60"
             or record.get("signed") is not False or record.get("artifact") != IPA_NAME
             or record.get("sha256") != ipa_digest
             or checksums.read_text() != ipa_digest + "  " + IPA_NAME + "\n"):

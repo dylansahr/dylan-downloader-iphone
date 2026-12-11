@@ -120,6 +120,26 @@ final class SharePostRecoveryTests: XCTestCase {
     private let recoveryTitle = "Open X in Kimiko"
 
     @MainActor
+    func testCopyForBackgroundDownloadHandsOffOnlyTheXPostLink() async throws {
+        let controller = makeController(browserFixture: SharePostRecoveryBrowserFixture())
+        controller.fixtureSharedLinkLookup = { url in
+            PageMediaResult(pageURL: url, candidates: [
+                MediaCandidate(url: self.mediaURL, title: "X video", kind: .video)
+            ], mode: .xPost, explanation: "Choose a video", capped: false)
+        }
+        controller.fixtureSizeLookup = { _ in nil }
+        var copied: [URL] = []
+        controller.fixtureCopyBackgroundLink = { copied.append($0) }
+        controller.loadViewIfNeeded()
+        let copyButton = try button("SafariCopyBackgroundLink", in: controller.view)
+        try await waitUntil { !copyButton.isHidden }
+        copyButton.sendActions(for: .touchUpInside)
+        XCTAssertEqual(copied.map(\.absoluteString), ["https://x.com/fixture/status/2116279269261500626"])
+        XCTAssertTrue(controller.fixtureSavedPhotoIdentifiers.isEmpty)
+        report("share-x-background-link", ["postLinkCopied": true, "trackingQueryRemoved": true, "shareDidNotSave": true])
+    }
+
+    @MainActor
     func testFileSizesAppearBeforeSelectingOrDownloadingEitherSource() async throws {
         let fixture = SharePostRecoveryBrowserFixture()
         let controller = makeController(browserFixture: fixture)

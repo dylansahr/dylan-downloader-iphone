@@ -11,22 +11,25 @@ final class DownloadPhotoSaveState: ObservableObject {
     @Published private(set) var savedIDs: Set<UUID> = []
     @Published var errorMessage: String?
     private var originalSavedIDs: Set<UUID> = []
-    private let saveOperation: SaveOperation
+    private let saveOperation: SaveOperation?
     private var task: Task<Void, Never>?
 
-    init(saveOperation: @escaping SaveOperation = { try await PhotoLibrarySaver.save($0) }) {
+    init(saveOperation: SaveOperation? = nil) {
         self.saveOperation = saveOperation
     }
 
     func save(id: UUID, url: URL, asGIF: Bool = false, withOriginalVideo: Bool = false,
-              originalAlreadySaved: Bool = false, onOriginalSaved: @escaping @MainActor () -> Void = {},
+              originalAlreadySaved: Bool = false, downloadedAt: Date? = nil,
+              onOriginalSaved: @escaping @MainActor () -> Void = {},
               diagnostic: @escaping @MainActor @Sendable (DownloadDiagnostics.Update) -> Void = { _ in },
               onFailure: @escaping @MainActor (Error, String) -> Void = { _, _ in },
               onSaved: @escaping @MainActor () -> Void = {}) {
         guard savingID == nil, !savedIDs.contains(id) else { return }
         savingID = id
         errorMessage = nil
-        let operation = saveOperation
+        let operation: SaveOperation = saveOperation ?? { @Sendable url in
+            try await PhotoLibrarySaver.save(url, downloadedAt: downloadedAt)
+        }
         task = Task { @MainActor [weak self] in
             do {
                 if asGIF, withOriginalVideo, !originalAlreadySaved, self?.originalSavedIDs.contains(id) != true {
@@ -134,6 +137,7 @@ struct DownloadListView: View {
                             DownloadItemCard(
                                 item: item,
                                 fileURL: fileURL,
+                                canContinueInBackground: downloads.canContinueInBackground(item),
                                 canSaveToPhotos: fileURL.map(PhotoLibrarySaver.canSave) ?? false,
                                 isSavingToPhotos: photoSave.savingID == item.id || downloads.savingPhotoID == item.id,
                                 savedToPhotos: item.savedToPhotos == true || photoSave.savedIDs.contains(item.id),
@@ -154,7 +158,7 @@ struct DownloadListView: View {
                 DDInfoNote(
                     icon: "photo.on.rectangle",
                     title: "Save videos and GIFs to Photos",
-                    message: "Photos is the only export destination. Save the original file for unchanged quality, or choose an optional looping GIF conversion (no duration cap; GIF colors and timing; no audio). Keep this screen open for long conversions. After Photos confirms the import, Kimiko’s Downloader removes its private temporary file."
+                    message: "Save the original file for unchanged quality, or choose a looping GIF without audio. Keep Kimiko open during GIF conversion. Kimiko removes the temporary file after Photos confirms the save."
                 )
                 .padding(.horizontal, 3)
             }
@@ -221,7 +225,7 @@ struct DownloadListView: View {
             return
         }
         photoSave.save(id: item.id, url: url, asGIF: asGIF, withOriginalVideo: withOriginalVideo,
-            originalAlreadySaved: item.originalVideoSavedToPhotos == true,
+            originalAlreadySaved: item.originalVideoSavedToPhotos == true, downloadedAt: item.downloadedAt,
             onOriginalSaved: { downloads.recordedOriginalVideoSave(item.id) },
             diagnostic: { downloads.recordDiagnostics($0, for: item.id) },
             onFailure: { downloads.recordPhotoFailure($0, message: $1, for: item.id) }) {
@@ -233,6 +237,7 @@ struct DownloadListView: View {
 private struct DownloadItemCard: View {
     let item: DownloadItem
     let fileURL: URL?
+    let canContinueInBackground: Bool
     let canSaveToPhotos: Bool
     let isSavingToPhotos: Bool
     let savedToPhotos: Bool
@@ -320,6 +325,11 @@ private struct DownloadItemCard: View {
                             }
                         }
                     }
+                    Text(canContinueInBackground
+                         ? "You can switch apps during this download."
+                         : "Keep Kimiko open while assembling this media.")
+                        .font(.caption)
+                        .foregroundStyle(DDTheme.muted)
                 }
 
                 if item.status == .queued {

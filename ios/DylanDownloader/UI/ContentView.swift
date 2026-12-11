@@ -34,8 +34,8 @@ struct ContentView: View {
             .badge(activeCount)
             .tag(MainTab.downloads)
         }
-        .onAppear { downloads.resumePhotosSaves() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { downloads.resumePhotosSaves() } }
+        .onAppear { downloads.resumePendingWork() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { downloads.resumePendingWork() } }
         .tint(DDTheme.mint)
         .preferredColorScheme(.dark)
         .toolbarBackground(DDTheme.background, for: .tabBar)
@@ -169,6 +169,13 @@ private struct AddLinkView: View {
                             .foregroundStyle(DDTheme.mint)
                     } else if jobs.contains(where: { $0.status == .failed || $0.status == .cancelled || ($0.status == .completed && $0.error != nil) }) {
                         DDNotice(message: "Couldn’t save. Open Downloads to retry.")
+                    } else if jobs.contains(where: { $0.status == .queued || $0.status == .downloading }) {
+                        let active = jobs.filter { $0.status == .queued || $0.status == .downloading }
+                        Label(active.allSatisfy { downloads.canContinueInBackground($0) }
+                              ? "You can switch apps. Check Downloads for progress."
+                              : "Keep Kimiko open while preparing this media. Follow progress in Downloads.",
+                              systemImage: "arrow.down.circle")
+                            .font(.subheadline)
                     } else if !jobs.isEmpty {
                         HStack { ProgressView(); Text("Saving to Photos…") }.font(.subheadline)
                     }

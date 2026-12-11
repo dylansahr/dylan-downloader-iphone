@@ -52,6 +52,7 @@ struct DownloadItem: Identifiable, Codable, Sendable {
     var filename: String?
     var error: String?
     var createdAt: Date
+    var downloadedAt: Date? = nil
     // Only job metadata is persisted. Cookies and request headers never go here.
     var taskIdentifier: Int?
     var requiresBrowserSession: Bool = false

@@ -1,5 +1,7 @@
 import Foundation
+import BackgroundTasks
 import Combine
+import Photos
 import UIKit
 
 @MainActor
@@ -18,16 +20,28 @@ final class DownloadStore: ObservableObject {
     private var bridge: DownloadSessionDelegate!
     private var running: [UUID: URLSessionDownloadTask] = [:]
     private var streamTasks: [UUID: Task<Void, Never>] = [:]
+    @Published private(set) var backgroundVideoIDs: Set<UUID> = []
+    private struct BackgroundVideo {
+        let identifier: String
+        var completed: Int64 = 0
+        var total: Int64 = 1
+        var systemProgress: Progress?
+        var finish: ((Bool) -> Void)?
+    }
+    private var backgroundVideos: [UUID: BackgroundVideo] = [:]
     @Published private(set) var savingPhotoID: UUID?
     private var photoTask: Task<Void, Never>?
+    private var photoBackgroundTime: UIBackgroundTaskIdentifier = .invalid
     private var isReconciling = true
     private var backgroundEventsDrained = false
     private var lastProgressSave = Date.distantPast
 
     private let streamConfiguration: URLSessionConfiguration
+    private let usesSystemDownloads: Bool
 
     private init(fixtureDirectory: URL? = nil, fixtureConfiguration: URLSessionConfiguration? = nil) {
         streamConfiguration = fixtureConfiguration ?? .ephemeral
+        usesSystemDownloads = fixtureConfiguration == nil
         do {
             let storage = try fixtureDirectory.map { try DownloadDiskStore(documentsURL: $0, applicationSupportURL: $0) } ?? DownloadDiskStore.applicationStore()
             disk = storage
@@ -100,6 +114,15 @@ final class DownloadStore: ObservableObject {
     var fixtureActiveStreamCount: Int { streamTasks.count }
     func fixtureClose() { session.invalidateAndCancel() }
     #endif
+
+    func canContinueInBackground(_ item: DownloadItem) -> Bool {
+        !item.candidate.needsMediaAssembly || backgroundVideoIDs.contains(item.id)
+    }
+
+    func resumePendingWork() {
+        pump()
+        resumePhotosSaves()
+    }
 
     func enqueue(_ candidate: MediaCandidate, cookies: [HTTPCookie] = [], asGIF: Bool? = nil, withOriginalVideo: Bool = false) {
         enqueue([candidate], cookies: cookies, asGIF: asGIF, withOriginalVideo: withOriginalVideo)
@@ -202,6 +225,7 @@ final class DownloadStore: ObservableObject {
         items[index].receivedBytes = 0
         items[index].expectedBytes = -1
         items[index].filename = nil
+        items[index].downloadedAt = nil
         items[index].error = nil
         items[index].taskIdentifier = nil
         items[index].useListedXPhoto = nil
@@ -291,8 +315,8 @@ final class DownloadStore: ObservableObject {
         DownloadPolicy.eligibleCookies(HTTPCookieStorage.shared.cookies(for: url) ?? [], for: url)
     }
 
-    /// Foreground assembly shares the Share extension's checked engines.
-    /// The queue retains its job on interruption; assembly requires the app open.
+    /// Assembly keeps the same verified manifest, segment, and muxing pipeline.
+    /// On supported iOS versions the system can keep a user-started X stream running.
     private func startStream(_ item: DownloadItem) {
         guard let disk, let position = index(item.id) else { return }
         items[position].status = .downloading
@@ -301,6 +325,7 @@ final class DownloadStore: ObservableObject {
         let traceID = items[position].diagnostics?.id
         guard persist() else { items[position].status = .failed; return }
         let directory = disk.jobDirectory(item.id)
+        requestBackgroundVideo(for: item)
         streamTasks[item.id] = Task { @MainActor [weak self] in
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -329,9 +354,19 @@ final class DownloadStore: ObservableObject {
                     frames = gif.frames
                 } else {
                     file = try await HLSVideoDownload.download(candidate: item.candidate, directory: directory,
-                        progress: progress, configuration: self?.streamConfiguration ?? .ephemeral, diagnostic: diagnostic)
+                        progress: progress, configuration: self?.streamConfiguration ?? .ephemeral, diagnostic: diagnostic,
+                        segmentProgress: { [weak self] completed, total in
+                            Task { @MainActor [weak self] in
+                                guard let self, let index = self.index(item.id),
+                                      self.items[index].diagnostics?.id == traceID else { return }
+                                self.updateBackgroundVideo(id: item.id, completed: completed, total: total)
+                            }
+                        })
                 }
-                try Task.checkCancellation()
+                if Task.isCancelled {
+                    try? FileManager.default.removeItem(at: file)
+                    throw CancellationError()
+                }
                 guard let self, let index = self.index(item.id), self.items[index].status == .downloading else {
                     try? FileManager.default.removeItem(at: file); return
                 }
@@ -339,11 +374,12 @@ final class DownloadStore: ObservableObject {
                 self.items[index].receivedBytes = DownloadDiskStore.fileSize(file) ?? 0
                 self.items[index].expectedBytes = self.items[index].receivedBytes
                 self.items[index].status = .completed
+                self.items[index].downloadedAt = Date()
                 self.items[index].error = nil
                 if let frames { self.items[index].diagnostics?.countFrames(frames, total: frames) }
                 self.items[index].diagnostics?.record("Media file is ready")
             } catch {
-                if let self, let index = self.index(item.id), self.items[index].status != .cancelled {
+                if let self, let index = self.index(item.id), self.items[index].status == .downloading {
                     self.items[index].status = error is CancellationError ? .cancelled : .failed
                     self.items[index].error = error is CancellationError ? nil : error.localizedDescription
                     if !(error is CancellationError) { self.items[index].diagnostics?.recordFailure(error) }
@@ -352,21 +388,109 @@ final class DownloadStore: ObservableObject {
             guard let self else { return }
             self.streamTasks.removeValue(forKey: item.id)
             _ = self.persist()
-            self.pump()
-            self.resumePhotosSaves()
+            let succeeded = self.index(item.id).map { self.items[$0].status == .completed } ?? false
+            self.resumePendingWork()
+            self.finishBackgroundVideo(id: item.id, success: succeeded)
         }
     }
 
-    /// PhotoKit work is serial, explicit from a Save action, and starts only
-    /// while the containing app is active so its real permission UI can appear.
+    private func requestBackgroundVideo(for item: DownloadItem) {
+        guard #available(iOS 26.0, *), usesSystemDownloads, UIApplication.shared.applicationState == .active,
+              HLSDownloadPolicy.source(for: item.candidate) == .x, item.candidate.canAssembleVideo,
+              let bundleID = Bundle.main.bundleIdentifier else { return }
+        let identifier = bundleID + ".video-download." + UUID().uuidString
+        let permitted = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
+        guard permitted.contains(where: { $0.hasSuffix(".*") && identifier.hasPrefix(String($0.dropLast())) }) else { return }
+        let scheduler = BGTaskScheduler.shared
+        guard scheduler.register(forTaskWithIdentifier: identifier, using: .main, launchHandler: { [weak self] task in
+            MainActor.assumeIsolated {
+                guard let task = task as? BGContinuedProcessingTask, let self,
+                      let activity = self.backgroundVideos[item.id], activity.identifier == identifier else {
+                    task.setTaskCompleted(success: false)
+                    return
+                }
+                task.progress.totalUnitCount = activity.total
+                task.progress.completedUnitCount = activity.completed
+                task.expirationHandler = { [weak self] in
+                    Task { @MainActor [weak self] in
+                        self?.expireBackgroundVideo(id: item.id, identifier: identifier)
+                    }
+                }
+                self.backgroundVideos[item.id]?.systemProgress = task.progress
+                self.backgroundVideos[item.id]?.finish = { success in
+                    task.expirationHandler = nil
+                    if success { task.progress.completedUnitCount = task.progress.totalUnitCount }
+                    task.setTaskCompleted(success: success)
+                }
+                self.backgroundVideoIDs.insert(item.id)
+            }
+        }) else { return }
+
+        let request = BGContinuedProcessingTaskRequest(identifier: identifier,
+            title: "Downloading X video", subtitle: "Downloading and assembling the video")
+        request.strategy = .fail
+        backgroundVideos[item.id] = BackgroundVideo(identifier: identifier)
+        do { try scheduler.submit(request) }
+        catch { backgroundVideos.removeValue(forKey: item.id) }
+    }
+
+    private func updateBackgroundVideo(id: UUID, completed: Int, total: Int) {
+        guard let activity = backgroundVideos[id], Int64(completed) >= activity.completed else { return }
+        backgroundVideos[id]?.total = Int64(total)
+        backgroundVideos[id]?.completed = Int64(completed)
+        activity.systemProgress?.totalUnitCount = Int64(total)
+        activity.systemProgress?.completedUnitCount = Int64(completed)
+    }
+
+    private func expireBackgroundVideo(id: UUID, identifier: String) {
+        guard backgroundVideos[id]?.identifier == identifier else { return }
+        if let index = index(id), items[index].status == .downloading {
+            items[index].status = .failed
+            items[index].error = "iOS ended the background video download. Retry from Downloads."
+            items[index].diagnostics?.recordFailure(DownloaderError.interrupted)
+            _ = persist()
+        }
+        streamTasks[id]?.cancel()
+        finishBackgroundVideo(id: id, success: false)
+    }
+
+    private func finishBackgroundVideo(id: UUID, success: Bool) {
+        guard let activity = backgroundVideos.removeValue(forKey: id) else { return }
+        backgroundVideoIDs.remove(id)
+        if let finish = activity.finish {
+            finish(success)
+        } else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: activity.identifier)
+        }
+    }
+
+    /// A completed transfer can go to Photos while the app is in the background
+    /// if Photos access was already granted. Prompts and GIF conversion wait.
     func resumePhotosSaves() {
-        guard savingPhotoID == nil, UIApplication.shared.applicationState == .active,
-              let item = items.reversed().first(where: { $0.status == .completed && $0.autoSaveToPhotos == true && $0.savedToPhotos != true }),
+        guard savingPhotoID == nil else { return }
+        let isActive = UIApplication.shared.applicationState == .active
+        let access = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        let canAddInBackground = access == .authorized || access == .limited
+        guard isActive || canAddInBackground,
+              let item = items.reversed().first(where: {
+                  $0.status == .completed && $0.autoSaveToPhotos == true && $0.savedToPhotos != true
+                      && (isActive || $0.convertToGIF != true)
+              }),
               let file = fileURL(for: item) else { return }
+        if canAddInBackground && item.convertToGIF != true {
+            photoBackgroundTime = UIApplication.shared.beginBackgroundTask(withName: "Save download to Photos") { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.photoTask?.cancel()
+                    self?.endPhotoBackgroundTime()
+                }
+            }
+        }
+        guard isActive || photoBackgroundTime != .invalid else { return }
         savingPhotoID = item.id
         recordDiagnostics(.step("Inspecting the downloaded file before saving"), for: item.id)
         photoTask = Task { @MainActor [weak self] in
             do {
+                try Task.checkCancellation()
                 let metadata = await VideoMetadata.displayLabel(for: file)
                 if let frames = await VideoMetadata.gifFrameCount(for: file) {
                     self?.recordDiagnostics(.frames(frames, frames), for: item.id)
@@ -374,7 +498,8 @@ final class DownloadStore: ObservableObject {
                 }
                 if item.convertToGIF == true, item.saveOriginalWithGIF == true, item.originalVideoSavedToPhotos != true {
                     self?.recordDiagnostics(.step("Saving original video to Photos"), for: item.id)
-                    _ = try await PhotoLibrarySaver.save(file)
+                    _ = try await PhotoLibrarySaver.save(file, downloadedAt: item.downloadedAt,
+                        mayRequestAccess: UIApplication.shared.applicationState == .active)
                     self?.recordedOriginalVideoSave(item.id)
                 }
                 var gif: XGIFConverter.Result? = nil
@@ -393,11 +518,16 @@ final class DownloadStore: ObservableObject {
                 }
                 defer { if let gif { try? FileManager.default.removeItem(at: gif.fileURL) } }
                 self?.recordDiagnostics(.step(gif == nil ? "Importing the file into Photos" : "Importing the GIF into Photos"), for: item.id)
-                _ = try await PhotoLibrarySaver.save(gif?.fileURL ?? file)
+                _ = try await PhotoLibrarySaver.save(gif?.fileURL ?? file, downloadedAt: item.downloadedAt,
+                    mayRequestAccess: isActive && UIApplication.shared.applicationState == .active)
                 guard let self else { return }
                 if let index = self.index(item.id) { self.items[index].measuredMetadata = item.convertToGIF == true ? (self.items[index].originalVideoSavedToPhotos == true ? "Original video + animated GIF" : "Animated GIF (converted)") : metadata }
                 self.completedPhotosSave(item.id)
                 if let index = self.index(item.id) { self.items[index].autoSaveToPhotos = false }
+            } catch is CancellationError {
+                // The system can end the short background window before Photos
+                // commits. Keep the pending save for the next foreground visit.
+                self?.recordDiagnostics(.step("Waiting to finish saving to Photos in the app"), for: item.id)
             } catch {
                 if let self, let index = self.index(item.id) {
                     self.items[index].autoSaveToPhotos = false
@@ -412,14 +542,28 @@ final class DownloadStore: ObservableObject {
             self.savingPhotoID = nil
             self.photoTask = nil
             _ = self.persist()
-            self.resumePhotosSaves()
+            self.endPhotoBackgroundTime()
+            if !Task.isCancelled || UIApplication.shared.applicationState == .active {
+                self.resumePhotosSaves()
+            }
         }
+    }
+
+    private func endPhotoBackgroundTime() {
+        let task = photoBackgroundTime
+        photoBackgroundTime = .invalid
+        if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
     }
 
     private func pump() {
         guard !isReconciling, disk != nil else { return }
+        let canStartAssembly = !usesSystemDownloads || UIApplication.shared.applicationState == .active
         while running.count + streamTasks.count < DownloadPolicy.maximumConcurrentDownloads,
-              let index = items.indices.reversed().first(where: { items[$0].status == .queued && running[items[$0].id] == nil && streamTasks[items[$0].id] == nil && canStartAnimation(items[$0]) }) {
+              let index = items.indices.reversed().first(where: {
+                  let item = items[$0]
+                  return item.status == .queued && running[item.id] == nil && streamTasks[item.id] == nil
+                      && (canStartAssembly || !item.candidate.needsMediaAssembly) && canStartAnimation(item)
+              }) {
             let item = items[index]
             do { _ = try MediaDiscovery.validatedURL(item.candidate.url.absoluteString) }
             catch {
@@ -434,7 +578,7 @@ final class DownloadStore: ObservableObject {
                 _ = persist()
                 continue
             }
-            if item.candidate.pixivAnimation != nil || item.candidate.youTubeTracks != nil || item.candidate.canAssembleVideo {
+            if item.candidate.needsMediaAssembly {
                 startStream(item)
                 continue
             }
@@ -550,6 +694,7 @@ final class DownloadStore: ObservableObject {
             items[index].receivedBytes = saved.size
             items[index].expectedBytes = saved.size
             items[index].status = .completed
+            items[index].downloadedAt = Date()
             items[index].error = nil
             items[index].taskIdentifier = nil
             items[index].diagnostics?.record("Verified and stored the downloaded file")

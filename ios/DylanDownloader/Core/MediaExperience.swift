@@ -21,6 +21,7 @@ extension MediaCandidate {
         return http.url == original
     }
     var canAssembleVideo: Bool { HLSDownloadPolicy.canDownload(self) || RedditPostDiscovery.canDownloadVideo(self) }
+    var needsMediaAssembly: Bool { pixivAnimation != nil || youTubeTracks != nil || canAssembleVideo }
     var isDownloadable: Bool { kind != .stream || canAssembleVideo }
     var isAnimation: Bool {
         animated == true || XPostDiscovery.isGIFVideoURL(url) ||

@@ -726,7 +726,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         }
         errorMessage = nil
         if isXScan, candidates.contains(where: HLSDownloadPolicy.canDownload) {
-            scanDescription = "Found this post’s video. Select Save to Photos. Keep Kimiko’s Downloader open until the stream finishes."
+            scanDescription = "Found this post’s video. Select Save to Photos and follow its progress in Downloads."
         }
         showCandidates = true
     }

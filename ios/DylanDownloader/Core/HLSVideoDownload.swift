@@ -118,7 +118,8 @@ enum HLSVideoDownload {
     static func download(candidate: MediaCandidate, directory: URL,
                          progress: @escaping @Sendable (Int64, Int64) -> Void,
                          configuration: URLSessionConfiguration,
-                         diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in }) async throws -> URL {
+                         diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in },
+                         segmentProgress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> URL {
         if RedditPostDiscovery.canDownloadVideo(candidate), let id = RedditPostDiscovery.videoID(for: candidate.url) {
             return try await downloadRedditVideo(candidate.url, id: id, directory: directory,
                                                  progress: progress, configuration: configuration, diagnostic: diagnostic)
@@ -154,12 +155,20 @@ enum HLSVideoDownload {
                       selection.audio.map({ $0.initialization != nil }) ?? true else {
                     throw HLSVideoDownloadError.unsupportedContainer
                 }
+                let videoPieces = selection.video.segments.count + 1
+                let audioPieces = selection.audio.map { $0.segments.count + 1 } ?? 0
+                let totalSteps = videoPieces + audioPieces + 1
+                segmentProgress(0, totalSteps)
                 diagnostic(.step("Downloading and assembling video segments"))
-                let video = try await coordinator.assemble(selection.video, name: "video")
+                let video = try await coordinator.assemble(selection.video, name: "video") { done in
+                    segmentProgress(done, totalSteps)
+                }
                 let audio: URL?
                 if let playlist = selection.audio {
                     diagnostic(.step("Downloading and assembling audio segments"))
-                    audio = try await coordinator.assemble(playlist, name: "audio")
+                    audio = try await coordinator.assemble(playlist, name: "audio") { done in
+                        segmentProgress(videoPieces + done, totalSteps)
+                    }
                 } else { audio = nil }
                 try Task.checkCancellation()
                 diagnostic(.step("Joining and verifying the video file"))
@@ -397,7 +406,8 @@ enum HLSVideoDownload {
             throw HLSPlaylistError.unsupported("SoundCloud returned too many nested playlists.")
         }
 
-        func assemble(_ playlist: HLSMediaPlaylist, name: String, packedAAC: Bool = false) async throws -> URL {
+        func assemble(_ playlist: HLSMediaPlaylist, name: String, packedAAC: Bool = false,
+                      didAssemble: (Int) -> Void = { _ in }) async throws -> URL {
             if !packedAAC && playlist.initialization == nil { throw HLSVideoDownloadError.unsupportedContainer }
             let output = workspace.appendingPathComponent(name + (packedAAC ? ".aac" : ".mp4"))
             guard FileManager.default.createFile(atPath: output.path, contents: nil) else {
@@ -458,6 +468,7 @@ enum HLSVideoDownload {
                     try FileManager.default.removeItem(at: paths[lane])
                 }
                 next += count
+                didAssemble(next)
             }
             try destination.synchronize()
             return output
