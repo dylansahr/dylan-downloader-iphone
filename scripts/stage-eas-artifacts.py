@@ -36,7 +36,7 @@ def regular_file(path):
 def check_native_copy():
     manifest = json.loads(regular_file(ROOT / "native-copy-manifest.json").read_text())
     if (manifest.get("schemaVersion") != 1 or manifest.get("nativeVersion") != "0.1.51"
-            or manifest.get("nativeBuild") != "59"
+            or manifest.get("nativeBuild") != "60"
             or set(manifest.get("excludedNames", [])) != EXCLUDED):
         raise ValueError("Invalid native copy manifest.")
     if NATIVE.is_symlink() or not NATIVE.is_dir():
