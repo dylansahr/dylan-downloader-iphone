@@ -41,6 +41,7 @@ final class PhotosPermissionUITests: XCTestCase {
             throw PermissionFixtureError("The app did not report authorized read/write and add-only access after preparation.")
         }
         attachJSON(final, name: "Final Photos fixture authorization")
+        try verifyBackgroundButtonInMainApp(app)
         let report: [String: Any] = [
             "fixtureOnly": true, "success": true, "identityVerified": true,
             "bundleIdentifier": "app.dylan.downloader", "simulatorUDID": expectedUUID.uuidString,
@@ -49,11 +50,36 @@ final class PhotosPermissionUITests: XCTestCase {
             "initialReadWriteStatus": initial["readWriteStatus"] as? Int ?? -1,
             "initialAddOnlyStatus": initial["addOnlyStatus"] as? Int ?? -1,
             "readWritePromptAccepted": readPromptAccepted, "addOnlyPromptAccepted": addPromptAccepted,
+            "backgroundDownloadButtonVisible": true,
             "authorizationMethod": "public-PhotoKit-system-permission-ui"
         ]
         let data = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
         print("PHOTOS_PERMISSION_REPORT " + String(decoding: data, as: UTF8.self))
         verified = true
+    }
+
+    @MainActor
+    private func verifyBackgroundButtonInMainApp(_ app: XCUIApplication) throws {
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let findMedia = app.buttons["MainFindMedia"]
+        guard findMedia.waitForExistence(timeout: 12) else {
+            throw PermissionFixtureError("The main app did not show Find Media.")
+        }
+        let editor = app.textViews["MainMediaLink"]
+        let link = editor.exists ? editor : app.textFields["MainMediaLink"]
+        guard link.exists, link.isHittable else {
+            throw PermissionFixtureError("The main app link field was unavailable.")
+        }
+        link.tap()
+        link.typeText("https://example.test/fixture.mp4")
+        findMedia.tap()
+        let download = app.buttons["DownloadSelection"]
+        guard download.waitForExistence(timeout: 12), download.isEnabled, download.isHittable,
+              download.label.contains("Download in Background") else {
+            throw PermissionFixtureError("The main app did not present a visible Download in Background button.")
+        }
     }
 
     @MainActor

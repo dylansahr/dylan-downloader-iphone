@@ -18,9 +18,7 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $selectedTab) {
             NavigationStack {
-                AddLinkView { url in
-                    openInBrowser(url)
-                }
+                AddLinkView(openBrowser: openInBrowser, openDownloads: { selectedTab = .downloads })
             }
             .tabItem { Label("Add link", systemImage: "plus.circle") }
             .tag(MainTab.add)
@@ -99,6 +97,7 @@ private struct LinkPasteControl: UIViewRepresentable {
 private struct AddLinkView: View {
     @EnvironmentObject private var downloads: DownloadStore
     let openBrowser: (URL?) -> Void
+    let openDownloads: () -> Void
 
     @State private var link = ""
     @State private var candidates: [MediaCandidate] = []
@@ -172,10 +171,12 @@ private struct AddLinkView: View {
                     } else if jobs.contains(where: { $0.status == .queued || $0.status == .downloading }) {
                         let active = jobs.filter { $0.status == .queued || $0.status == .downloading }
                         Label(active.allSatisfy { downloads.canContinueInBackground($0) }
-                              ? "You can switch apps. Check Downloads for progress."
-                              : "Keep Kimiko open while preparing this media. Follow progress in Downloads.",
+                              ? "You can switch apps during this download."
+                              : "Keep Kimiko open while preparing this media.",
                               systemImage: "arrow.down.circle")
                             .font(.subheadline)
+                        Button("View Downloads", action: openDownloads)
+                            .buttonStyle(DDSecondaryButtonStyle())
                     } else if !jobs.isEmpty {
                         HStack { ProgressView(); Text("Saving to Photos…") }.font(.subheadline)
                     }
@@ -235,6 +236,9 @@ private struct AddLinkView: View {
         }
         .background(DDTheme.background)
         .foregroundStyle(DDTheme.text)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if candidates.contains(where: \.isDownloadable) { downloadActions }
+        }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Kimiko’s Downloader")
         .navigationBarTitleDisplayMode(.inline)
@@ -282,14 +286,16 @@ private struct AddLinkView: View {
                     .background(DDTheme.inset, in: RoundedRectangle(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(DDTheme.line) }
                     .accessibilityLabel("Media or webpage HTTPS link")
+                    .accessibilityIdentifier("MainMediaLink")
                     .onSubmit { downloadLink() }
                 if candidates.isEmpty {
                     Button(action: downloadLink) {
                         let isTrack = (try? MediaDiscovery.inputURL(link)).map(SoundCloudTrack.accepts) == true
-                        Label(isTrack ? "Open SoundCloud Track" : "Save to Photos", systemImage: isTrack ? "waveform" : "arrow.down.to.line")
+                        Label(isTrack ? "Open SoundCloud Track" : "Find Media", systemImage: isTrack ? "waveform" : "magnifyingglass")
                     }
                     .buttonStyle(DDPrimaryButtonStyle())
                     .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isInspecting || isPasting)
+                    .accessibilityIdentifier("MainFindMedia")
                 }
 
             }
@@ -297,34 +303,42 @@ private struct AddLinkView: View {
     }
 
     private var results: some View {
-        let selected = selectedCandidates
-        let allGIF = !selected.isEmpty && selected.allSatisfy(\.savesAsGIFByDefault)
-        let allVideo = !selected.isEmpty && selected.allSatisfy(\.canConvertToGIF)
-        let title: String
-        if selected.isEmpty { title = "Choose a file above" }
-        else if selected.count == 1 { title = allVideo && !allGIF ? "Video" : selected[0].defaultSaveTitle }
-        else { title = allGIF ? "Save GIFs" : allVideo ? "Video" : "Save \(selected.count) to Photos" }
-        return VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 10) {
             CandidateSelectionList(candidates: candidates, selectedIDs: $selectedIDs)
-            if requiresVideoChoice && selected.isEmpty {
+            if requiresVideoChoice && selectedCandidates.isEmpty {
                 Text("Choose the clip you want. The page may list more than one.")
                     .font(.caption)
                     .foregroundStyle(DDTheme.muted)
             }
-            Button { queueCandidates(selected) } label: { Label(title, systemImage: "arrow.down.to.line") }
-                .buttonStyle(DDPrimaryButtonStyle())
-                .disabled(selected.isEmpty)
-            if selected.contains(where: \.canConvertToGIF), selected.allSatisfy(\.canSaveAsGIF) {
-                Button(allGIF ? (allVideo ? "Video" : "Save originals") : "GIF") {
-                    queueCandidates(selected, asGIF: !allGIF)
-                }.buttonStyle(DDSecondaryButtonStyle())
-            }
-            if allVideo {
-                Button("Video + GIF") { queueCandidates(selected, asGIF: true, withOriginalVideo: true) }
-                    .buttonStyle(DDSecondaryButtonStyle())
-            }
-
         }
+    }
+
+    private var downloadActions: some View {
+        let selected = selectedCandidates
+        let allGIF = selected.allSatisfy(\.savesAsGIFByDefault)
+        let allVideo = !selected.isEmpty && selected.allSatisfy(\.canConvertToGIF)
+        let canChooseGIF = selected.contains(where: \.canConvertToGIF) && selected.allSatisfy(\.canSaveAsGIF)
+        return VStack(spacing: 8) {
+            DownloadSelectionButton(selection: selected, savesAsGIF: allGIF) { queueCandidates(selected) }
+            if canChooseGIF || allVideo {
+                HStack(spacing: 8) {
+                    if canChooseGIF {
+                        Button(allGIF ? (allVideo ? "Video" : "Save originals") : "GIF") {
+                            queueCandidates(selected, asGIF: !allGIF)
+                        }.buttonStyle(DDSecondaryButtonStyle())
+                    }
+                    if allVideo {
+                        Button("Video + GIF") { queueCandidates(selected, asGIF: true, withOriginalVideo: true) }
+                            .buttonStyle(DDSecondaryButtonStyle())
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity)
+        .background(DDTheme.background)
     }
 
     private var noSources: some View {

@@ -314,20 +314,6 @@ private struct BrowserMediaResults: View {
                                 message: "X delivers an MP4. After downloading, save the original to Photos or convert it into an animated GIF with reduced colors."
                             )
                         }
-                        if model.candidates.contains(where: { $0.isDownloadable }) {
-                            Button(action: { addSelected() }) {
-                                HStack(spacing: 10) {
-                                    if isAdding { ProgressView().tint(DDTheme.background) }
-                                    else { Image(systemName: "arrow.down.to.line") }
-                                    Text(isAdding ? "Adding files…" : (selected.isEmpty ? "Choose a file above" : (selected.count == 1 ? "Save to Photos" : "Save \(selected.count) to Photos")))
-                                }
-                            }
-                            .buttonStyle(DDPrimaryButtonStyle())
-                            .disabled(selected.isEmpty || isAdding)
-                        }
-                    }
-                    if selected.count == 1, selected.first?.canConvertToGIF == true {
-                        Button("Save as animated GIF") { addSelected(asGIF: true) }.buttonStyle(DDSecondaryButtonStyle())
                     }
                     if model.isXScan && (model.candidates.isEmpty || model.candidates.allSatisfy { !$0.isDownloadable }) {
                         Button { showSafariHelp = true } label: {
@@ -349,6 +335,23 @@ private struct BrowserMediaResults: View {
             }
             .background(DDTheme.background)
             .foregroundStyle(DDTheme.text)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if model.candidates.contains(where: \.isDownloadable) {
+                    VStack(spacing: 8) {
+                        DownloadSelectionButton(selection: selected, isSubmitting: isAdding) { addSelected() }
+                        if selected.count == 1, selected.first?.canConvertToGIF == true {
+                            Button("Save as animated GIF") { addSelected(asGIF: true) }
+                                .buttonStyle(DDSecondaryButtonStyle())
+                                .disabled(isAdding)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
+                    .background(DDTheme.background)
+                }
+            }
             .navigationTitle(model.isReelScan ? "Video sources" : (model.isXScan ? "Media from this post" : "Media on this page"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(DDTheme.background, for: .navigationBar)
@@ -726,7 +729,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         }
         errorMessage = nil
         if isXScan, candidates.contains(where: HLSDownloadPolicy.canDownload) {
-            scanDescription = "Found this post’s video. Select Save to Photos and follow its progress in Downloads."
+            scanDescription = "Found this post’s video. Choose it below and follow its progress in Downloads."
         }
         showCandidates = true
     }

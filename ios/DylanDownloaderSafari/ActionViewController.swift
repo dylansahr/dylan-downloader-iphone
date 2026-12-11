@@ -300,11 +300,16 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         batchButton.configuration?.image = UIImage(systemName: "square.and.arrow.down.on.square")
         batchButton.accessibilityIdentifier = "SafariSaveAll"
         batchButton.addTarget(self, action: #selector(batchTapped), for: .touchUpInside)
-        copyBackgroundLinkButton.configuration = gifConfiguration
-        copyBackgroundLinkButton.configuration?.title = "Copy link for background download"
-        copyBackgroundLinkButton.configuration?.titleLineBreakMode = .byWordWrapping
-        copyBackgroundLinkButton.configuration?.image = UIImage(systemName: "link")
+        var backgroundLinkConfiguration = UIButton.Configuration.tinted()
+        backgroundLinkConfiguration.baseForegroundColor = mint
+        backgroundLinkConfiguration.title = "Copy Link for Background Download"
+        backgroundLinkConfiguration.titleLineBreakMode = .byWordWrapping
+        backgroundLinkConfiguration.image = UIImage(systemName: "arrow.down.circle")
+        backgroundLinkConfiguration.imagePadding = 10
+        backgroundLinkConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
+        copyBackgroundLinkButton.configuration = backgroundLinkConfiguration
         copyBackgroundLinkButton.accessibilityIdentifier = "SafariCopyBackgroundLink"
+        copyBackgroundLinkButton.accessibilityHint = "Copies the link to continue in the Kimiko’s Downloader app."
         copyBackgroundLinkButton.addTarget(self, action: #selector(copyBackgroundLinkTapped), for: .touchUpInside)
         var closeConfiguration = UIButton.Configuration.plain()
         closeConfiguration.baseForegroundColor = mint
@@ -895,7 +900,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         batchButton.isHidden = !((stage == .choices || stage == .failed) && remaining.count > 1)
         batchButton.isEnabled = !working && !remaining.isEmpty
         batchButton.configuration?.title = "Save all \(remaining.count) to Photos"
-        copyBackgroundLinkButton.isHidden = backgroundPostLink == nil
+        copyBackgroundLinkButton.isHidden = backgroundDownloadLink == nil
         choices.isHidden = !(stage == .choices || stage == .empty || stage == .failed)
         recoveryLabel.isHidden = usesSiteSpecificVideoLookup || (stage != .empty && stage != .failed)
             || (!receivedLink && sharedPostURL == nil && sharedArtworkURL == nil)
@@ -971,17 +976,19 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         }
     }
 
-    private var backgroundPostLink: URL? {
-        guard stage == .choices || stage == .failed || stage == .empty,
-              let sharedPostURL, XPostDiscovery.isPostURL(sharedPostURL),
-              var link = URLComponents(url: sharedPostURL, resolvingAgainstBaseURL: false) else { return nil }
+    private var backgroundDownloadLink: URL? {
+        guard stage == .loading || stage == .choices || stage == .failed || stage == .empty || stage == .downloading,
+              let url = sharedPostURL ?? sharedArtworkURL ?? inputURL,
+              let safeURL = try? SharedLinkDiscovery.sharedURL(from: url.absoluteString) else { return nil }
+        guard XPostDiscovery.isPostURL(safeURL),
+              var link = URLComponents(url: safeURL, resolvingAgainstBaseURL: false) else { return safeURL }
         link.query = nil
         link.fragment = nil
         return link.url
     }
 
     @objc private func copyBackgroundLinkTapped() {
-        guard !hasFinished, let link = backgroundPostLink else { return }
+        guard !hasFinished, presentedViewController == nil, let link = backgroundDownloadLink else { return }
         #if DYLAN_SHARE_RUNTIME_TESTS
         if let copy = fixtureCopyBackgroundLink {
             copy(link)
@@ -989,10 +996,15 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         }
         #endif
         UIPasteboard.general.setItems([[UTType.url.identifier: link as NSURL]], options: [.localOnly: true])
-        let instructions = UIAlertController(title: "X post link copied",
-            message: "Open Kimiko’s Downloader, tap Paste, then choose the video to download. Downloads shows whether you can switch apps.",
+        let isTransferring = stage == .downloading
+        let nextSteps = "Open Kimiko’s Downloader and tap Paste, then Find Media. Choose what to save and tap Download in Background when available."
+        let instructions = UIAlertController(title: "Link copied",
+            message: isTransferring ? "Closing this sheet stops this transfer. " + nextSteps : nextSteps,
             preferredStyle: .alert)
-        instructions.addAction(UIAlertAction(title: "Done", style: .default) { [weak self] _ in self?.finishExtension() })
+        if isTransferring {
+            instructions.addAction(UIAlertAction(title: "Keep Downloading Here", style: .cancel))
+        }
+        instructions.addAction(UIAlertAction(title: "Close Share", style: .default) { [weak self] _ in self?.finishExtension() })
         present(instructions, animated: true)
     }
 

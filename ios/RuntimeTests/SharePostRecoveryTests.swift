@@ -120,7 +120,7 @@ final class SharePostRecoveryTests: XCTestCase {
     private let recoveryTitle = "Open X in Kimiko"
 
     @MainActor
-    func testCopyForBackgroundDownloadHandsOffOnlyTheXPostLink() async throws {
+    func testCopyForBackgroundDownloadOffersTheOriginalLinkForAllMedia() async throws {
         let controller = makeController(browserFixture: SharePostRecoveryBrowserFixture())
         controller.fixtureSharedLinkLookup = { url in
             PageMediaResult(pageURL: url, candidates: [
@@ -133,10 +133,37 @@ final class SharePostRecoveryTests: XCTestCase {
         controller.loadViewIfNeeded()
         let copyButton = try button("SafariCopyBackgroundLink", in: controller.view)
         try await waitUntil { !copyButton.isHidden }
+        XCTAssertEqual(copyButton.configuration?.title, "Copy Link for Background Download")
         copyButton.sendActions(for: .touchUpInside)
         XCTAssertEqual(copied.map(\.absoluteString), ["https://x.com/fixture/status/2116279269261500626"])
         XCTAssertTrue(controller.fixtureSavedPhotoIdentifiers.isEmpty)
-        report("share-x-background-link", ["postLinkCopied": true, "trackingQueryRemoved": true, "shareDidNotSave": true])
+
+        let cases: [(String, MediaKind)] = [("picture.jpg", .image), ("animation.gif", .image), ("video.mp4", .video)]
+        for (filename, kind) in cases {
+            let source = try XCTUnwrap(URL(string: "https://media.example.test/\(filename)?signature=original%2Bvalue"))
+            let item = NSExtensionItem()
+            item.attachments = [NSItemProvider(item: source as NSURL, typeIdentifier: UTType.url.identifier)]
+            let generic = ActionViewController()
+            generic.fixtureSharedItems = [item]
+            generic.fixturePreviewLoader = { _ in nil }
+            generic.fixtureSizeLookup = { _ in nil }
+            generic.fixtureSharedLinkLookup = { url in
+                PageMediaResult(pageURL: url, candidates: [
+                    MediaCandidate(url: url, title: filename, kind: kind)
+                ], mode: .generic, explanation: "", capped: false)
+            }
+            var shared: URL?
+            generic.fixtureCopyBackgroundLink = { shared = $0 }
+            generic.loadViewIfNeeded()
+            let handoff = try button("SafariCopyBackgroundLink", in: generic.view)
+            try await waitUntil { !handoff.isHidden && (try? self.button("SafariMediaChoice0", in: generic.view)) != nil }
+            XCTAssertTrue(handoff.isEnabled)
+            handoff.sendActions(for: .touchUpInside)
+            XCTAssertEqual(shared?.absoluteString, source.absoluteString)
+            XCTAssertTrue(generic.fixtureSavedPhotoIdentifiers.isEmpty)
+        }
+        report("share-x-background-link", ["postLinkCopied": true, "trackingQueryRemoved": true, "shareDidNotSave": true,
+            "directPhotoLinkVisible": true, "directGIFLinkVisible": true, "directVideoLinkVisible": true])
     }
 
     @MainActor

@@ -162,6 +162,8 @@ final class ShareTransferRecoveryTests: XCTestCase {
         let fixture = try ShareTransferFixture(responses: [.stall(started, stopped)])
         defer { fixture.cleanup() }
         var controller: ActionViewController? = fixture.controller()
+        var copied: URL?
+        controller?.fixtureCopyBackgroundLink = { copied = $0 }
         weak var released = controller
         controller?.loadViewIfNeeded()
         let view = try XCTUnwrap(controller?.view)
@@ -174,6 +176,10 @@ final class ShareTransferRecoveryTests: XCTestCase {
         XCTAssertTrue(primary.isEnabled)
         primary.sendActions(for: .touchUpInside)
         await fulfillment(of: [started], timeout: 5)
+        let handoff = try button("SafariCopyBackgroundLink", in: view)
+        XCTAssertFalse(handoff.isHidden)
+        handoff.sendActions(for: .touchUpInside)
+        XCTAssertEqual(copied?.absoluteString, "https://example.test/watch")
         let close = try button("SafariDownloadClose", in: view)
         close.sendActions(for: .touchUpInside)
         await fulfillment(of: [stopped], timeout: 5)

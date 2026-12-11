@@ -67,10 +67,10 @@ struct SafariDownloadHelp: View {
                 VStack(alignment: .leading, spacing: 20) {
                     DDInfoNote(icon: "1.circle", title: "Share or paste a link",
                         message: "Open the individual picture, video or post. Choose Kimiko’s Downloader in Share, or paste its link on Add link.")
-                    DDInfoNote(icon: "2.circle", title: "Choose what to save",
-                        message: "Choose Video, GIF or Photo. More includes Video + GIF, saved as two separate items.")
-                    DDInfoNote(icon: "3.circle", title: "Wait for Photos",
-                        message: "Allow adding to Photos when asked. The Share window closes after saving succeeds. The main app stays on Add link.")
+                    DDInfoNote(icon: "arrow.down.circle", title: "Download in Background",
+                        message: "In the main app, tap Find Media, select the pictures, videos or GIFs, and tap Download in Background when available. From Share, tap Copy Link for Background Download first.")
+                    DDInfoNote(icon: "photo.on.rectangle", title: "Save to Photos",
+                        message: "Allow Kimiko to add to Photos when asked. Check Downloads for progress and whether you can switch apps.")
                     DisclosureGroup("Help and supported formats") {
                         VStack(alignment: .leading, spacing: 16) {
                             DDInfoNote(icon: installation == .included ? "checkmark.circle" : "exclamationmark.circle",
@@ -91,7 +91,7 @@ struct SafariDownloadHelp: View {
                         .font(.footnote)
                         .padding(.top, 12)
                     }
-                    Text("Kimiko’s Downloader \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                    Text("Kimiko’s Downloader \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
                         .font(.caption).foregroundStyle(DDTheme.muted)
                 }
                 .padding(24)

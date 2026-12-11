@@ -63,6 +63,40 @@ struct DDSecondaryButtonStyle: ButtonStyle {
     }
 }
 
+@MainActor
+struct DownloadSelectionButton: View {
+    @EnvironmentObject private var downloads: DownloadStore
+    let selection: [MediaCandidate]
+    var isSubmitting = false
+    var savesAsGIF = false
+    let action: () -> Void
+
+    private var title: String {
+        if isSubmitting { return "Adding to Downloads…" }
+        if selection.isEmpty { return "Choose media to download" }
+        return downloads.offersBackgroundDownload(for: selection) ? "Download in Background" : "Download with Kimiko Open"
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                if isSubmitting { ProgressView().tint(DDTheme.background) }
+                else { Image(systemName: "arrow.down.to.line") }
+                VStack(spacing: 3) {
+                    Text(title)
+                    if !selection.isEmpty && savesAsGIF {
+                        Text("Save to Photos as GIF").font(.caption)
+                    }
+                }
+            }
+            .multilineTextAlignment(.center)
+        }
+        .buttonStyle(DDPrimaryButtonStyle())
+        .disabled(selection.isEmpty || isSubmitting)
+        .accessibilityIdentifier("DownloadSelection")
+    }
+}
+
 struct DDInfoNote: View {
     let icon: String
     let title: String

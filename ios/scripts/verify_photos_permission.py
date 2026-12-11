@@ -30,6 +30,7 @@ def validate(directory):
     expected = {
         "fixtureOnly": True, "success": True, "identityVerified": True,
         "bundleIdentifier": "app.dylan.downloader", "readWriteStatus": 3, "addOnlyStatus": 3,
+        "backgroundDownloadButtonVisible": True,
         "authorizationMethod": "public-PhotoKit-system-permission-ui",
     }
     for key, value in expected.items():

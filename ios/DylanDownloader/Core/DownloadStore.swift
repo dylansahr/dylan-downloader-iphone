@@ -119,6 +119,12 @@ final class DownloadStore: ObservableObject {
         !item.candidate.needsMediaAssembly || backgroundVideoIDs.contains(item.id)
     }
 
+    func offersBackgroundDownload(for selection: [MediaCandidate]) -> Bool {
+        !selection.isEmpty && selection.allSatisfy { candidate in
+            !candidate.needsMediaAssembly || backgroundVideoIdentifierPrefix(for: candidate) != nil
+        }
+    }
+
     func resumePendingWork() {
         pump()
         resumePhotosSaves()
@@ -394,13 +400,18 @@ final class DownloadStore: ObservableObject {
         }
     }
 
+    private func backgroundVideoIdentifierPrefix(for candidate: MediaCandidate) -> String? {
+        guard #available(iOS 26.0, *), HLSDownloadPolicy.source(for: candidate) == .x,
+              candidate.canAssembleVideo, let bundleID = Bundle.main.bundleIdentifier else { return nil }
+        let prefix = bundleID + ".video-download."
+        let permitted = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
+        return permitted.contains { $0.hasSuffix(".*") && prefix.hasPrefix(String($0.dropLast())) } ? prefix : nil
+    }
+
     private func requestBackgroundVideo(for item: DownloadItem) {
         guard #available(iOS 26.0, *), usesSystemDownloads, UIApplication.shared.applicationState == .active,
-              HLSDownloadPolicy.source(for: item.candidate) == .x, item.candidate.canAssembleVideo,
-              let bundleID = Bundle.main.bundleIdentifier else { return }
-        let identifier = bundleID + ".video-download." + UUID().uuidString
-        let permitted = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
-        guard permitted.contains(where: { $0.hasSuffix(".*") && identifier.hasPrefix(String($0.dropLast())) }) else { return }
+              let prefix = backgroundVideoIdentifierPrefix(for: item.candidate) else { return }
+        let identifier = prefix + UUID().uuidString
         let scheduler = BGTaskScheduler.shared
         guard scheduler.register(forTaskWithIdentifier: identifier, using: .main, launchHandler: { [weak self] task in
             MainActor.assumeIsolated {

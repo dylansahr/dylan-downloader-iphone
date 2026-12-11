@@ -86,7 +86,15 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         }
         let remote = URL(string: "https://media.example.test/main-tabs-" + UUID().uuidString + ".png")!
         HLSFixtureURLProtocol.register(.data(png, status: 200, headers: ["Content-Type": "image/png"]), for: remote)
-        store.enqueue(MediaCandidate(url: remote, title: "Fixture picture", kind: .image))
+        let photo = MediaCandidate(url: remote, title: "Fixture picture", kind: .image)
+        let gif = MediaCandidate(url: remote.deletingPathExtension().appendingPathExtension("gif"), title: "Fixture GIF", kind: .image)
+        let video = MediaCandidate(url: remote.deletingPathExtension().appendingPathExtension("mp4"), title: "Fixture video", kind: .video)
+        XCTAssertTrue(store.offersBackgroundDownload(for: [photo]))
+        XCTAssertTrue(store.offersBackgroundDownload(for: [gif]))
+        XCTAssertTrue(store.offersBackgroundDownload(for: [video]))
+        XCTAssertTrue(store.offersBackgroundDownload(for: [photo, video, gif]))
+        XCTAssertFalse(store.offersBackgroundDownload(for: []))
+        store.enqueue(photo)
         while store.items.first?.savedToPhotos != true, store.items.first?.status != .failed, Date() < deadline {
             store.resumePhotosSaves()
             try await Task.sleep(nanoseconds: 20_000_000)
