@@ -150,11 +150,11 @@
     "scripts/prepare-audio-codecs.sh": "43ddc6565a23a65d3d672b2357429b9e1768828780faf39e8bfc600586190b45",
     "scripts/render_icon_previews.py": "8be5e046c3b215ffc92bf9eedab0c2b745b3f9c5f5aa3bc8a56f7bd3572234d3",
     "scripts/source_manifest.py": "4cca14b40eee030e32069a7a8f0fb167d18c09328ba36eee18eb72684fef80fe",
-    "scripts/test-browser-runtime.sh": "0b786b3aa5e5796c70b711ee49a869e0d94d9de19bc07bdb2198ae9064e4f5a1",
+    "scripts/test-browser-runtime.sh": "ea0c0c4c00cf372196292cd38b2d873081853f29ee6f4815c04c4714d0c3994f",
     "scripts/validate_project.py": "a4cdfa596698b5abfcc10c5518bfc65b1d8cd55323eab66b9a3fa4ec1624c7d2",
     "scripts/verify.sh": "1a7fe0937ae144dcc33a2db4ee682c05c89904cdcccaf6294b3a33091aa611a3",
     "scripts/verify_photos_permission.py": "8244663f3f5c4860041a16c821a089820b7d8b85ffbb3911a5c60916c5e753f7",
     "scripts/write_build_record.py": "7252321a916a1ca3a7a10702028ebba05dd00b64c72e86da2ebcf51cebd15732"
   },
-  "sourceTreeSHA256": "72618c365ef81a98acb98b80a056c0fc0d8cd6a40fa706f99c477d0dcf38cc02"
+  "sourceTreeSHA256": "0bcf4ff7f692900c0e61ad3e74da21a18e2bf5f0a4bc2a05509098f61370ddf0"
 }

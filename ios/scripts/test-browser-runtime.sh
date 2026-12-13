@@ -101,13 +101,26 @@ PYCLEANUP
 }
 trap cleanup EXIT
 printf '%s\n' "$simulator_id" > "$output_dir/disposable-simulator-id.txt"
-python3 - "$simulator_id" "$output_dir/simulator-boot.log" <<'PY'
+boot_disposable_simulator() {
+  python3 - "$simulator_id" "$1" "${2:-}" <<'PY'
 from pathlib import Path
 import subprocess
 import sys
 
-simulator, log_name = sys.argv[1:]
+simulator, log_name, restart = sys.argv[1:]
 log = Path(log_name)
+
+def shutdown():
+    try:
+        subprocess.run(['xcrun', 'simctl', 'shutdown', simulator], check=True, timeout=90)
+    except subprocess.TimeoutExpired:
+        raise SystemExit('Stopping the disposable simulator exceeded 90 seconds.') from None
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f'Stopping the disposable simulator failed with status {error.returncode}.') from None
+
+if restart == 'restart':
+    shutdown()
+
 # First boot on a hosted runner can take longer because iOS migrates its data.
 for attempt, timeout in enumerate((420, 240), start=1):
     attempt_log = log.with_name(log.stem + '-attempt-' + str(attempt) + log.suffix)
@@ -130,13 +143,10 @@ for attempt, timeout in enumerate((420, 240), start=1):
     if attempt == 2:
         raise SystemExit('The disposable simulator did not boot cleanly after one restart; refusing to run fixtures.')
     print('Restarting the disposable simulator after its failed first boot.', flush=True)
-    try:
-        subprocess.run(['xcrun', 'simctl', 'shutdown', simulator], check=True, timeout=90)
-    except subprocess.TimeoutExpired:
-        raise SystemExit('Stopping the disposable simulator exceeded 90 seconds.') from None
-    except subprocess.CalledProcessError as error:
-        raise SystemExit(f'Stopping the disposable simulator failed with status {error.returncode}.') from None
+    shutdown()
 PY
+}
+boot_disposable_simulator "$output_dir/simulator-boot.log"
 
 # Each attempt owns its output directory and keeps its evidence on failure.
 result_bundle="$output_dir/BrowserRuntime-$(date -u +%Y%m%dT%H%M%SZ).xcresult"
@@ -248,15 +258,16 @@ PYPERMISSION
     set +e
     xcodebuild "${build_arguments[@]}" -scheme PhotosPermissionUITests \
       -resultBundlePath "$preparation_result" \
-      -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
-      -maximum-test-execution-time-allowance 150 test-without-building \
+      -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
+      -maximum-test-execution-time-allowance 300 test-without-building \
       2>&1 | tee "$preparation_log"
     preparation_status=${PIPESTATUS[0]}
     set -e
     if [[ "$attempt" -eq 1 && "$preparation_status" -eq 65 ]] &&
-        grep -Fq 'The Photos authorization UI did not resolve within its ' "$preparation_log"; then
+        grep -Eq 'The Photos authorization UI did not resolve within its |testGrantFullPhotosAccessForDisposableFixture.*exceeded execution time allowance' "$preparation_log"; then
       mv "$preparation_log" "$output_dir/xcodebuild-photos-permission-attempt-1.log"
-      printf '%s\n' 'Retrying the timed-out simulator Photos permission test once.'
+      printf '%s\n' 'Restarting the disposable simulator and retrying Photos permission preparation once.'
+      boot_disposable_simulator "$output_dir/simulator-boot-photos-retry.log" restart
       continue
     fi
     break
