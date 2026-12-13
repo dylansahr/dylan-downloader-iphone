@@ -68,7 +68,7 @@ struct SafariDownloadHelp: View {
                     DDInfoNote(icon: "1.circle", title: "Share or paste a link",
                         message: "Open the individual picture, video or post. Choose Kimiko’s Downloader in Share, or paste its link on Add link.")
                     DDInfoNote(icon: "arrow.down.circle", title: "Download in Background",
-                        message: "In the main app, tap Find Media, select the pictures, videos or GIFs, and tap Download in Background when available. From Share, tap Copy Link for Background Download first.")
+                        message: "In the Share sheet, select a file and tap Download in Background when available. Copy Link for Background Download lets you continue from Add link if the file needs the app.")
                     DDInfoNote(icon: "photo.on.rectangle", title: "Save to Photos",
                         message: "Allow Kimiko to add to Photos when asked. Check Downloads for progress and whether you can switch apps.")
                     DisclosureGroup("Help and supported formats") {

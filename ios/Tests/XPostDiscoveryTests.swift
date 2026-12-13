@@ -25,6 +25,11 @@ final class XPostDiscoveryTests: XCTestCase {
         for value in accepted {
             XCTAssertEqual(XPostDiscovery.postID(for: URL(string: value)!), postID, value)
         }
+        for attachment in ["video/1", "photo/2/"] {
+            let viewer = URL(string: "https://x.com/example/status/\(postID)/\(attachment)?s=46#viewer")!
+            XCTAssertEqual(XPostDiscovery.browserPostURL(for: viewer), URL(string: accepted[0] + "?s=46#viewer"))
+        }
+        XCTAssertEqual(XPostDiscovery.browserPostURL(for: post), post)
     }
 
     func testOnlyRecognizedSecurePostLinksAreResolved() {
@@ -46,6 +51,7 @@ final class XPostDiscoveryTests: XCTestCase {
         for value in rejected {
             guard let url = URL(string: value) else { continue }
             XCTAssertNil(XPostDiscovery.postID(for: url), value)
+            XCTAssertNil(XPostDiscovery.browserPostURL(for: url), value)
         }
     }
 

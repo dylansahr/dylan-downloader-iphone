@@ -8,6 +8,63 @@ import UniformTypeIdentifiers
 /// this does not claim that iOS's physical Share-sheet visibility was tested.
 final class ShareTransferRecoveryTests: XCTestCase {
     @MainActor
+    func testShareQueuesAnOriginalAndClosesBeforeItFinishes() async throws {
+        let response = SharePhotoResponseGate()
+        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { drawing in
+            UIColor.red.setFill()
+            drawing.cgContext.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }.pngData())
+        let fixture = try ShareTransferFixture(responses: [.heldPhoto(png, gate: response)], isPhoto: true)
+        defer { fixture.cleanup() }
+        defer { response.release() }
+        let inbox = try ShareDownloadInbox(group: "fixture", container: fixture.directory)
+        let controller = fixture.controller()
+        let ending = ShareRequestEndingContext()
+        controller.fixtureEndingContext = ending
+        controller.fixtureQueueBackground = { candidates in
+            XCTAssertEqual(candidates.map(\.url), [fixture.url])
+            try inbox.enqueue(candidates, configuration: fixture.configuration())
+        }
+
+        controller.loadViewIfNeeded()
+        let background = try button("SafariDownloadInBackground", in: controller.view)
+        try await waitUntil { !background.isHidden && background.isEnabled }
+        XCTAssertTrue(try button("SafariCopyBackgroundLink", in: controller.view).isHidden)
+        background.sendActions(for: .touchUpInside)
+        try await waitUntil { fixture.requestCount == 1 && ending.completions == 1 }
+        let batch = try XCTUnwrap(inbox.batches().first)
+        let active = try XCTUnwrap(batch.disk.load().first)
+        XCTAssertEqual(active.status, .downloading)
+        XCTAssertNil(active.downloadedAt)
+        XCTAssertTrue(fixture.credentialFree)
+
+        let releasedAt = Date()
+        response.release()
+        try await waitUntil { (try? batch.disk.load().first?.status) == .completed }
+        let saved = try XCTUnwrap(batch.disk.load().first)
+        let downloadedAt = try XCTUnwrap(saved.downloadedAt)
+        XCTAssertGreaterThanOrEqual(downloadedAt, releasedAt)
+        XCTAssertEqual(saved.autoSaveToPhotos, true)
+
+        let privateDirectory = fixture.directory.appendingPathComponent("PrivateQueue")
+        let store = DownloadStore.fixtureStore(directory: privateDirectory, configuration: .ephemeral, shareInbox: inbox)
+        defer { store.fixtureClose() }
+        store.resumePendingWork()
+        store.resumePendingWork()
+        XCTAssertEqual(ending.completions, 1)
+        XCTAssertEqual(store.items.map(\.id), [active.id])
+        let imported = try XCTUnwrap(store.items.first)
+        XCTAssertEqual(imported.downloadedAt, downloadedAt)
+        let privateFile = try XCTUnwrap(store.fileURL(for: imported))
+        XCTAssertEqual(try Data(contentsOf: privateFile), png)
+        XCTAssertTrue(inbox.batches().isEmpty)
+        XCTAssertEqual(store.pendingShareDownloads, 0)
+        report("share-direct-background-download", ["closedBeforeResponse": true,
+            "originalBytesPreserved": true, "downloadTimePreserved": true,
+            "importedOnce": true, "credentialFree": true, "physicalDeviceTested": false])
+    }
+
+    @MainActor
     func testAutoCloseWaitsForSaveSuccessAndLeavesFailuresOpenForRetry() async throws {
         let fixture = try ShareTransferFixture(responses: [.reply(200)])
         defer { fixture.cleanup() }
@@ -555,7 +612,7 @@ private final class ShareTransferFixture: @unchecked Sendable {
     func controller() -> ActionViewController {
         let payload: [String: Any] = ["version": 1, "pageURL": "https://example.test/watch",
             "title": "Synthetic Share recovery", "mode": "generic", "capped": false,
-            "items": [["url": url.absoluteString, "kind": "image", "mimeType": "image/gif"]]]
+            "items": [["url": url.absoluteString, "kind": "image", "mimeType": "image/" + url.pathExtension]]]
         let provider = NSItemProvider()
         provider.registerItem(forTypeIdentifier: UTType.propertyList.identifier) { [self] completion, _, _ in
             lock.lock(); reads += 1; lock.unlock()

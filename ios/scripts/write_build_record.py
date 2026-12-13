@@ -201,6 +201,9 @@ def release_fixture_evidence(directory):
         "shared-native-text-cancellation": {"cancelled": True, "timedOut": True, "nextShareSucceeded": True},
         "share-transfer-recovery": {"failureReleased": True, "nextOriginalBytesPreserved": True,
                                     "completionCounts": [1, 1], "credentialFree": True},
+        "share-direct-background-download": {"closedBeforeResponse": True, "originalBytesPreserved": True,
+                                             "downloadTimePreserved": True, "importedOnce": True,
+                                             "credentialFree": True, "physicalDeviceTested": False},
         "share-extension-cancel": {"requestStopped": True, "temporaryFilesRemoved": True,
                                    "closedUIStayedClosed": True, "physicalShareSheetVisibilityTested": False},
         "share-extension-retry": {"freshTransferAfterFailure": True, "requestCount": 2, "inputReadCount": 1,
@@ -402,7 +405,7 @@ def main():
                          + [p for p in (native_icon_directory / "Assets").rglob("*") if p.is_file()])
     record = {
         "app": "Kimiko’s Downloader", "version": info["CFBundleShortVersionString"],
-        "build": info["CFBundleVersion"], "signed": False,
+        "build": info["CFBundleVersion"], "signed": False, "signing": "ad-hoc-app-group",
         "embeddedVideoHelper": {"bundleIdentifier": "app.dylan.downloader.video-helper", "minimumOS": "18.0", "extensionPoint": "com.apple.Safari.web-extension", "activationOnPhysicalIPhoneVerified": False},
         "embeddedAction": {"name": "Save with Kimiko", "bundleIdentifier": "app.dylan.downloader.safari-action",
                            "version": info["CFBundleShortVersionString"], "build": info["CFBundleVersion"],

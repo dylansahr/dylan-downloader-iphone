@@ -77,6 +77,19 @@ if [[ -e "$run_dir/Payload/DylanDownloader.app/embedded.mobileprovision" || -e "
   exit 1
 fi
 
+# AltStore reads capability declarations from the code signature before it
+# provisions and signs the app. Carry the group in an ad-hoc signature and
+# leave accounts, certificates and provisioning profiles out of the package.
+payload="$run_dir/Payload/DylanDownloader.app"
+entitlements="$project_root/DylanDownloader/ShareDownloads.entitlements"
+/usr/bin/codesign --force --sign - --timestamp=none "$payload/Frameworks/KimikoAudioCodecs.framework"
+/usr/bin/codesign --force --sign - --timestamp=none "$payload/PlugIns/KimikoCapture.appex"
+/usr/bin/codesign --force --sign - --timestamp=none --generate-entitlement-der \
+  --entitlements "$entitlements" "$payload/PlugIns/DylanDownloaderSafari.appex"
+/usr/bin/codesign --force --sign - --timestamp=none --generate-entitlement-der \
+  --entitlements "$entitlements" "$payload"
+/usr/bin/codesign --verify --deep --strict "$payload"
+
 ipa_name='KimikosDownloader-0.1.51-unsigned.ipa'
 COPYFILE_DISABLE=1 /usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$run_dir/Payload" "$package_dir/$ipa_name"
 python3 scripts/inspect_ipa.py "$package_dir/$ipa_name"
@@ -96,4 +109,4 @@ if destination.exists():
     raise SystemExit('The completed output directory already exists; refusing to replace it.')
 os.rename(source, destination)
 PY
-printf '\n%s\n' "Completed local build: $release_dir" "IPA: $release_dir/$ipa_name" "Evidence: $run_dir" 'This unsigned IPA still needs your existing personal signing setup. Keep the Save with Kimiko extension when installing. Opening the IPA in Safari does not install it.'
+printf '\n%s\n' "Completed local build: $release_dir" "IPA: $release_dir/$ipa_name" "Evidence: $run_dir" 'This IPA carries the shared download capability. Sign it with AltStore and keep the Save with Kimiko extension.'

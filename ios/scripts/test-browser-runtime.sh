@@ -378,7 +378,7 @@ expected = {
     'share-parallel-photo-batch', 'share-parallel-photo-cancel', 'audio-format-export', 'audio-cover-video',
     'shared-native-text-link', 'shared-native-text-precedence', 'shared-native-text-rejected',
     'shared-native-text-bounds', 'shared-native-text-cancellation',
-    'share-transfer-recovery', 'x-photo-original-transfer', 'share-extension-cancel', 'share-extension-retry', 'share-empty-close-complete', 'x-late-hls-source', 'x-poster-bound-master', 'x-resource-scope-reject', 'x-direct-source-minimal-read', 'x-container-poster-recovery', 'x-resource-failure-evidence', 'x-capture-empty-timeline', 'x-capture-hook-transparency', 'x-capture-scope-rejection', 'x-capture-bounds-navigation',
+    'share-transfer-recovery', 'share-direct-background-download', 'x-photo-original-transfer', 'share-extension-cancel', 'share-extension-retry', 'share-empty-close-complete', 'x-late-hls-source', 'x-poster-bound-master', 'x-resource-scope-reject', 'x-direct-source-minimal-read', 'x-container-poster-recovery', 'x-resource-failure-evidence', 'x-capture-empty-timeline', 'x-capture-hook-transparency', 'x-capture-scope-rejection', 'x-capture-bounds-navigation',
     'share-post-lookup-recovery', 'share-x-background-link', 'share-post-reopen', 'share-post-cancel', 'share-post-lookup-policy',
     'share-safari-page-handoff',
     'share-post-browser', 'share-post-browser-media', 'share-post-browser-ownership',

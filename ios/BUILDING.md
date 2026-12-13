@@ -23,7 +23,7 @@ Successful outputs:
 - `eas-artifacts/KimikosDownloader-0.1.51-unsigned.ipa`
 - `eas-artifacts/KimikosDownloader-0.1.51-verification.zip`
 
-The IPA is unsigned. Install/update through the user’s existing AltStore setup and retain both embedded extensions. Account sign-in and exact third-party media downloads on a physical phone remain user-device checks.
+The IPA has an ad-hoc signature that declares the shared download container for the app and the Share extension. Install or update through AltStore to provision that container and sign for the device. Retain both embedded extensions. Verify the Share sheet’s background transfer and Photos import on a physical phone after installation.
 
 ## Local configuration checks
 

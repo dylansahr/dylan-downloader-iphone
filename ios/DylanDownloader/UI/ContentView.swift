@@ -12,7 +12,7 @@ struct ContentView: View {
     private enum MainTab: Hashable { case add, downloads }
 
     private var activeCount: Int {
-        downloads.items.filter { $0.status == .queued || $0.status == .downloading }.count
+        downloads.items.filter { $0.status == .queued || $0.status == .downloading }.count + downloads.pendingShareDownloads
     }
 
     var body: some View {

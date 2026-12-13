@@ -22,6 +22,14 @@ enum XPostDiscovery {
 
     static func isPostURL(_ url: URL) -> Bool { postID(for: url) != nil }
 
+    /// Open the post itself when the X app shared its photo or video viewer.
+    static func browserPostURL(for url: URL) -> URL? {
+        guard isPostURL(url), var parts = secureParts(url) else { return nil }
+        guard let viewer = parts.path.range(of: #"/(?:video|photo)/[1-9][0-9]?/?$"#, options: .regularExpression) else { return url }
+        parts.path = String(parts.path[..<viewer.lowerBound])
+        return parts.url
+    }
+
     static func isWebsiteURL(_ url: URL) -> Bool {
         guard url.absoluteString.utf8.count <= 8_192, let parts = secureParts(url),
               let host = parts.host?.lowercased(), postHosts.contains(host) else { return false }

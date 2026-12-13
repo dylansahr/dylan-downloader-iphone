@@ -83,6 +83,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     var fixturePreviewLoader: ((URL) async -> UIImage?)?
     var fixtureChoiceThumbnailLoader: ((URL) async -> UIImage?)?
     var fixtureCopyBackgroundLink: ((URL) -> Void)?
+    var fixtureQueueBackground: (([MediaCandidate]) throws -> Void)?
     var fixtureSizeLookup: (@MainActor (MediaCandidate) async -> Int64?)?
 
     private func fixtureBytes(for candidate: MediaCandidate) async -> Int64? {
@@ -126,6 +127,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let bothSlot = UIView()
     private let batchButton = UIButton(type: .system)
     private let copyBackgroundLinkButton = UIButton(type: .system)
+    private let backgroundDownloadButton = UIButton(type: .system)
+    private lazy var shareDownloadInbox = ShareDownloadInbox.installed()
     private let closeButton = UIButton(type: .system)
     private let extraActions = UIStackView()
 
@@ -197,7 +200,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         scroll.addSubview(stack)
         extraActions.axis = .vertical
         extraActions.spacing = 4
-        for button in [batchButton, copyBackgroundLinkButton, detailsButton, diagnosticsButton, closeButton] {
+        for button in [backgroundDownloadButton, batchButton, copyBackgroundLinkButton, detailsButton, diagnosticsButton, closeButton] {
             extraActions.addArrangedSubview(button)
         }
         extraActions.isHidden = true
@@ -311,6 +314,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         copyBackgroundLinkButton.accessibilityIdentifier = "SafariCopyBackgroundLink"
         copyBackgroundLinkButton.accessibilityHint = "Copies the link to continue in the Kimiko’s Downloader app."
         copyBackgroundLinkButton.addTarget(self, action: #selector(copyBackgroundLinkTapped), for: .touchUpInside)
+        backgroundLinkConfiguration.title = "Download in Background"
+        backgroundLinkConfiguration.subtitle = "Save original files to Photos"
+        backgroundDownloadButton.configuration = backgroundLinkConfiguration
+        backgroundDownloadButton.accessibilityIdentifier = "SafariDownloadInBackground"
+        backgroundDownloadButton.addTarget(self, action: #selector(backgroundDownloadTapped), for: .touchUpInside)
         var closeConfiguration = UIButton.Configuration.plain()
         closeConfiguration.baseForegroundColor = mint
         closeConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
@@ -866,7 +874,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         case .failed: messageLabel.text = "Couldn’t finish saving. Your original has not been replaced."
         case .empty where usesSiteSpecificVideoLookup: messageLabel.text = message
         case .empty: messageLabel.text = sharedPostURL != nil
-            ? "This post needs another lookup. Open X in Kimiko to use its separate sign-in and find the media."
+            ? "Kimiko found no downloadable file for this X post. Tap Open X in Kimiko. Play the video if there is one, then tap Find media."
             : sharedArtworkURL != nil
             ? "This post needs another lookup. Open page in Kimiko, then tap Find media."
             : (result?.xVideoCount ?? 0) > 0
@@ -883,6 +891,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             primary.isEnabled = false
             batchButton.isEnabled = false
             copyBackgroundLinkButton.isEnabled = false
+            backgroundDownloadButton.isEnabled = false
             detailsButton.isEnabled = false
             diagnosticsButton.isEnabled = false
             gifButton.isEnabled = false
@@ -900,7 +909,6 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         batchButton.isHidden = !((stage == .choices || stage == .failed) && remaining.count > 1)
         batchButton.isEnabled = !working && !remaining.isEmpty
         batchButton.configuration?.title = "Save all \(remaining.count) to Photos"
-        copyBackgroundLinkButton.isHidden = backgroundDownloadLink == nil
         choices.isHidden = !(stage == .choices || stage == .empty || stage == .failed)
         recoveryLabel.isHidden = usesSiteSpecificVideoLookup || (stage != .empty && stage != .failed)
             || (!receivedLink && sharedPostURL == nil && sharedArtworkURL == nil)
@@ -922,6 +930,13 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let hasGIFChoice = selected.contains { $0.canSaveAsGIF }
         let readyGIF = stage == .ready && file != nil && selectedCandidate?.canSaveAsGIF == true
         let choosing = stage == .choices || stage == .failed
+        let backgroundAvailable = choosing && usesSharedDownloadQueue
+            && remaining.contains { index in
+                result.map { ShareDownloadInbox.supports($0.candidates[index]) } == true
+            }
+        backgroundDownloadButton.isHidden = !backgroundAvailable
+        backgroundDownloadButton.isEnabled = backgroundAvailable && !selected.isEmpty && selected.allSatisfy(ShareDownloadInbox.supports)
+        copyBackgroundLinkButton.isHidden = backgroundDownloadLink == nil || backgroundDownloadButton.isEnabled
         let automaticGIFs = !selected.isEmpty && selected.allSatisfy(\.savesAsGIFByDefault)
         let originalAlternative = offersOriginalInsteadOfGIF
         primary.isEnabled = stage == .empty || (stage == .ready && !originalVideoSavedForGIF) || (stage == .savedPhotos && !remaining.isEmpty) ||
@@ -980,11 +995,39 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         guard stage == .loading || stage == .choices || stage == .failed || stage == .empty || stage == .downloading,
               let url = sharedPostURL ?? sharedArtworkURL ?? inputURL,
               let safeURL = try? SharedLinkDiscovery.sharedURL(from: url.absoluteString) else { return nil }
-        guard XPostDiscovery.isPostURL(safeURL),
-              var link = URLComponents(url: safeURL, resolvingAgainstBaseURL: false) else { return safeURL }
+        guard let post = XPostDiscovery.browserPostURL(for: safeURL),
+              var link = URLComponents(url: post, resolvingAgainstBaseURL: false) else { return safeURL }
         link.query = nil
         link.fragment = nil
         return link.url
+    }
+
+    private var usesSharedDownloadQueue: Bool {
+        #if DYLAN_SHARE_RUNTIME_TESTS
+        fixtureQueueBackground != nil
+        #else
+        shareDownloadInbox != nil
+        #endif
+    }
+
+    @objc private func backgroundDownloadTapped() {
+        guard !hasFinished, backgroundDownloadButton.isEnabled, usesSharedDownloadQueue,
+              stage == .choices || stage == .failed else { return }
+        let selected = selectedRemainingIndices.compactMap { result?.candidates[$0] }
+        guard !selected.isEmpty, selected.allSatisfy(ShareDownloadInbox.supports) else { return }
+        do {
+            #if DYLAN_SHARE_RUNTIME_TESTS
+            if let enqueue = fixtureQueueBackground { try enqueue(selected) }
+            #else
+            guard let shareDownloadInbox else { return }
+            try shareDownloadInbox.enqueue(selected)
+            #endif
+            UIAccessibility.post(notification: .announcement, argument: "Downloading in the background")
+            finishExtension()
+        } catch {
+            show(.choices, message: "Couldn’t queue this background download. " + error.localizedDescription,
+                 error: error.localizedDescription)
+        }
     }
 
     @objc private func copyBackgroundLinkTapped() {

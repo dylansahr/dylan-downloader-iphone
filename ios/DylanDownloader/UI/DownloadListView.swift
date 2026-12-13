@@ -101,7 +101,9 @@ struct DownloadListView: View {
         }.sorted { $0.createdAt > $1.createdAt }
     }
 
-    private var activeCount: Int { downloads.items.filter { $0.status == .queued || $0.status == .downloading }.count }
+    private var activeCount: Int {
+        downloads.items.filter { $0.status == .queued || $0.status == .downloading }.count + downloads.pendingShareDownloads
+    }
     private var savedCount: Int { downloads.items.filter { $0.savedToPhotos == true }.count }
     private var hasFinished: Bool {
         downloads.items.contains { $0.status == .completed || $0.status == .failed || $0.status == .cancelled }
@@ -126,6 +128,11 @@ struct DownloadListView: View {
 
                 if let error = photoSave.errorMessage {
                     DDNotice(message: error)
+                }
+                if downloads.pendingShareDownloads > 0 {
+                    Text("\(downloads.pendingShareDownloads) pending from Share")
+                        .font(.subheadline)
+                        .foregroundStyle(DDTheme.muted)
                 }
 
                 if visibleItems.isEmpty {

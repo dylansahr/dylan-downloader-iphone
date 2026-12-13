@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check unsigned app/Action-extension bundles, arm64 binaries and resources."""
+"""Check the AltStore IPA, its ad-hoc capabilities, and bundled resources."""
 import argparse
 import json
 from pathlib import Path, PurePosixPath
@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP_PREFIX = "Payload/DylanDownloader.app/"
 EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
 CAPTURE_PREFIX = APP_PREFIX + "PlugIns/KimikoCapture.appex/"
+CODEC_PREFIX = APP_PREFIX + "Frameworks/KimikoAudioCodecs.framework/"
+SHARE_GROUP = {"com.apple.security.application-groups": ["group.app.dylan.downloader.share-downloads"]}
 VERSION = "0.1.51"
 BUILD = "61"
 
@@ -20,6 +22,47 @@ BUILD = "61"
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def validate_ad_hoc_signature(executable, entitlements):
+    """Verify the Mach-O carries only the entitlements AltStore needs to provision."""
+    require(len(executable) >= 32, "Missing executable header")
+    command_count, command_size = struct.unpack_from("<II", executable, 16)
+    require(command_count <= 4096 and 32 + command_size <= len(executable), "Invalid Mach-O command bounds")
+    offset = 32
+    location = None
+    for _ in range(command_count):
+        require(offset + 8 <= 32 + command_size, "Truncated Mach-O command")
+        command, size = struct.unpack_from("<II", executable, offset)
+        require(size >= 8 and offset + size <= 32 + command_size, "Invalid Mach-O command")
+        if command == 0x1D:
+            require(location is None and size == 16, "Invalid code-signature command")
+            location = struct.unpack_from("<II", executable, offset + 8)
+        offset += size
+    require(location is not None, "An ad-hoc signature is required for AltStore")
+    start, length = location
+    signature = executable[start:start + length]
+    require(len(signature) == length and length >= 12, "Missing code-signature data")
+    magic, used, count = struct.unpack_from(">III", signature)
+    require(magic == 0xFADE0CC0 and 12 + count * 8 <= used <= length, "Invalid embedded code signature")
+    slots = {}
+    for index in range(count):
+        slot, position = struct.unpack_from(">II", signature, 12 + index * 8)
+        require(slot not in slots and 12 + count * 8 <= position <= used - 8, "Invalid code-signature slot")
+        tag, size = struct.unpack_from(">II", signature, position)
+        require(size >= 8 and position + size <= used, "Invalid code-signature blob")
+        slots[slot] = (tag, signature[position + 8:position + size])
+    code_tag, directory = slots.get(0, (0, b""))
+    require(code_tag == 0xFADE0C02 and len(directory) >= 8
+            and struct.unpack_from(">I", directory, 4)[0] & 0x2, "Expected ad-hoc code signing")
+    require(not slots.get(0x10000, (0, b""))[1], "A certificate signature must not be packaged")
+    if entitlements:
+        tag, declared = slots.get(5, (0, b""))
+        require(tag == 0xFADE7171 and plistlib.loads(declared) == entitlements,
+                "The app-group entitlement differs from the reviewed declaration")
+        require(slots.get(7, (0, b""))[0] == 0xFADE7172, "The app group needs DER entitlements")
+    else:
+        require(5 not in slots and 7 not in slots, "Unexpected nested bundle entitlements")
 
 
 def validate_bundle(archive, prefix, identifier, executable, package_type, helper=False):
@@ -62,9 +105,14 @@ def validate(path):
             require(not part.is_absolute() and not {".", ".."}.intersection(name.split("/")) and "\\" not in name,
                     "Unsafe archive path")
             require(name == "Payload/" or name.startswith(APP_PREFIX), "IPA must contain only the expected app in Payload/")
-            require(not stat.S_ISLNK(entry.external_attr >> 16), "Symlinks are not allowed in this unsigned IPA")
-            require(not name.endswith("embedded.mobileprovision") and "/_CodeSignature/" not in name,
-                    "Expected unsigned bundles without provisioning profiles")
+            require(not stat.S_ISLNK(entry.external_attr >> 16), "Symlinks are not allowed in this IPA")
+            require(not name.endswith(("embedded.mobileprovision", "embedded.provisionprofile")),
+                    "An account provisioning profile must not be packaged")
+            if "/_CodeSignature/" in name:
+                allowed = {bundle + "_CodeSignature/" + suffix
+                           for bundle in (APP_PREFIX, EXTENSION_PREFIX, CAPTURE_PREFIX, CODEC_PREFIX)
+                           for suffix in ("", "CodeResources")}
+                require(name in allowed, "Unexpected signing resource")
             require(not any(component.endswith(".xctest") for component in part.parts), "Test bundles must not be packaged in the release IPA")
             for index, component in enumerate(part.parts):
                 if component.endswith(".appex"):
@@ -76,12 +124,14 @@ def validate(path):
                 require(name.startswith((EXTENSION_PREFIX, CAPTURE_PREFIX)), "Unexpected item in PlugIns/")
 
         info = validate_bundle(archive, APP_PREFIX, "app.dylan.downloader", "DylanDownloader", "APPL")
+        validate_ad_hoc_signature(archive.read(APP_PREFIX + "DylanDownloader"), SHARE_GROUP)
         require(archive.read(APP_PREFIX + "en.lproj/InfoPlist.strings") == (ROOT / "DylanDownloader/en.lproj/InfoPlist.strings").read_bytes(), "The localized visible name must be packaged unchanged")
         require(info.get("CFBundleName") == "Kimiko's Downloader" and info.get("CFBundleDisplayName") == "Kimiko's  Downloader", "The installed app name must include its space")
         require(info.get("UIFileSharingEnabled") is False and info.get("LSSupportsOpeningDocumentsInPlace") is False,
                 "Photos-only Dylan must not expose an app Documents folder in Files")
         extension_info = validate_bundle(archive, EXTENSION_PREFIX, "app.dylan.downloader.safari-action", "DylanDownloaderSafari", "XPC!")
-        codecs = APP_PREFIX + "Frameworks/KimikoAudioCodecs.framework/"
+        validate_ad_hoc_signature(archive.read(EXTENSION_PREFIX + "DylanDownloaderSafari"), SHARE_GROUP)
+        codecs = CODEC_PREFIX
         codec_info = plistlib.loads(archive.read(codecs + "Info.plist"))
         require(codec_info.get("CFBundleIdentifier") == "app.dylan.downloader.audio-codecs"
                 and codec_info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"],
@@ -90,6 +140,7 @@ def validate(path):
             header = binary.read(32)
         require(len(header) == 32 and struct.unpack("<II", header[:8]) == (0xfeedfacf, 0x0100000c)
                 and struct.unpack("<I", header[12:16])[0] == 6, "Expected a thin arm64 audio dynamic library")
+        validate_ad_hoc_signature(archive.read(codecs + "KimikoAudioCodecs"), {})
         require(b"LAME" in archive.read(codecs + "LICENSES.txt"), "Audio codec licenses are missing")
         require(extension_info.get("CFBundleDisplayName") == "Save with Kimiko", "Unexpected Safari action name")
         require(archive.read(EXTENSION_PREFIX + "KimikoCapture.js") == archive.read(CAPTURE_PREFIX + "KimikoCapture.js"),
@@ -128,6 +179,7 @@ def validate(path):
             require(plistlib.loads(archive.read(prefix + "PrivacyInfo.xcprivacy")) == expected_privacy,
                     "Packaged privacy manifest does not match the reviewed source: " + prefix)
         helper = validate_bundle(archive, CAPTURE_PREFIX, "app.dylan.downloader.video-helper", "KimikoCapture", "XPC!", helper=True)
+        validate_ad_hoc_signature(archive.read(CAPTURE_PREFIX + "KimikoCapture"), {})
         require(helper.get("CFBundleDisplayName") == "Kimiko Video Helper", "Incorrect Safari helper name")
         require(helper.get("NSExtension", {}).get("NSExtensionPointIdentifier") == "com.apple.Safari.web-extension", "Incorrect Safari web extension point")
         require(helper.get("NSExtension", {}).get("NSExtensionPrincipalClass") == "KimikoCapture.SafariWebExtensionHandler", "Incorrect Safari helper principal class")
@@ -145,7 +197,7 @@ def main():
     args = parser.parse_args()
     try:
         info = validate(args.ipa)
-        print(f"Validated unsigned iPhone IPA: {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']} build {info['CFBundleVersion']}, including browser Share extension, compiled primary icon and matching JavaScript/privacy resources, and both arm64 executables (iOS 17+).")
+        print(f"Validated AltStore IPA: {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']} build {info['CFBundleVersion']}, including both extensions and the shared download entitlement.")
         return 0
     except (OSError, ValueError, KeyError, struct.error, plistlib.InvalidFileException, zipfile.BadZipFile) as error:
         print("IPA validation failed: " + str(error), file=sys.stderr)

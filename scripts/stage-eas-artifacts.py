@@ -96,7 +96,8 @@ def stage():
     checksums = regular_file(release / "SHA256SUMS")
     ipa_digest = digest(ipa)
     if (record.get("version") != "0.1.51" or record.get("build") != "61"
-            or record.get("signed") is not False or record.get("artifact") != IPA_NAME
+            or record.get("signed") is not False or record.get("signing") != "ad-hoc-app-group"
+            or record.get("artifact") != IPA_NAME
             or record.get("sha256") != ipa_digest
             or checksums.read_text() != ipa_digest + "  " + IPA_NAME + "\n"):
         raise ValueError("The completed IPA does not match its unsigned native release record.")

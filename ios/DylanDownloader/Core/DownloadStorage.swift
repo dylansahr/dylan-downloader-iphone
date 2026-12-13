@@ -148,6 +148,22 @@ struct DownloadDiskStore {
         throw DownloaderError.storageUnavailable
     }
 
+    /// The Share session already verified the transfer. Move the complete job
+    /// into private storage, including recovery after a move-before-save crash.
+    func takeSharedFile(for item: DownloadItem, from source: DownloadDiskStore) throws -> SavedDownload {
+        if let recovered = recoveredFile(for: item) { return recovered }
+        guard let url = source.fileURL(for: item), let size = Self.fileSize(url), size > 0 else {
+            throw DownloaderError.incompleteFile
+        }
+        let destination = jobDirectory(item.id)
+        guard !files.fileExists(atPath: destination.path), !isSymbolicLink(destination) else {
+            throw DownloaderError.storageUnavailable
+        }
+        try files.moveItem(at: source.jobDirectory(item.id), to: destination)
+        protect(destination)
+        return SavedDownload(filename: url.lastPathComponent, size: size)
+    }
+
     static func fileSize(_ url: URL) -> Int64? {
         (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value
     }

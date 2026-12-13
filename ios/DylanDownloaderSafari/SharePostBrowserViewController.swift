@@ -68,7 +68,7 @@ final class SharePostBrowserViewController: UIViewController, WKNavigationDelega
               checked == postURL, let postID = XPostDiscovery.postID(for: checked) else {
             throw InputError.invalidPost
         }
-        self.postURL = checked
+        self.postURL = XPostDiscovery.browserPostURL(for: checked) ?? checked
         self.postID = postID
         self.onResult = onResult
         self.onCancel = onCancel

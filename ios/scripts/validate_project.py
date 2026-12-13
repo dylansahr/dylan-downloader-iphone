@@ -271,9 +271,11 @@ def main():
                 and activation.get("NSExtensionActivationSupportsMovieWithMaxCount") == 1,
                 "The Share extension must use fuzzy version-2 matching for one webpage, web URL, or bounded text link, including mixed representations.")
         require("NSAppTransportSecurity" not in extension_info and "UIBackgroundModes" not in extension_info,
-                "The foreground Safari action must retain HTTPS defaults without background modes.")
-        require(not list((ROOT / "DylanDownloaderSafari").glob("*.entitlements")),
-                "This foreground Safari action must not require additional signing entitlements.")
+                "The Share action uses a system transfer session with HTTPS defaults.")
+        with (ROOT / generate_project.SHARE_DOWNLOAD_ENTITLEMENTS).open("rb") as stream:
+            share_entitlements = plistlib.load(stream)
+        require(share_entitlements == {"com.apple.security.application-groups": ["group.app.dylan.downloader.share-downloads"]},
+                "The app and Share action must share exactly the reviewed download container.")
         with (ROOT / "KimikoCapture/Info.plist").open("rb") as stream:
             helper = plistlib.load(stream)
         require(helper.get("NSExtension", {}).get("NSExtensionPointIdentifier") == "com.apple.Safari.web-extension", "The video helper must use the Safari web-extension point.")

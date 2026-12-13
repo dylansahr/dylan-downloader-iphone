@@ -10,6 +10,7 @@ final class DownloadStore: ObservableObject {
     static let backgroundSessionIdentifier = "com.dylan.downloader.original-downloads.v1"
 
     @Published private(set) var items: [DownloadItem] = []
+    @Published private(set) var pendingShareDownloads = 0
     @Published var notice: String?
     var backgroundCompletionHandler: (() -> Void)? {
         didSet { completeBackgroundEventsIfReady() }
@@ -18,6 +19,8 @@ final class DownloadStore: ObservableObject {
     private var disk: DownloadDiskStore?
     private var session: URLSession!
     private var bridge: DownloadSessionDelegate!
+    private let shareInbox: ShareDownloadInbox?
+    private var shareSessions: [String: ShareBackgroundSession] = [:]
     private var running: [UUID: URLSessionDownloadTask] = [:]
     private var streamTasks: [UUID: Task<Void, Never>] = [:]
     @Published private(set) var backgroundVideoIDs: Set<UUID> = []
@@ -39,9 +42,11 @@ final class DownloadStore: ObservableObject {
     private let streamConfiguration: URLSessionConfiguration
     private let usesSystemDownloads: Bool
 
-    private init(fixtureDirectory: URL? = nil, fixtureConfiguration: URLSessionConfiguration? = nil) {
+    private init(fixtureDirectory: URL? = nil, fixtureConfiguration: URLSessionConfiguration? = nil,
+                 fixtureShareInbox: ShareDownloadInbox? = nil) {
         streamConfiguration = fixtureConfiguration ?? .ephemeral
         usesSystemDownloads = fixtureConfiguration == nil
+        shareInbox = fixtureConfiguration == nil ? ShareDownloadInbox.installed() : fixtureShareInbox
         do {
             let storage = try fixtureDirectory.map { try DownloadDiskStore(documentsURL: $0, applicationSupportURL: $0) } ?? DownloadDiskStore.applicationStore()
             disk = storage
@@ -99,6 +104,10 @@ final class DownloadStore: ObservableObject {
     }
 
     func handleBackgroundEvents(identifier: String, completionHandler: @escaping () -> Void) {
+        if identifier.hasPrefix(ShareDownloadInbox.sessionPrefix) {
+            receiveShareEvents(identifier: identifier, completion: completionHandler)
+            return
+        }
         guard identifier == Self.backgroundSessionIdentifier else { completionHandler(); return }
         if let previous = backgroundCompletionHandler {
             backgroundCompletionHandler = { previous(); completionHandler() }
@@ -108,11 +117,16 @@ final class DownloadStore: ObservableObject {
     }
 
     #if DEBUG
-    static func fixtureStore(directory: URL, configuration: URLSessionConfiguration) -> DownloadStore {
-        DownloadStore(fixtureDirectory: directory, fixtureConfiguration: configuration)
+    static func fixtureStore(directory: URL, configuration: URLSessionConfiguration,
+                             shareInbox: ShareDownloadInbox? = nil) -> DownloadStore {
+        DownloadStore(fixtureDirectory: directory, fixtureConfiguration: configuration, fixtureShareInbox: shareInbox)
     }
     var fixtureActiveStreamCount: Int { streamTasks.count }
-    func fixtureClose() { session.invalidateAndCancel() }
+    func fixtureClose() {
+        photoTask?.cancel()
+        endPhotoBackgroundTime()
+        session.invalidateAndCancel()
+    }
     #endif
 
     func canContinueInBackground(_ item: DownloadItem) -> Bool {
@@ -126,8 +140,77 @@ final class DownloadStore: ObservableObject {
     }
 
     func resumePendingWork() {
+        importSharedDownloads()
         pump()
         resumePhotosSaves()
+    }
+
+    private func receiveShareEvents(identifier: String, completion: @escaping () -> Void) {
+        if let transfer = shareSessions[identifier] {
+            transfer.receiveEvents(completion)
+            return
+        }
+        guard let inbox = shareInbox, let batch = inbox.batch(for: identifier),
+              let savedItems = try? batch.disk.load(), !savedItems.isEmpty else {
+            completion()
+            return
+        }
+        if savedItems.allSatisfy({ $0.status != .queued && $0.status != .downloading }) {
+            resumePendingWork()
+            completion()
+            return
+        }
+        let transfer = ShareBackgroundSession(batch: batch, group: inbox.group, items: savedItems)
+        transfer.onFinished = { [weak self] in
+            self?.shareSessions.removeValue(forKey: identifier)
+            self?.resumePendingWork()
+        }
+        shareSessions[identifier] = transfer
+        transfer.receiveEvents(completion)
+    }
+
+    private func importSharedDownloads() {
+        guard let disk, let shareInbox else { return }
+        var pending = 0
+        for batch in shareInbox.batches() {
+            guard let shared = try? batch.disk.load(), !shared.isEmpty else { continue }
+            // An active session in the extension is the sole writer of its
+            // snapshot. Wait for every terminal item before claiming the batch.
+            let waiting = shared.filter { $0.status == .queued || $0.status == .downloading }
+            if !waiting.isEmpty {
+                pending += waiting.count
+                continue
+            }
+            let known = Set(items.map(\.id))
+            var additions = shared.filter { !known.contains($0.id) }
+            guard items.count + additions.count <= DownloadPolicy.maximumRecords else {
+                pending += additions.count
+                continue
+            }
+            do {
+                for index in additions.indices {
+                    additions[index].taskIdentifier = nil
+                    if additions[index].status == .completed {
+                        let file = try disk.takeSharedFile(for: additions[index], from: batch.disk)
+                        additions[index].filename = file.filename
+                        additions[index].receivedBytes = file.size
+                        additions[index].expectedBytes = file.size
+                    }
+                }
+                let previous = items
+                items.insert(contentsOf: additions.reversed(), at: 0)
+                guard additions.isEmpty || persist() else {
+                    items = previous
+                    pending += additions.count
+                    continue
+                }
+                bridge.register(additions)
+                try? FileManager.default.removeItem(at: batch.directory)
+            } catch {
+                pending += additions.count
+            }
+        }
+        pendingShareDownloads = pending
     }
 
     func enqueue(_ candidate: MediaCandidate, cookies: [HTTPCookie] = [], asGIF: Bool? = nil, withOriginalVideo: Bool = false) {
@@ -303,6 +386,7 @@ final class DownloadStore: ObservableObject {
         items.removeAll { removed.contains($0.id) }
         for id in removed { bridge.forget(id) }
         _ = persist()
+        if pendingShareDownloads > 0 { resumePendingWork() }
     }
 
     private func index(_ id: UUID) -> Int? { items.firstIndex { $0.id == id } }
@@ -593,18 +677,7 @@ final class DownloadStore: ObservableObject {
                 startStream(item)
                 continue
             }
-            let original = item.useListedXPhoto == true ? nil : item.candidate.xOriginalPhotoURL
-            var request = URLRequest(url: original ?? item.candidate.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
-            let mobileFile = YouTubeDiscovery.isMobileFile(item.candidate)
-            request.httpShouldHandleCookies = !mobileFile
-            request.setValue(mobileFile ? YouTubeDiscovery.mobileUserAgent : "DylanDownloader/0.1", forHTTPHeaderField: "User-Agent")
-            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-            // Send only the page's origin as a referrer, never its path/query.
-            if let page = item.candidate.sourcePageURL, var origin = URLComponents(url: page, resolvingAgainstBaseURL: false),
-               origin.scheme == "https", origin.user == nil, origin.password == nil {
-                origin.path = "/"; origin.query = nil; origin.fragment = nil
-                request.setValue(origin.string, forHTTPHeaderField: "Referer")
-            }
+            let request = DownloadSessionDelegate.request(for: item, useCookies: true)
             let task = session.downloadTask(with: request)
             task.taskDescription = item.id.uuidString
             items[index].taskIdentifier = task.taskIdentifier
@@ -752,181 +825,5 @@ final class DownloadStore: ObservableObject {
         backgroundCompletionHandler = nil
         _ = persist()
         completion()
-    }
-}
-
-private enum DownloadEvent: Sendable {
-    case progress(UUID, Int, Int64, Int64)
-    case diagnostic(UUID, Int, DownloadDiagnostics.Update)
-    case completed(UUID, Int, SavedDownload)
-    case failed(UUID, Int, String, Bool, String)
-    case retryListedXPhoto(UUID, Int)
-    case drained
-
-    var id: UUID {
-        switch self {
-        case .progress(let id, _, _, _), .diagnostic(let id, _, _), .completed(let id, _, _),
-             .failed(let id, _, _, _, _), .retryListedXPhoto(let id, _): return id
-        case .drained: preconditionFailure("A drain event has no download identifier")
-        }
-    }
-    var taskIdentifier: Int {
-        switch self {
-        case .progress(_, let task, _, _), .diagnostic(_, let task, _), .completed(_, let task, _),
-             .failed(_, let task, _, _, _), .retryListedXPhoto(_, let task): return task
-        case .drained: preconditionFailure("A drain event has no task identifier")
-        }
-    }
-}
-
-/// No MainActor hop occurs until the temporary download has been inspected and
-/// moved. URLSession may delete its temporary URL as soon as this delegate
-/// returns, including when iOS relaunches the app for a background completion.
-private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    var deliver: ((DownloadEvent) -> Void)?
-    private let disk: DownloadDiskStore?
-    private let lock = NSLock()
-    private var contexts: [UUID: DownloadItem] = [:]
-    // The following collections are only touched on the serial delegate queue.
-    private var finished = Set<Int>()
-    private var headerChecked = Set<Int>()
-    private var failures: [Int: (message: String, code: String)] = [:]
-    private var lastProgress: [Int: Date] = [:]
-
-    init(disk: DownloadDiskStore?) { self.disk = disk }
-
-    func register(_ items: [DownloadItem]) {
-        lock.lock()
-        for item in items { contexts[item.id] = item }
-        lock.unlock()
-    }
-
-    func forget(_ id: UUID) {
-        lock.lock(); contexts.removeValue(forKey: id); lock.unlock()
-    }
-
-    private func context(_ task: URLSessionTask) -> DownloadItem? {
-        guard let text = task.taskDescription, let id = UUID(uuidString: text) else { return nil }
-        lock.lock(); let item = contexts[id]; lock.unlock()
-        guard item?.taskIdentifier == nil || item?.taskIdentifier == task.taskIdentifier else { return nil }
-        return item
-    }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard let item = context(downloadTask), failures[downloadTask.taskIdentifier] == nil else { return }
-        if !headerChecked.contains(downloadTask.taskIdentifier), let response = downloadTask.response as? HTTPURLResponse {
-            deliver?(.diagnostic(item.id, downloadTask.taskIdentifier, .step("Checking HTTP \(response.statusCode) response headers")))
-            do {
-                try DownloadDiskStore.validateHeaders(response)
-                let encoding = response.value(forHTTPHeaderField: "Content-Encoding")?.lowercased() ?? "identity"
-                if encoding == "identity", totalBytesExpectedToWrite > 0, let free = disk?.availableBytes(),
-                   totalBytesExpectedToWrite - totalBytesWritten > free { throw DownloaderError.insufficientSpace }
-                headerChecked.insert(downloadTask.taskIdentifier)
-                deliver?(.diagnostic(item.id, downloadTask.taskIdentifier, .step("Downloading the source file")))
-            } catch {
-                failures[downloadTask.taskIdentifier] = (Self.message(for: error), DownloadDiagnostics.errorCode(error))
-                downloadTask.cancel()
-                return
-            }
-        }
-        let now = Date()
-        if now.timeIntervalSince(lastProgress[downloadTask.taskIdentifier] ?? .distantPast) >= 0.2 {
-            lastProgress[downloadTask.taskIdentifier] = now
-            deliver?(.progress(item.id, downloadTask.taskIdentifier, totalBytesWritten, totalBytesExpectedToWrite))
-        }
-    }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        guard let item = context(downloadTask) else { return }
-        finished.insert(downloadTask.taskIdentifier)
-        if item.status == .cancelled {
-            deliver?(.failed(item.id, downloadTask.taskIdentifier, "", true, "Canceled"))
-            return
-        }
-        if retryListedXPhoto(for: item, task: downloadTask) { return }
-        if let failure = failures[downloadTask.taskIdentifier] {
-            deliver?(.failed(item.id, downloadTask.taskIdentifier, failure.message, false, failure.code))
-            return
-        }
-        do {
-            guard let disk = disk else { throw DownloaderError.storageUnavailable }
-            guard let response = downloadTask.response as? HTTPURLResponse else { throw DownloaderError.invalidResponse }
-            deliver?(.progress(item.id, downloadTask.taskIdentifier, downloadTask.countOfBytesReceived, downloadTask.countOfBytesExpectedToReceive))
-            deliver?(.diagnostic(item.id, downloadTask.taskIdentifier, .step("Checking the downloaded file after HTTP \(response.statusCode)")))
-            let result = try disk.commit(temporaryURL: location, item: item, response: response)
-            deliver?(.completed(item.id, downloadTask.taskIdentifier, result))
-        } catch {
-            deliver?(.failed(item.id, downloadTask.taskIdentifier, Self.message(for: error), false, DownloadDiagnostics.errorCode(error)))
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        defer {
-            finished.remove(task.taskIdentifier)
-            headerChecked.remove(task.taskIdentifier)
-            failures.removeValue(forKey: task.taskIdentifier)
-            lastProgress.removeValue(forKey: task.taskIdentifier)
-        }
-        guard !finished.contains(task.taskIdentifier), let item = context(task) else { return }
-        if retryListedXPhoto(for: item, task: task) { return }
-        if let failure = failures[task.taskIdentifier] {
-            deliver?(.failed(item.id, task.taskIdentifier, failure.message, false, failure.code))
-        } else if let error = error {
-            let nsError = error as NSError
-            let cancelled = nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
-            deliver?(.failed(item.id, task.taskIdentifier, Self.message(for: error), cancelled, DownloadDiagnostics.errorCode(error)))
-        } else {
-            deliver?(.failed(item.id, task.taskIdentifier, DownloaderError.incompleteFile.localizedDescription, false,
-                             DownloadDiagnostics.errorCode(DownloaderError.incompleteFile)))
-        }
-    }
-
-    func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
-        guard let item = context(task) else { return }
-        deliver?(.diagnostic(item.id, task.taskIdentifier, .step("iOS is waiting for a network connection")))
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
-        guard let item = context(task) else { return }
-        deliver?(.diagnostic(item.id, task.taskIdentifier, .connection(DownloadDiagnostics.connectionTiming(metrics))))
-    }
-
-    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) { deliver?(.drained) }
-
-    private func retryListedXPhoto(for item: DownloadItem, task: URLSessionTask) -> Bool {
-        guard item.status == .downloading, item.useListedXPhoto != true,
-              task.originalRequest?.url == item.candidate.xOriginalPhotoURL,
-              item.candidate.isMissingXPhotoOriginal(task.response) else { return false }
-        deliver?(.retryListedXPhoto(item.id, task.taskIdentifier))
-        return true
-    }
-
-    // Background URLSession follows redirects itself; it does not call a
-    // willPerformHTTPRedirection delegate. ATS stays enabled, and this code
-    // never attaches manual Cookie/Authorization headers to redirected tasks.
-    private static func message(for error: Error) -> String {
-        if let known = error as? DownloaderError { return known.localizedDescription }
-        let error = error as NSError
-        if error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError {
-            return DownloaderError.insufficientSpace.localizedDescription
-        }
-        if error.domain == NSURLErrorDomain {
-            switch error.code {
-            case NSURLErrorTimedOut: return "The transfer timed out waiting for the server."
-            case NSURLErrorNotConnectedToInternet: return "The iPhone was offline when the transfer tried to connect."
-            case NSURLErrorNetworkConnectionLost: return "The network connection dropped during the transfer."
-            case NSURLErrorCannotFindHost: return "The iPhone couldn’t find the media server."
-            case NSURLErrorCannotConnectToHost: return "The iPhone couldn’t connect to the media server."
-            case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate, NSURLErrorAppTransportSecurityRequiresSecureConnection:
-                return "The website could not establish a trusted HTTPS connection. The app keeps connection security enabled; try the site's current secure link."
-            case NSURLErrorCancelled: return "Cancelled"
-            case NSURLErrorUserAuthenticationRequired: return DownloaderError.authenticationRequired.localizedDescription
-            default: return "iOS could not finish this transfer. Retry or choose a fresh media link."
-            }
-        }
-        // System error descriptions can contain signed URLs or local paths.
-        // Keep user-facing failures bounded and free of credential-bearing text.
-        return DownloaderError.storageUnavailable.localizedDescription
     }
 }

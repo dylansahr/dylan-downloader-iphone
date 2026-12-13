@@ -29,6 +29,7 @@ CAPTURE_RESOURCES = [CAPTURE_SCRIPT, "KimikoCapture/Resources/manifest.json", "K
 RUNTIME_SUPPORT_SOURCES = ["RuntimeSupport/PhotosPermissionFixture.swift"]
 PERMISSION_UI_SOURCES = ["PermissionUITests/PhotosPermissionUITests.swift"]
 AUDIO_FRAMEWORK = "build/audio-codecs/KimikoAudioCodecs.xcframework"
+SHARE_DOWNLOAD_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements"
 EXTENSION_CORE_SOURCES = [
     "DylanDownloader/Core/AudioExport.swift",
     "DylanDownloader/Core/SoundCloudTrack.swift",
@@ -52,6 +53,8 @@ EXTENSION_CORE_SOURCES = [
     "DylanDownloader/Core/RedditPostDiscovery.swift",
     "DylanDownloader/Core/RedditDASHVideo.swift",
     "DylanDownloader/Core/DownloadStorage.swift",
+    "DylanDownloader/Core/DownloadSessionDelegate.swift",
+    "DylanDownloader/Core/ShareBackgroundDownloads.swift",
     "DylanDownloader/Core/PageMediaDiscovery.swift",
     "DylanDownloader/Core/SharedLinkDiscovery.swift",
     "DylanDownloader/Core/SharedBrowserInput.swift",
@@ -149,7 +152,7 @@ def project_contents():
     resources += sorted(p.relative_to(ROOT).as_posix() for p in APP.rglob("*.xcprivacy"))
     extension_resources = [SHARED_SCRIPT, CAPTURE_SCRIPT, "DylanDownloader/PrivacyInfo.xcprivacy"]
     plist_paths = ["DylanDownloader/Info.plist", "DylanDownloaderSafari/Info.plist"]
-    for relative in plist_paths + resources + extension_sources + CAPTURE_SOURCES + CAPTURE_RESOURCES + ["KimikoCapture/Info.plist"] + RUNTIME_SUPPORT_SOURCES + PERMISSION_UI_SOURCES:
+    for relative in plist_paths + resources + extension_sources + CAPTURE_SOURCES + CAPTURE_RESOURCES + ["KimikoCapture/Info.plist", SHARE_DOWNLOAD_ENTITLEMENTS] + RUNTIME_SUPPORT_SOURCES + PERMISSION_UI_SOURCES:
         if not (ROOT / relative).exists():
             raise ValueError("Missing required resource: " + relative)
 
@@ -290,6 +293,7 @@ def project_contents():
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
             "CODE_SIGN_STYLE": "Automatic", "CURRENT_PROJECT_VERSION": BUILD,
+            "CODE_SIGN_ENTITLEMENTS": SHARE_DOWNLOAD_ENTITLEMENTS,
             "ENABLE_USER_SCRIPT_SANDBOXING": "YES", "GENERATE_INFOPLIST_FILE": "NO",
             "INFOPLIST_FILE": "DylanDownloader/Info.plist",
             "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
@@ -303,6 +307,7 @@ def project_contents():
         target_configs.append(add("configuration:target:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": target_settings, "name": configuration}))
         extension_settings = {
             "APPLICATION_EXTENSION_API_ONLY": "YES", "CODE_SIGN_STYLE": "Automatic",
+            "CODE_SIGN_ENTITLEMENTS": SHARE_DOWNLOAD_ENTITLEMENTS,
             "CURRENT_PROJECT_VERSION": BUILD, "MARKETING_VERSION": VERSION,
             "ENABLE_USER_SCRIPT_SANDBOXING": "YES", "GENERATE_INFOPLIST_FILE": "NO",
             "INFOPLIST_FILE": "DylanDownloaderSafari/Info.plist",
@@ -315,6 +320,7 @@ def project_contents():
         }
         extension_configs.append(add("configuration:extension:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": extension_settings, "name": configuration}))
         capture_settings = dict(extension_settings)
+        del capture_settings["CODE_SIGN_ENTITLEMENTS"]
         capture_settings.update({"INFOPLIST_FILE": "KimikoCapture/Info.plist", "PRODUCT_BUNDLE_IDENTIFIER": "app.dylan.downloader.video-helper", "IPHONEOS_DEPLOYMENT_TARGET": "18.0"})
         capture_configs.append(add("configuration:capture:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": capture_settings, "name": configuration}))
         runtime_settings = {

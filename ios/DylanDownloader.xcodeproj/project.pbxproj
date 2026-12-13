@@ -14,6 +14,10 @@
 			isa = PBXBuildFile;
 			fileRef = 4BA281A79C1F5F9DF7891183 /* AudioExport.swift */;
 		};
+		BF395BF3E787C53CBF20C03C /* DownloadSessionDelegate.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = F1AB1BCB5B80E44972B291DD /* DownloadSessionDelegate.swift */;
+		};
 		AEFF14CC2C4E16818B175F0C /* DownloadStorage.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = C543071C0ABE71261C601717 /* DownloadStorage.swift */;
@@ -93,6 +97,10 @@
 		0FE7724FBB18DD3CA4946ED1 /* SafariPageRecovery.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */;
+		};
+		8F7C6BC704DB2FE147093B65 /* ShareBackgroundDownloads.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = A61489657E41EF709DDE7596 /* ShareBackgroundDownloads.swift */;
 		};
 		2E5ABB8CD7E4FB3706AB7AA7 /* SharedBrowserInput.swift */ = {
 			isa = PBXBuildFile;
@@ -285,6 +293,14 @@
 		3F3905C73E46B0465788BF55 /* DownloadStorage.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = C543071C0ABE71261C601717 /* DownloadStorage.swift */;
+		};
+		96B99FD4AEEA10C3CF9E7470 /* DownloadSessionDelegate.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = F1AB1BCB5B80E44972B291DD /* DownloadSessionDelegate.swift */;
+		};
+		74A11D8A2077E5946A5CD9DD /* ShareBackgroundDownloads.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = A61489657E41EF709DDE7596 /* ShareBackgroundDownloads.swift */;
 		};
 		4F867F58C130794438D87BCB /* PageMediaDiscovery.swift */ = {
 			isa = PBXBuildFile;
@@ -593,6 +609,13 @@
 			path = "DylanDownloader/Core/AudioExport.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		F1AB1BCB5B80E44972B291DD /* DownloadSessionDelegate.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "DownloadSessionDelegate.swift";
+			path = "DylanDownloader/Core/DownloadSessionDelegate.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		C543071C0ABE71261C601717 /* DownloadStorage.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -731,6 +754,13 @@
 			lastKnownFileType = "sourcecode.swift";
 			name = "SafariPageRecovery.swift";
 			path = "DylanDownloader/Core/SafariPageRecovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		A61489657E41EF709DDE7596 /* ShareBackgroundDownloads.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "ShareBackgroundDownloads.swift";
+			path = "DylanDownloader/Core/ShareBackgroundDownloads.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		6D32DD78BA89668DEBBDD794 /* SharedBrowserInput.swift */ = {
@@ -1184,6 +1214,7 @@
 			children = (
 				648AA2547C24B3DAA0DC2F15 /* ArtworkPageScanner.swift */,
 				4BA281A79C1F5F9DF7891183 /* AudioExport.swift */,
+				F1AB1BCB5B80E44972B291DD /* DownloadSessionDelegate.swift */,
 				C543071C0ABE71261C601717 /* DownloadStorage.swift */,
 				7A7AD1F67E86D5A996FDFD51 /* DownloadStore.swift */,
 				3328D4395D341521B8E25D53 /* FacebookPostDiscovery.swift */,
@@ -1204,6 +1235,7 @@
 				5F044C42B79D50554FA6F08E /* RedditDASHVideo.swift */,
 				2120143AA8DC4C875DBC7A1B /* RedditPostDiscovery.swift */,
 				67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */,
+				A61489657E41EF709DDE7596 /* ShareBackgroundDownloads.swift */,
 				6D32DD78BA89668DEBBDD794 /* SharedBrowserInput.swift */,
 				57BEE9DCF6E06B1B5DA62B0B /* SharedLinkDiscovery.swift */,
 				936265DF544609109C1D076D /* SoundCloudTrack.swift */,
@@ -1544,6 +1576,7 @@
 			files = (
 				D6FF847FD4784973FD9C41DF /* ArtworkPageScanner.swift */,
 				2D55FECEBEB171BBA011E82A /* AudioExport.swift */,
+				BF395BF3E787C53CBF20C03C /* DownloadSessionDelegate.swift */,
 				AEFF14CC2C4E16818B175F0C /* DownloadStorage.swift */,
 				36CB9D7D2C6B98B4AA44E033 /* DownloadStore.swift */,
 				F687EC77498A57ED1B8F427C /* FacebookPostDiscovery.swift */,
@@ -1564,6 +1597,7 @@
 				61BA87AE3DF7505C41442E25 /* RedditDASHVideo.swift */,
 				818520A18D4E9526F3C2D151 /* RedditPostDiscovery.swift */,
 				0FE7724FBB18DD3CA4946ED1 /* SafariPageRecovery.swift */,
+				8F7C6BC704DB2FE147093B65 /* ShareBackgroundDownloads.swift */,
 				2E5ABB8CD7E4FB3706AB7AA7 /* SharedBrowserInput.swift */,
 				A9B8CF0A26562C43C10011E0 /* SharedLinkDiscovery.swift */,
 				A4F7A23EFEBE2DDF8D21E66B /* SoundCloudTrack.swift */,
@@ -1612,6 +1646,8 @@
 				958DA9B0B523F5E409750FD4 /* RedditPostDiscovery.swift */,
 				F4FE8804B3C101D607E962C3 /* RedditDASHVideo.swift */,
 				3F3905C73E46B0465788BF55 /* DownloadStorage.swift */,
+				96B99FD4AEEA10C3CF9E7470 /* DownloadSessionDelegate.swift */,
+				74A11D8A2077E5946A5CD9DD /* ShareBackgroundDownloads.swift */,
 				4F867F58C130794438D87BCB /* PageMediaDiscovery.swift */,
 				78A152612619D11EDEE23815 /* SharedLinkDiscovery.swift */,
 				FB751BFA5B5583ACF71CE1A6 /* SharedBrowserInput.swift */,
@@ -1730,6 +1766,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "61";
+				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloader/Info.plist";
@@ -1754,6 +1791,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
 				CURRENT_PROJECT_VERSION = "61";
 				MARKETING_VERSION = "0.1.51";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -1881,6 +1919,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "61";
+				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloader/Info.plist";
@@ -1905,6 +1944,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
 				CURRENT_PROJECT_VERSION = "61";
 				MARKETING_VERSION = "0.1.51";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
