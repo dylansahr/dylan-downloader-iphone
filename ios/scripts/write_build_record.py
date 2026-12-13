@@ -165,6 +165,8 @@ def release_fixture_evidence(directory):
                               "durationMatchesAudio": True, "importAndSoundCloudAAC": True},
         "instagram-reel-metadata": {"exactReelMatched": True, "videoBeforePlayback": True, "coverIgnored": True, "signedURLUnchanged": True},
         "instagram-reel-photos": {"exactReelMatched": True, "MP4BytesUnchanged": True, "photosSaved": True, "closedAfterPhotosSuccess": True},
+        "instagram-story-safari": {"exactStoryMatched": True, "adjacentVideosExcluded": True,
+                                  "signedURLUnchanged": True, "nonMediaTextOmitted": True},
         "instagram-full-frame-safari": {"width": 1440, "height": 1920, "squarePreviewRejected": True, "signedURLUnchanged": True, "nonMediaTextOmitted": True},
         "photos-webp-full-frame": {"width": 16, "height": 24, "sourceBytesPreserved": True, "convertedToPNG": True, "pngFilenameVerified": True},
         "photos-avif-share-png": {"width": 16, "height": 24, "pngResourceVerified": True, "exactPhotoLookup": True, "closedAfterPhotosSuccess": True, "alphaPreserved": True},

@@ -176,4 +176,45 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         report("instagram-reel-metadata", ["exactReelMatched": true, "videoBeforePlayback": true,
             "coverIgnored": true, "signedURLUnchanged": true])
     }
+
+    @MainActor
+    func testStorySafariSnapshotPreservesOnlyTheExactVideo() async throws {
+        let story = "4000000000000000123"
+        let page = URL(string: "https://www.instagram.com/stories/fixture_user/\(story)/")!
+        let signed = "https://scontent-fixture.cdninstagram.com/story.mp4?sig=unchanged%2Bvalue"
+        let adjacent = "https://scontent-fixture.cdninstagram.com/adjacent.mp4"
+        let html = """
+        <html><head><meta http-equiv='Content-Security-Policy' content="default-src 'none'">
+        <script type='application/json'>
+        {"reels_media":[{"items":[
+          {"id":"4000000000000000124_10","media_type":2,"video_url":"\(adjacent)"},
+          {"id":"\(story)_10","pk":"\(story)","media_type":2,"user":{"username":"fixture_user"},
+           "video_versions":[{"url":"\(signed)","width":720,"height":1280}],"caption":"Fixture caption stays on page"}
+        ]}]}
+        </script></head><body>
+        <video data-story-id="4000000000000000124" src="\(adjacent)"></video>
+        <video src="\(adjacent)"></video>
+        </body></html>
+        """
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 393, height: 700), configuration: config)
+        defer { web.stopLoading() }
+        web.loadHTMLString(html, baseURL: page)
+        let deadline = Date().addingTimeInterval(15)
+        while (web.isLoading || web.url == nil), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertFalse(web.isLoading)
+        let raw = try await web.evaluateJavaScript(PageMediaDiscovery.script())
+        let payload = try XCTUnwrap(raw as? [String: Any])
+        let result = try PageMediaDiscovery.parse(payload)
+        XCTAssertEqual(result.mode, .instagramStory)
+        XCTAssertEqual(result.candidates.count, 1)
+        XCTAssertEqual(result.candidates.first?.kind, .video)
+        XCTAssertEqual(result.candidates.first?.url.absoluteString, signed)
+        let serialized = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+        XCTAssertFalse(serialized.contains("Fixture caption"))
+        XCTAssertFalse(serialized.contains(adjacent))
+        report("instagram-story-safari", ["exactStoryMatched": true, "adjacentVideosExcluded": true,
+            "signedURLUnchanged": true, "nonMediaTextOmitted": true])
+    }
 }

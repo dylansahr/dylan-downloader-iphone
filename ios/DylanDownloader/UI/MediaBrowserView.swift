@@ -539,7 +539,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
             showCandidates = false
             isXScan = false
             isReelScan = false
-            errorMessage = "Finish Instagram’s sign-in steps, open the Reel’s page, then tap Find media. This app can use only media that your session can access."
+            errorMessage = "Finish signing in to Instagram, open the individual post, Reel or Story, then tap Find media."
             return
         }
         if XPostDiscovery.isWebsiteURL(pageURL), !XPostDiscovery.isPostURL(pageURL) {

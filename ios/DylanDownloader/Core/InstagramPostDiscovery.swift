@@ -1,7 +1,7 @@
 import Foundation
 import CoreFoundation
 
-/// Read only exact-post media metadata, never a generic Open Graph thumbnail.
+/// Read exact Instagram attachment metadata. Generic sharing previews are excluded.
 /// URLs are selected as supplied: signed crop/resize parameters are not edited.
 enum InstagramPostDiscovery {
     // Instagram rotates the parameter names used to identify shared links.
@@ -13,15 +13,44 @@ enum InstagramPostDiscovery {
     ]
 
     enum LookupError: LocalizedError {
-        case fullFrameUnavailable
-        var errorDescription: String? { "Instagram did not expose the full photo or video for this post. A cropped sharing preview was ignored. Open the post in Safari and share it after the media loads." }
+        case fullFrameUnavailable, storyUnavailable
+
+        var errorDescription: String? {
+            switch self {
+            case .fullFrameUnavailable:
+                return "Instagram did not expose the full photo or video for this post. A cropped sharing preview was ignored. Open the post in Safari and share it after the media loads."
+            case .storyUnavailable:
+                return "Kimiko couldn’t find a file for this Instagram Story. If it’s still available, open it in Safari, sign in if Instagram asks, play the video, then share the Safari page with Save with Kimiko."
+            }
+        }
     }
+
+    struct Story: Equatable {
+        let username: String
+        let id: String
+    }
+
+    private static let hosts: Set<String> = ["instagram.com", "www.instagram.com", "m.instagram.com"]
+
+    private static func pageParts(_ url: URL) -> URLComponents? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443, hosts.contains(parts.host?.lowercased() ?? ""),
+              parts.percentEncodedPath == parts.path else { return nil }
+        return parts
+    }
+
+    static func story(for url: URL) -> Story? {
+        guard let path = pageParts(url)?.path,
+              path.range(of: #"^/stories/[A-Za-z0-9._]{1,30}/[1-9][0-9]{0,19}/?$"#, options: .regularExpression) != nil else { return nil }
+        let parts = path.split(separator: "/")
+        let username = parts[1].lowercased()
+        guard username != "highlights" else { return nil }
+        return Story(username: username, id: String(parts[2]))
+    }
+
     static func postID(for url: URL) -> String? {
-        guard let p = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              p.scheme == "https", p.user == nil, p.password == nil,
-              p.port == nil || p.port == 443,
-              ["instagram.com", "www.instagram.com", "m.instagram.com"].contains(p.host?.lowercased() ?? ""),
-              p.percentEncodedPath == p.path else { return nil }
+        guard let p = pageParts(url) else { return nil }
         let parts = p.path.split(separator: "/")
         guard parts.count == 2, parts[0] == "p", parts[1].count <= 100,
               String(parts[1]).range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil else { return nil }
@@ -32,8 +61,54 @@ enum InstagramPostDiscovery {
         postID(for: url) ?? MediaDiscovery.instagramReelID(for: url)
     }
 
+    private enum AttachmentIdentity {
+        case post(String)
+        case story(Story)
+
+        init?(url: URL) {
+            if let story = InstagramPostDiscovery.story(for: url) { self = .story(story) }
+            else if let id = InstagramPostDiscovery.mediaID(for: url) { self = .post(id) }
+            else { return nil }
+        }
+
+        func matches(_ node: [String: Any]) -> Bool {
+            switch self {
+            case .post(let id):
+                return (node["code"] as? String ?? node["shortcode"] as? String) == id
+            case .story(let story):
+                let ids = ["pk", "id", "media_id"].compactMap { InstagramPostDiscovery.storyMediaID(node[$0]) }
+                guard !ids.isEmpty, ids.allSatisfy({ $0 == story.id }) else { return false }
+                let owners = ["user", "owner"].compactMap { (node[$0] as? [String: Any])?["username"] as? String }
+                return owners.allSatisfy { $0.lowercased() == story.username }
+            }
+        }
+    }
+
+    private static func storyMediaID(_ raw: Any?) -> String? {
+        let value: String
+        if let text = raw as? String { value = text }
+        else if let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() { value = number.stringValue }
+        else { return nil }
+        // Keep the media ID as text. Instagram can append the owner ID with "_".
+        guard value.utf8.count <= 41,
+              value.range(of: #"^[1-9][0-9]{0,19}(?:_[1-9][0-9]{0,19})?$"#, options: .regularExpression) != nil else { return nil }
+        return value.split(separator: "_").first.map(String.init)
+    }
+
+    private static func containsMedia(_ node: [String: Any], identity: AttachmentIdentity) -> Bool {
+        if ["image_versions2", "display_resources", "carousel_media",
+            "edge_sidecar_to_children", "video_versions", "video_url"].contains(where: { node[$0] != nil }) { return true }
+        if case .story = identity { return node["display_url"] != nil || node["display_uri"] != nil }
+        return false
+    }
+
+    private static func declaresVideo(_ item: [String: Any]) -> Bool {
+        item["is_video"] as? Bool == true || (item["media_type"] as? NSNumber)?.intValue == 2
+            || item["video_versions"] != nil || item["video_url"] != nil
+    }
+
     static func candidates(in html: String, for pageURL: URL) -> [MediaCandidate] {
-        guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes, mediaID(for: pageURL) != nil,
+        guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes, AttachmentIdentity(url: pageURL) != nil,
               let regex = try? NSRegularExpression(pattern: #"(?is)<script\b[^>]*\btype\s*=\s*["']application/(?:ld\+)?json["'][^>]*>(.*?)</script\s*>"#) else { return [] }
         var nodes: [[String: Any]] = []
         let matches = regex.matches(in: html, range: NSRange(html.startIndex..., in: html)).prefix(60)
@@ -47,15 +122,14 @@ enum InstagramPostDiscovery {
     }
 
     static func mediaNodes(in root: Any, for pageURL: URL) -> [[String: Any]] {
-        guard let id = mediaID(for: pageURL) else { return [] }
+        guard let identity = AttachmentIdentity(url: pageURL) else { return [] }
         var remaining = 50_000
         var nodes: [[String: Any]] = []
         func walk(_ value: Any, _ depth: Int) {
             guard remaining > 0, depth <= 60, nodes.count < 40 else { return }
             remaining -= 1
             if let node = value as? [String: Any] {
-                if (node["code"] as? String ?? node["shortcode"] as? String) == id,
-                   node["image_versions2"] != nil || node["display_resources"] != nil || node["carousel_media"] != nil || node["edge_sidecar_to_children"] != nil || node["video_versions"] != nil || node["video_url"] != nil {
+                if identity.matches(node), containsMedia(node, identity: identity) {
                     nodes.append(node)
                     return
                 }
@@ -69,17 +143,19 @@ enum InstagramPostDiscovery {
     }
 
     static func candidates(in nodes: [[String: Any]], for pageURL: URL) -> [MediaCandidate] {
-        guard let id = mediaID(for: pageURL) else { return [] }
+        guard let identity = AttachmentIdentity(url: pageURL) else { return [] }
+        let isStory = story(for: pageURL) != nil
+        let owned = nodes.prefix(40).filter(identity.matches)
+        let storyHasVideo = isStory && owned.contains(where: declaresVideo)
         var output: [MediaCandidate] = [], seen = Set<String>()
-        for node in nodes.prefix(40) {
-            guard (node["code"] as? String ?? node["shortcode"] as? String) == id else { continue }
+        for node in owned {
             let edges = (node["edge_sidecar_to_children"] as? [String: Any])?["edges"] as? [[String: Any]]
-            let items = node["carousel_media"] as? [[String: Any]] ?? edges?.compactMap { $0["node"] as? [String: Any] } ?? [node]
+            let items = isStory ? [node] : (node["carousel_media"] as? [[String: Any]] ?? edges?.compactMap { $0["node"] as? [String: Any] } ?? [node])
             guard items.count <= 20 else { continue }
             for (index, item) in items.enumerated() {
-                let video = item["is_video"] as? Bool == true || (item["media_type"] as? NSNumber)?.intValue == 2
-                    || item["video_versions"] != nil || item["video_url"] != nil
-                if MediaDiscovery.isInstagramReelURL(pageURL), !video { continue }
+                let video = declaresVideo(item)
+                if !video, storyHasVideo || MediaDiscovery.isInstagramReelURL(pageURL) { continue }
+                if isStory, !video, (item["media_type"] as? NSNumber)?.intValue != 1, item["is_video"] as? Bool != false { continue }
                 let dimensions = item["dimensions"] as? [String: Any] ?? [:]
                 let originalW = number(item["original_width"] ?? dimensions["width"])
                 let originalH = number(item["original_height"] ?? dimensions["height"])
@@ -92,6 +168,7 @@ enum InstagramPostDiscovery {
                 for version in versions.prefix(100) {
                     guard let raw = version["url"] as? String ?? version["src"] as? String,
                           let url = trustedURL(raw), (video ? MediaDiscovery.kind(for: url) == .video : !isCropped(url)) else { continue }
+                    if isStory, !isStoryFile(url, kind: video ? .video : .image) { continue }
                     var width = number(version["width"] ?? version["config_width"])
                     var height = number(version["height"] ?? version["config_height"])
                     let stp = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "stp" }?.value
@@ -110,7 +187,8 @@ enum InstagramPostDiscovery {
                     if best == nil || score > best!.score { best = (url, score, width, height) }
                 }
                 guard let best, seen.insert(best.url.absoluteString).inserted else { continue }
-                let title = "Instagram " + (video ? "video" : "photo") + (items.count > 1 ? " · \(index + 1)" : "")
+                let title = (isStory ? "Instagram Story " : "Instagram ") + (video ? "video" : "photo")
+                    + (items.count > 1 ? " · \(index + 1)" : "")
                 let quality = best.width != nil && best.height != nil
                     ? MediaQuality(width: best.width, height: best.height, frameRate: nil, bitrate: nil, origin: .reported) : nil
                 output.append(MediaCandidate(url: best.url, title: title, kind: video ? .video : .image,
@@ -133,12 +211,23 @@ enum InstagramPostDiscovery {
         return url
     }
 
-    /// Use the same exact public post for a field entry and a shared tracking link.
+    static func isStoryFile(_ url: URL, kind: MediaKind) -> Bool {
+        guard kind == .image || kind == .video, trustedURL(url.absoluteString) == url,
+              MediaDiscovery.kind(for: url) == kind else { return false }
+        if kind == .image { return !isCropped(url) }
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return !query.contains { ["bytestart", "byteend", "range"].contains($0.name.lowercased()) }
+    }
+
+    /// Keep an exact post or Story while dropping Instagram’s known share tags.
     static func lookupURL(for url: URL) -> URL {
-        guard let id = postID(for: url),
-              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        guard let parts = pageParts(url) else { return url }
         guard (parts.queryItems ?? []).allSatisfy({ shareTrackingKeys.contains($0.name) }) else { return url }
-        return URL(string: "https://www.instagram.com/p/" + id + "/") ?? url
+        if let id = postID(for: url) { return URL(string: "https://www.instagram.com/p/" + id + "/") ?? url }
+        if let story = story(for: url) {
+            return URL(string: "https://www.instagram.com/stories/\(story.username)/\(story.id)/") ?? url
+        }
+        return url
     }
 
     static func embedURL(for post: URL) -> URL? {

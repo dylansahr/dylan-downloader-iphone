@@ -384,7 +384,7 @@ expected = {
     'shared-page-with-previews', 'shared-previews-rejected', 'shared-chrome-file-fallback',
     'share-video-and-gif', 'app-video-and-gif-retry', 'safari-repeat-finalization', 'x-gif-long-video', 'x-gif-resource-policy',
     'x-gif-conversion', 'x-gif-cancellation', 'x-gif-bounded-memory', 'x-gif-mid-conversion-cancel',
-    'instagram-reel-metadata', 'instagram-reel-photos', 'app-paste-and-navigation', 'instagram-full-frame-safari', 'photos-webp-full-frame', 'photos-avif-share-png', 'photos-png-conversion-policy',
+    'instagram-reel-metadata', 'instagram-reel-photos', 'instagram-story-safari', 'app-paste-and-navigation', 'instagram-full-frame-safari', 'photos-webp-full-frame', 'photos-avif-share-png', 'photos-png-conversion-policy',
     'share-batch-gif', 'share-batch-combined-retry', 'share-batch-gif-originals', 'share-batch-gif-cancel', 'app-batch-gif', 'share-batch-originals', 'share-batch-retry', 'share-batch-cancel', 'share-selected-auto-close', 'share-three-main-actions', 'share-auto-close-after-save', 'share-gif-photos-roundtrip', 'chrome-link-auth-browser', 'share-selection-stable-layout',
     'share-parallel-photo-batch', 'share-parallel-photo-cancel', 'audio-format-export', 'audio-cover-video',
     'shared-native-text-link', 'shared-native-text-precedence', 'shared-native-text-rejected',

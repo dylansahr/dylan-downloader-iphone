@@ -2,7 +2,7 @@ import Foundation
 import CoreFoundation
 
 enum PageMediaMode: String, Sendable {
-    case xPost, instagramReel, generic
+    case xPost, instagramReel, instagramStory, generic
 }
 
 /// A player can be visible before X attaches its media source. This describes
@@ -143,6 +143,8 @@ enum PageMediaDiscovery {
             expectedMode = .xPost
         } else if isInstagramSignInURL(pageURL) {
             throw PageMediaDiscoveryError.unsupportedPage
+        } else if InstagramPostDiscovery.story(for: pageURL) != nil {
+            expectedMode = .instagramStory
         } else {
             expectedMode = MediaDiscovery.isInstagramReelURL(pageURL) ? .instagramReel : .generic
         }
@@ -204,6 +206,19 @@ enum PageMediaDiscovery {
             if let snapshot = payload["joyReactor"] as? [String: Any] {
                 candidates = JoyReactorPostDiscovery.snapshotCandidates(in: snapshot, for: pageURL)
             } else { candidates = [] }
+        } else if mode == .instagramStory {
+            guard rows.isEmpty, let story = InstagramPostDiscovery.story(for: pageURL),
+                  payload["storyID"] as? String == story.id,
+                  let nodes = payload["instagramMedia"] as? [[String: Any]], nodes.count <= 40 else {
+                throw PageMediaDiscoveryError.invalidPayload
+            }
+            let source = InstagramPostDiscovery.lookupURL(for: pageURL)
+            let exact = InstagramPostDiscovery.candidates(in: nodes, for: source)
+            if exact.isEmpty, let player = payload["instagramStoryPlayer"] as? [String: Any] {
+                candidates = InstagramPostDiscovery.candidates(in: [player], for: source).filter { $0.kind == .video }
+            } else {
+                candidates = exact
+            }
         } else if InstagramPostDiscovery.postID(for: pageURL) != nil {
             let nodes = payload["instagramMedia"] as? [[String: Any]] ?? []
             guard nodes.count <= 40 else { throw PageMediaDiscoveryError.invalidPayload }
@@ -406,6 +421,10 @@ enum PageMediaDiscovery {
                 return "Video sources found on this page. Other videos may appear; choose the Reel’s video before downloading."
             }
             return "Only unsupported playback streams were exposed. This version cannot save them as a Reel video."
+        case .instagramStory:
+            return candidates.isEmpty
+                ? InstagramPostDiscovery.LookupError.storyUnavailable.localizedDescription
+                : "Found the media from this Instagram Story. Choose what to save."
         case .generic:
             let pageName = pageURL.host ?? "this page"
             let count = candidates.count

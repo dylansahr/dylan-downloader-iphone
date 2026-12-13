@@ -96,6 +96,7 @@ enum SharedBrowserInput {
                     || SoundCloudTrack.accepts(url)
                     || MediaDiscovery.isFacebookVideoURL(url) || FacebookPostDiscovery.isMediaPostURL(url)
                     || InstagramPostDiscovery.postID(for: url) != nil
+                    || InstagramPostDiscovery.story(for: url) != nil
                     || PixivPostDiscovery.postID(for: url) != nil
                     || JoyReactorPostDiscovery.postID(for: url) != nil
                     || isGoogleShareURL(url) else {

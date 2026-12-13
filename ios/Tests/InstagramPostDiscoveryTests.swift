@@ -164,4 +164,77 @@ final class InstagramPostDiscoveryTests: XCTestCase {
         XCTAssertEqual(result.candidates.count, 1)
         XCTAssertEqual(result.candidates.first?.url.absoluteString, signed)
     }
+
+    private let storyID = "4000000000000000123"
+    private let storyVideo = "https://scontent-fixture.cdninstagram.com/story.mp4?sig=keep%2Bvalue"
+    private var storyPage: URL { URL(string: "https://www.instagram.com/stories/fixture_user/\(storyID)/")! }
+
+    func testStoryLinkKeepsTheExactIDAndOnlyRemovesShareTags() throws {
+        let shared = try XCTUnwrap(URL(string: "https://m.instagram.com/stories/Fixture_User/\(storyID)?utm_source=ig_story_item_share&lqvp=fixture"))
+        let story = try XCTUnwrap(InstagramPostDiscovery.story(for: shared))
+        XCTAssertEqual(story.username, "fixture_user")
+        XCTAssertEqual(story.id, storyID)
+        XCTAssertEqual(InstagramPostDiscovery.lookupURL(for: shared), storyPage)
+        let signed = try XCTUnwrap(URL(string: storyPage.absoluteString + "?token=keep%2Bvalue"))
+        XCTAssertEqual(InstagramPostDiscovery.lookupURL(for: signed), signed)
+        for text in ["https://www.instagram.com/stories/fixture_user/",
+                     "https://www.instagram.com/stories/highlights/\(storyID)/",
+                     "https://www.instagram.com.evil.test/stories/fixture_user/\(storyID)/",
+                     "https://www.instagram.com:8080/stories/fixture_user/\(storyID)/",
+                     "https://www.instagram.com/stories/fixture_user/\(storyID)/next"] {
+            XCTAssertNil(InstagramPostDiscovery.story(for: try XCTUnwrap(URL(string: text))), text)
+        }
+    }
+
+    func testStoryLookupKeepsTheOriginalAndRejectsOtherStoriesAndPreviews() throws {
+        let poster = ["candidates": [["url": full]]]
+        let video: [String: Any] = ["id": storyID + "_100", "media_type": 2, "video_versions": [
+            ["url": storyVideo + "&byteend=345", "width": 1920, "height": 2560],
+            ["url": storyVideo, "width": 720, "height": 1280]
+        ], "image_versions2": poster]
+        let wrongOwner: [String: Any] = ["pk": storyID, "user": ["username": "elsewhere"],
+            "video_url": "https://scontent-fixture.cdninstagram.com/wrong-owner.mp4"]
+        let adjacent: [String: Any] = ["pk": "4000000000000000124", "video_url": storyVideo]
+        let conflicting: [String: Any] = ["id": storyID + "_100", "pk": "4000000000000000124", "video_url": storyVideo]
+        let html = try markup(["stories": [video, wrongOwner, adjacent, conflicting]])
+        let found = MediaDiscovery.candidates(in: html, pageURL: storyPage, requestedURL: storyPage)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.kind, .video)
+        XCTAssertEqual(found.first?.url.absoluteString, storyVideo)
+        XCTAssertEqual(found.first?.quality?.height, 1280)
+        let result = try SharedLinkDiscovery.result(from: found, requestedURL: storyPage)
+        XCTAssertEqual(result.mode, .instagramStory)
+        XCTAssertEqual(result.pageURL, storyPage)
+
+        let otherPage = try XCTUnwrap(URL(string: "https://www.instagram.com/stories/fixture_user/4000000000000000124/"))
+        XCTAssertTrue(MediaDiscovery.candidates(in: html, pageURL: otherPage, requestedURL: storyPage).isEmpty)
+        XCTAssertThrowsError(try SharedLinkDiscovery.result(from: found, requestedURL: otherPage))
+        let posterOnly: [String: Any] = ["pk": storyID, "media_type": 2, "image_versions2": poster]
+        let onlyPreviews = try markup(["items": [wrongOwner, adjacent, conflicting, posterOnly]])
+            + "<video src='\(storyVideo)'></video>"
+        XCTAssertTrue(MediaDiscovery.candidates(in: onlyPreviews, pageURL: storyPage).isEmpty)
+        let photo: [String: Any] = ["pk": storyID, "media_type": 1, "image_versions2": poster]
+        let pictures = MediaDiscovery.candidates(in: try markup(photo), pageURL: storyPage)
+        XCTAssertEqual(pictures.first?.kind, .image)
+        XCTAssertEqual(pictures.first?.url.absoluteString, full)
+        XCTAssertTrue(InstagramPostDiscovery.candidates(in: [posterOnly, photo], for: storyPage).isEmpty)
+    }
+
+    func testStorySnapshotValidatesTheStoryAndRequiresABoundPlayer() throws {
+        let matching: [String: Any] = ["pk": storyID, "media_type": 2, "video_url": storyVideo]
+        var payload: [String: Any] = ["version": 1, "pageURL": storyPage.absoluteString, "title": "Fixture",
+            "mode": "instagramStory", "capped": false, "storyID": storyID, "items": [], "instagramMedia": []]
+        let empty = try PageMediaDiscovery.parse(payload)
+        XCTAssertTrue(empty.candidates.isEmpty)
+        XCTAssertTrue(empty.explanation.contains("open it in Safari"))
+        payload["instagramStoryPlayer"] = matching
+        XCTAssertEqual(try PageMediaDiscovery.parse(payload).candidates.first?.url.absoluteString, storyVideo)
+        payload["instagramStoryPlayer"] = ["pk": "4000000000000000124", "video_url": storyVideo]
+        XCTAssertTrue(try PageMediaDiscovery.parse(payload).candidates.isEmpty)
+        payload["items"] = [["kind": "video", "url": storyVideo]]
+        XCTAssertThrowsError(try PageMediaDiscovery.parse(payload))
+        payload["items"] = []
+        payload["storyID"] = "4000000000000000124"
+        XCTAssertThrowsError(try PageMediaDiscovery.parse(payload))
+    }
 }

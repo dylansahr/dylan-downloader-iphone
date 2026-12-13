@@ -53,6 +53,7 @@ enum SharedLinkDiscovery {
             return try await MediaDiscovery.inspectReddit(requested)
         }
         let genericSearch = InstagramPostDiscovery.postID(for: requested) == nil
+            && InstagramPostDiscovery.story(for: requested) == nil
             && !FacebookPostDiscovery.isMediaPostURL(requested)
             && PixivPostDiscovery.postID(for: requested) == nil && JoyReactorPostDiscovery.postID(for: requested) == nil
         let candidates = try await MediaDiscovery.inspect(requested, forSharedLink: genericSearch)
@@ -72,6 +73,7 @@ enum SharedLinkDiscovery {
         }
         let requestedPostID = XPostDiscovery.postID(for: requested)
         let requestedPhotoID = InstagramPostDiscovery.postID(for: requested)
+        let requestedStory = InstagramPostDiscovery.story(for: requested)
         let requestedReelID = MediaDiscovery.instagramReelID(for: requested)
         let requestedYouTubeID = YouTubeDiscovery.videoID(for: requested)
         let requestedPixivID = PixivPostDiscovery.postID(for: requested)
@@ -116,6 +118,9 @@ enum SharedLinkDiscovery {
                 guard candidate.sourcePageURL.flatMap({ FacebookPostDiscovery.postID(for: $0) }) == id,
                       candidate.kind == .image || candidate.kind == .video,
                       FacebookPostDiscovery.isMediaURL(candidate.url) else { return nil }
+            } else if let requestedStory {
+                guard candidate.sourcePageURL.flatMap(InstagramPostDiscovery.story(for:)) == requestedStory,
+                      !candidate.needsMediaAssembly, InstagramPostDiscovery.isStoryFile(fileURL, kind: candidate.kind) else { return nil }
             } else if let requestedPhotoID {
                 guard let source = candidate.sourcePageURL, InstagramPostDiscovery.postID(for: source) == requestedPhotoID,
                       candidate.kind == .image || candidate.kind == .video,
@@ -138,6 +143,8 @@ enum SharedLinkDiscovery {
                     guard YouTubeDiscovery.videoID(for: source) != nil, isYouTubeFile(candidate) else { return nil }
                 } else if RedditPostDiscovery.isWebsiteURL(source) {
                     guard RedditPostDiscovery.isAttachment(candidate) else { return nil }
+                } else if InstagramPostDiscovery.story(for: source) != nil {
+                    guard !candidate.needsMediaAssembly, InstagramPostDiscovery.isStoryFile(fileURL, kind: candidate.kind) else { return nil }
                 } else if MediaDiscovery.isInstagramReelURL(source) {
                     guard let video = MediaDiscovery.reelCandidates(in: [candidate], pageURL: source).first else { return nil }
                     candidate = video
@@ -164,11 +171,17 @@ enum SharedLinkDiscovery {
             guard seen.insert(candidate.id).inserted else { return nil }
             return candidate
         }
-        guard !accepted.isEmpty else { throw SharedLinkDiscoveryError.noVideo }
+        guard !accepted.isEmpty else {
+            if requestedStory != nil { throw InstagramPostDiscovery.LookupError.storyUnavailable }
+            throw SharedLinkDiscoveryError.noVideo
+        }
 
         let page = commonSocialPage(in: accepted) ?? requested
-        let mode: PageMediaMode = XPostDiscovery.isPostURL(page) ? .xPost :
-            (MediaDiscovery.isInstagramReelURL(page) ? .instagramReel : .generic)
+        let mode: PageMediaMode
+        if XPostDiscovery.isPostURL(page) { mode = .xPost }
+        else if MediaDiscovery.isInstagramReelURL(page) { mode = .instagramReel }
+        else if InstagramPostDiscovery.story(for: page) != nil { mode = .instagramStory }
+        else { mode = .generic }
         let explanation: String
         if accepted.contains(where: { $0.pixivAnimation != nil }) {
             explanation = "Found this Pixiv animation’s frames and timing. Choose GIF to create an animated GIF and save it to Photos. Keep this screen open until saving finishes."
@@ -184,6 +197,8 @@ enum SharedLinkDiscovery {
             explanation = "Found the file from your shared link. Choose it, then tap Download file."
         } else if requestedPhotoID != nil {
             explanation = "Found this Instagram post’s full-frame media. Cropped sharing previews were ignored."
+        } else if mode == .instagramStory {
+            explanation = "Found the media from this Instagram Story. Choose what to save."
         } else if mode == .xPost {
             explanation = "Found this post’s public attachments. Choose the file you want to save."
         } else if YouTubeDiscovery.videoID(for: page) != nil {
@@ -298,6 +313,9 @@ enum SharedLinkDiscovery {
         }) { return source }
         if let postID = XPostDiscovery.postID(for: source), candidates.allSatisfy({
             $0.sourcePageURL.flatMap { XPostDiscovery.postID(for: $0) } == postID
+        }) { return source }
+        if let story = InstagramPostDiscovery.story(for: source), candidates.allSatisfy({
+            $0.sourcePageURL.flatMap(InstagramPostDiscovery.story(for:)) == story
         }) { return source }
         if let reelID = MediaDiscovery.instagramReelID(for: source), candidates.allSatisfy({
             $0.sourcePageURL.flatMap { MediaDiscovery.instagramReelID(for: $0) } == reelID

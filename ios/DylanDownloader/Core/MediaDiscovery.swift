@@ -368,6 +368,7 @@ enum MediaDiscovery {
 
     static func inspect(_ url: URL, videosOnly: Bool = false, forSharedLink: Bool = false) async throws -> [MediaCandidate] {
         let safeURL = try validatedURL(url.absoluteString)
+        let requestedStory = InstagramPostDiscovery.story(for: safeURL)
         let requestedReelURL = isInstagramReelURL(safeURL) ? safeURL : nil
         let requestedSnapchatURL = isSnapchatVideoURL(safeURL) ? safeURL : nil
         let requestedFacebookURL = isFacebookVideoURL(safeURL) ? safeURL : nil
@@ -405,6 +406,13 @@ enum MediaDiscovery {
         do { fetched = try await BoundedPageLoader.fetch(InstagramPostDiscovery.lookupURL(for: safeURL)) }
         catch is CancellationError { throw CancellationError() }
         catch {
+            if requestedStory != nil, let error = error as? DownloaderError {
+                switch error {
+                case .authenticationRequired, .httpStatus(404), .httpStatus(410):
+                    throw InstagramPostDiscovery.LookupError.storyUnavailable
+                default: break
+                }
+            }
             // A profile video's public page can refuse the lookup while its
             // own public embedded player still exposes the complete file.
             guard facebookVideoID(for: safeURL) != nil,
@@ -412,6 +420,11 @@ enum MediaDiscovery {
             return try await inspectFacebookEmbed(safeURL, coverHTML: "")
         }
         guard let finalURL = fetched.response.url else { throw DownloaderError.invalidResponse }
+        let returnedStory = InstagramPostDiscovery.story(for: finalURL)
+        if let requestedStory, returnedStory != requestedStory || fetched.isDirectFile {
+            throw InstagramPostDiscovery.LookupError.storyUnavailable
+        }
+        if returnedStory != nil, fetched.isDirectFile { throw InstagramPostDiscovery.LookupError.storyUnavailable }
         if JoyReactorPostDiscovery.postID(for: safeURL) != nil,
            !JoyReactorPostDiscovery.isSamePost(safeURL, finalURL) {
             throw ArtworkLookupFailure.wrapping(DownloaderError.noMedia, for: safeURL)
@@ -475,6 +488,7 @@ enum MediaDiscovery {
         let found = facebookPost?.candidates ?? candidates(in: html, pageURL: finalURL, requestedURL: safeURL,
                                                           videosOnly: videosOnly, forSharedLink: forSharedLink)
         if found.isEmpty {
+            if returnedStory != nil { throw InstagramPostDiscovery.LookupError.storyUnavailable }
             if let postID = FacebookPostDiscovery.postID(for: safeURL),
                FacebookPostDiscovery.postID(for: finalURL) == postID {
                 if let media = facebookPost, media.videoIDs.count == 1, let id = media.videoIDs.first,
@@ -652,6 +666,8 @@ enum MediaDiscovery {
                            videosOnly: Bool = false, forSharedLink: Bool = false) -> [MediaCandidate] {
         guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes,
               let safePageURL = try? validatedURL(pageURL.absoluteString) else { return [] }
+        let story = InstagramPostDiscovery.story(for: safePageURL)
+        if let requestedStory = requestedURL.flatMap(InstagramPostDiscovery.story(for:)), story != requestedStory { return [] }
         if let requestedURL, let id = xVideosID(for: requestedURL),
            xVideosID(for: safePageURL) != id { return [] }
         if let requestedURL, let id = PixivPostDiscovery.postID(for: requestedURL),
@@ -673,6 +689,10 @@ enum MediaDiscovery {
         }
         if let requestedURL, let requestedID = InstagramPostDiscovery.mediaID(for: requestedURL),
            InstagramPostDiscovery.mediaID(for: safePageURL) != requestedID { return [] }
+        if story != nil {
+            let scoped = InstagramPostDiscovery.candidates(in: html, for: InstagramPostDiscovery.lookupURL(for: safePageURL))
+            return videosOnly ? scoped.filter { $0.kind == .video } : scoped
+        }
         if InstagramPostDiscovery.mediaID(for: safePageURL) != nil {
             let scoped = InstagramPostDiscovery.candidates(in: html, for: safePageURL)
             let videoOnly = isInstagramReelURL(safePageURL) || requestedURL.map(isInstagramReelURL) == true

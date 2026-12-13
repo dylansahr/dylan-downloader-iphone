@@ -472,7 +472,26 @@ var ExtensionPreprocessingJS = new (function () {
       }
       return {items, capped};
   };
-  const scanInstagramPost = code => {
+  const instagramStoryFor = page => {
+    if (page.protocol !== 'https:' || page.username || page.password || page.port ||
+        !instagramHosts.includes(page.hostname.toLowerCase())) return null;
+    const match = page.pathname.match(/^\/stories\/([A-Za-z0-9._]{1,30})\/([1-9][0-9]{0,19})\/?$/);
+    if (!match || match[1].toLowerCase() === 'highlights') return null;
+    return {username: match[1].toLowerCase(), id: match[2]};
+  };
+  const storyMediaID = value => {
+    // JSON numbers larger than JavaScript’s safe integer range have already
+    // lost precision. Instagram also provides exact string and compound IDs.
+    const raw = typeof value === 'string' ? value : Number.isSafeInteger(value) ? String(value) : '';
+    return raw.length <= 41 ? raw.match(/^([1-9][0-9]{0,19})(?:_[1-9][0-9]{0,19})?$/)?.[1] : undefined;
+  };
+  const storyMatches = (node, story) => {
+    const ids = ['pk', 'id', 'media_id'].map(key => storyMediaID(node[key])).filter(Boolean);
+    return ids.length > 0 && ids.every(id => id === story.id) &&
+        [node.user?.username, node.owner?.username].filter(name => typeof name === 'string')
+            .every(name => name.toLowerCase() === story.username);
+  };
+  const scanInstagramMedia = (matches, story) => {
     const nodes = [];
     let remaining = 50000, total = 0;
     const pick = node => {
@@ -493,15 +512,27 @@ var ExtensionPreprocessingJS = new (function () {
       if (node.image_versions2) result.image_versions2 = {candidates: versions(node.image_versions2.candidates)};
       if (node.display_resources) result.display_resources = versions(node.display_resources);
       if (node.video_versions) result.video_versions = versions(node.video_versions);
+      if (story) {
+        for (const key of ['pk', 'id', 'media_id']) {
+          if (storyMediaID(node[key])) result[key] = String(node[key]);
+        }
+        for (const key of ['user', 'owner']) {
+          const name = node[key]?.username;
+          if (typeof name === 'string' && name.length <= 30) result[key] = {username: name};
+        }
+      }
       return result;
     };
     const walk = (value, depth) => {
       if (!value || typeof value !== 'object' || remaining-- <= 0 || depth > 60 || nodes.length >= 40) return;
-      if (!Array.isArray(value) && (value.code || value.shortcode) === code &&
-          (value.image_versions2 || value.display_resources || value.carousel_media || value.edge_sidecar_to_children || value.video_versions || value.video_url)) {
+      if (!Array.isArray(value) && matches(value) &&
+          (value.image_versions2 || value.display_resources || value.carousel_media || value.edge_sidecar_to_children ||
+           value.video_versions || value.video_url || (story && (value.display_url || value.display_uri)))) {
         const node = pick(value);
-        const children = value.carousel_media || (value.edge_sidecar_to_children?.edges || []).map(e => e.node);
-        if (Array.isArray(children) && children.length) node.carousel_media = children.slice(0, 20).map(pick);
+        if (!story) {
+          const children = value.carousel_media || (value.edge_sidecar_to_children?.edges || []).map(e => e.node);
+          if (Array.isArray(children) && children.length) node.carousel_media = children.slice(0, 20).map(pick);
+        }
         nodes.push(node);
         return;
       }
@@ -511,9 +542,51 @@ var ExtensionPreprocessingJS = new (function () {
       const raw = script.textContent || '';
       total += raw.length;
       if (total > 2000000) break;
-      try { walk(JSON.parse(raw), 0); } catch (_) {}
+      try {
+        const data = story ? JSON.parse(raw, (key, value, context) => {
+          if (['pk', 'id', 'media_id'].includes(key) && typeof value === 'number' &&
+              !Number.isSafeInteger(value) && storyMediaID(context?.source)) return context.source;
+          return value;
+        }) : JSON.parse(raw);
+        walk(data, 0);
+      } catch (_) {}
     }
     return {instagramMedia: nodes, items: [], capped: false};
+  };
+  const scanInstagramPost = code => scanInstagramMedia(node => (node.code || node.shortcode) === code);
+
+  const scanInstagramStory = (page, story) => {
+    const result = scanInstagramMedia(node => storyMatches(node, story), story);
+    // Stories can advance while other players remain in the document. A
+    // source without an exact Story marker or enclosing permalink is ignored.
+    const sources = new Set();
+    for (const video of Array.from(document.querySelectorAll('video')).slice(0, 40)) {
+      const scope = video.closest('a[href],[data-story-id],[data-media-id]');
+      if (!scope) continue;
+      const ids = ['data-story-id', 'data-media-id'].map(name => storyMediaID(scope.getAttribute(name))).filter(Boolean);
+      const href = scope.getAttribute('href') || '';
+      let linked = null;
+      if (href.startsWith('/') || href.startsWith('https://')) {
+        try { linked = instagramStoryFor(new URL(href, page)); } catch (_) {}
+      }
+      if (!ids.every(id => id === story.id) || (linked && (linked.id !== story.id || linked.username !== story.username))) continue;
+      if (!ids.length && !linked) continue;
+      const raw = video.currentSrc || video.getAttribute('src') || '';
+      if (!raw || raw.length > 8192) continue;
+      try {
+        const file = new URL(raw);
+        if (file.protocol !== 'https:' || file.username || file.password || file.port ||
+            !/\.(?:cdninstagram\.com|fbcdn\.net)$/i.test(file.hostname) ||
+            !/\.(?:mp4|m4v|mov)$/i.test(file.pathname) ||
+            Array.from(file.searchParams.keys()).some(key => /^(?:bytestart|byteend|range)$/i.test(key))) continue;
+        sources.add(raw);
+      } catch (_) {}
+    }
+    if (sources.size === 1) {
+      result.instagramStoryPlayer = {pk: story.id, owner: {username: story.username}, media_type: 2,
+        video_url: sources.values().next().value};
+    }
+    return result;
   };
 
   const scanJoyReactor = (page, postID) => {
@@ -623,6 +696,8 @@ var ExtensionPreprocessingJS = new (function () {
       return Object.assign(base, {mode: 'xPost'}, scanX());
     }
     if (instagramHosts.includes(host) && !page.port) {
+      const story = instagramStoryFor(page);
+      if (story) return Object.assign(base, {mode: 'instagramStory', storyID: story.id}, scanInstagramStory(page, story));
       const photo = page.pathname.match(/^\/p\/([A-Za-z0-9_-]{1,100})\/?$/);
       if (photo) return Object.assign(base, scanInstagramPost(photo[1]));
       // A sign-in page must never become a list of suggested account pictures.

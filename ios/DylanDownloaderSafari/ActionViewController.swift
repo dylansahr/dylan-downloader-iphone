@@ -852,8 +852,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         return " \(position + 1)/\(batchIndices.count)"
     }
 
-    private var usesSiteSpecificVideoLookup: Bool {
-        inputURL.map { YouTubeDiscovery.isWebsiteURL($0) || TikTokVideoDiscovery.isWebsiteURL($0) } == true
+    private var usesSiteSpecificLookup: Bool {
+        inputURL.map {
+            YouTubeDiscovery.isWebsiteURL($0) || TikTokVideoDiscovery.isWebsiteURL($0)
+                || InstagramPostDiscovery.story(for: $0) != nil
+        } == true
     }
 
     private func show(_ stage: Stage, message: String, error: String? = nil) {
@@ -872,7 +875,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         case .savedPhotos: messageLabel.text = savedCandidateIndices.count > 1
             ? "Saved \(savedCandidateIndices.count) items to Photos." : "Saved to Photos."
         case .failed: messageLabel.text = "Couldn’t finish saving. Your original has not been replaced."
-        case .empty where usesSiteSpecificVideoLookup: messageLabel.text = message
+        case .empty where usesSiteSpecificLookup: messageLabel.text = message
         case .empty: messageLabel.text = sharedPostURL != nil
             ? "Kimiko found no downloadable file for this X post. Tap Open X in Kimiko. Play the video if there is one, then tap Find media."
             : sharedArtworkURL != nil
@@ -910,7 +913,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         batchButton.isEnabled = !working && !remaining.isEmpty
         batchButton.configuration?.title = "Save all \(remaining.count) to Photos"
         choices.isHidden = !(stage == .choices || stage == .empty || stage == .failed)
-        recoveryLabel.isHidden = usesSiteSpecificVideoLookup || (stage != .empty && stage != .failed)
+        recoveryLabel.isHidden = usesSiteSpecificLookup || (stage != .empty && stage != .failed)
             || (!receivedLink && sharedPostURL == nil && sharedArtworkURL == nil)
         if sharedPostURL != nil {
             recoveryLabel.text = "Open the post in Kimiko. Sign in if needed, play the video, then tap Find media."
@@ -995,6 +998,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         guard stage == .loading || stage == .choices || stage == .failed || stage == .empty || stage == .downloading,
               let url = sharedPostURL ?? sharedArtworkURL ?? inputURL,
               let safeURL = try? SharedLinkDiscovery.sharedURL(from: url.absoluteString) else { return nil }
+        if stage == .empty, InstagramPostDiscovery.story(for: safeURL) != nil { return nil }
         guard let post = XPostDiscovery.browserPostURL(for: safeURL),
               var link = URLComponents(url: post, resolvingAgainstBaseURL: false) else { return safeURL }
         link.query = nil
