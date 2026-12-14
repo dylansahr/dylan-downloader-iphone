@@ -7,6 +7,47 @@ import UniformTypeIdentifiers
 /// These fixtures contain no user media and block every network resource.
 final class XPageScannerTests: XCTestCase {
     @MainActor
+    func testXPostDetailsComeFromTheVisibleExactPost() async throws {
+        let fixture = try await XScannerFixture.make()
+        defer { fixture.close() }
+        try await fixture.load("""
+        <article>
+          <a href='/fixture/status/123456789'><time datetime='2026-12-13T20:57:00Z'>Posted</time></a>
+          <section data-testid='quoteTweet'>
+            <div data-testid='User-Name'><a href='/quoted'>Quoted</a><a href='/quoted'>@quoted</a></div>
+            <p data-testid='tweetText'>Quoted caption</p>
+            <button data-testid='reply' aria-label='99 Replies. Reply'>99</button>
+          </section>
+          <a href='/fixture' data-testid='Tweet-User-Avatar'><img src='https://pbs.twimg.com/profile_images/1/fixture.jpg'></a>
+          <div data-testid='User-Name'><a href='/fixture'>Fixture Author</a><a href='/fixture'>@fixture</a></div>
+          <p data-testid='tweetText'>Selected caption</p>
+          <video src='https://video.twimg.com/tweet_video/fixture.mp4'></video>
+          <button data-testid='reply' aria-label='0 Replies. Reply'></button>
+          <button data-testid='unretweet' aria-label='77 Reposts. Reposted'>77</button>
+          <button data-testid='like'>531</button>
+          <a href='/fixture/status/123456789/analytics'>12K Views</a>
+        </article>
+        <article><a href='/unrelated/status/999'><time>Another post</time></a>
+          <div data-testid='User-Name'><a href='/unrelated'>Unrelated</a><a href='/unrelated'>@unrelated</a></div>
+        </article>
+        """)
+        let payload = try await fixture.scan()
+        let candidate = try XCTUnwrap(PageMediaDiscovery.parse(payload).candidates.first)
+        let details = try XCTUnwrap(candidate.xPostDetails)
+        XCTAssertTrue(candidate.canSaveWithXPostDetails)
+        XCTAssertEqual(details.displayName, "Fixture Author")
+        XCTAssertEqual(details.handle, "fixture")
+        XCTAssertEqual(details.caption, "Selected caption")
+        XCTAssertEqual(details.avatarURL?.absoluteString, "https://pbs.twimg.com/profile_images/1/fixture.jpg")
+        XCTAssertEqual(details.postedAt, ISO8601DateFormatter().date(from: "2026-12-13T20:57:00Z"))
+        XCTAssertEqual(details.replies, "0")
+        XCTAssertEqual(details.reposts, "77")
+        XCTAssertEqual(details.likes, "531")
+        XCTAssertEqual(details.views, "12K")
+        XCTAssertFalse(details.canUsePublicLookup)
+    }
+
+    @MainActor
     func testFacebookReelScannerRejectsCoverOnlyAndRetainsVideoPoster() async throws {
         let fixture = try await XScannerFixture.make()
         defer { fixture.close() }

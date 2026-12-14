@@ -26,6 +26,13 @@ struct MediaCandidate: Identifiable, Hashable, Codable, Sendable {
     // The master is the candidate URL. Keep the exact advertised rendition
     // separately so audio groups can be rechecked when downloading.
     var hlsVariantURL: URL? = nil
+    var xPostDetails: XPostDetails? = nil
+
+    var canSaveWithXPostDetails: Bool {
+        guard let xPostDetails, let sourcePageURL,
+              XPostDiscovery.postID(for: sourcePageURL) == xPostDetails.postID else { return false }
+        return kind == .image || kind == .video || canAssembleVideo
+    }
 
     var formatLabel: String {
         if pixivAnimation != nil { return "UGOIRA → GIF" }
@@ -61,6 +68,7 @@ struct DownloadItem: Identifiable, Codable, Sendable {
     var autoSaveToPhotos: Bool? = nil
     var convertToGIF: Bool? = nil
     var saveOriginalWithGIF: Bool? = nil
+    var includeXPostDetails: Bool? = nil
     var originalVideoSavedToPhotos: Bool? = nil
     var measuredMetadata: String? = nil
     var diagnostics: DownloadDiagnostics.Timeline? = nil

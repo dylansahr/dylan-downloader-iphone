@@ -320,6 +320,11 @@ private struct AddLinkView: View {
         let canChooseGIF = selected.contains(where: \.canConvertToGIF) && selected.allSatisfy(\.canSaveAsGIF)
         return VStack(spacing: 8) {
             DownloadSelectionButton(selection: selected, savesAsGIF: allGIF) { queueCandidates(selected) }
+            if !selected.isEmpty, selected.allSatisfy(\.canSaveWithXPostDetails) {
+                Button("Save with Post Details") { queueCandidates(selected, includeXPostDetails: true) }
+                    .buttonStyle(DDSecondaryButtonStyle())
+                    .accessibilityHint("Creates a photo or video with the X post details when Kimiko is open.")
+            }
             if canChooseGIF || allVideo {
                 HStack(spacing: 8) {
                     if canChooseGIF {
@@ -471,11 +476,12 @@ private struct AddLinkView: View {
         didInspect = false
     }
 
-    private func queueCandidates(_ chosen: [MediaCandidate], asGIF: Bool? = nil, withOriginalVideo: Bool = false) {
+    private func queueCandidates(_ chosen: [MediaCandidate], asGIF: Bool? = nil, withOriginalVideo: Bool = false,
+                                 includeXPostDetails: Bool = false) {
         guard !chosen.isEmpty else { return }
         cancelInspection()
         let previousIDs = Set(downloads.items.map(\.id))
-        downloads.enqueue(chosen, asGIF: asGIF, withOriginalVideo: withOriginalVideo)
+        downloads.enqueue(chosen, asGIF: asGIF, withOriginalVideo: withOriginalVideo, includeXPostDetails: includeXPostDetails)
         // Keep the link and choices if the queue refused every file. Its
         // existing notice explains a duplicate, storage error or queue limit.
         guard downloads.items.contains(where: {

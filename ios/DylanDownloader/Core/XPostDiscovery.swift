@@ -1,10 +1,81 @@
 import Foundation
+import CoreFoundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
 #if canImport(JavaScriptCore)
 import JavaScriptCore
 #endif
+
+struct XPostDetails: Codable, Hashable, Sendable {
+    let postID: String
+    let displayName: String
+    let handle: String
+    var avatarURL: URL?
+    var caption: String?
+    var postedAt: Date?
+    var replies: String?
+    var reposts: String?
+    var likes: String?
+    var views: String?
+    var canUsePublicLookup: Bool = false
+
+    static func parse(_ fields: [String: Any], for postID: String) -> Self? {
+        guard fields["id"] as? String == postID,
+              let handle = fields["handle"] as? String,
+              handle.utf8.count <= 30,
+              handle.range(of: #"^[A-Za-z0-9_]+$"#, options: .regularExpression) != nil else { return nil }
+        let name = text(fields["name"], limit: 100)?.split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? handle
+        let avatar = (fields["avatar"] as? String).flatMap { raw -> URL? in
+            guard raw.utf8.count <= 2_048, let url = URL(string: raw),
+                  XPostDiscovery.isAuthorAvatarURL(url) else { return nil }
+            return url
+        }
+        return Self(postID: postID, displayName: name, handle: handle, avatarURL: avatar,
+                    caption: text(fields["caption"], limit: 1_200), postedAt: date(fields["postedAt"]),
+                    replies: count(fields["replies"]), reposts: count(fields["reposts"]),
+                    likes: count(fields["likes"]), views: count(fields["views"]))
+    }
+
+    private static func text(_ value: Any?, limit: Int) -> String? {
+        guard let raw = value as? String else { return nil }
+        let prefix = String(raw.prefix(limit))
+        let clean = prefix.filter { character in
+            character.isNewline || !character.unicodeScalars.contains { $0.value < 32 || (127...159).contains($0.value) }
+        }.trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? nil : clean + (raw.count > limit ? "…" : "")
+    }
+
+    private static func count(_ value: Any?) -> String? {
+        if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+           let integer = Int64(number.stringValue), integer >= 0 {
+            return integer.formatted()
+        }
+        if let raw = value as? String, raw.utf8.count <= 25,
+           raw.range(of: #"^[0-9]{1,19}(?:[.,\u00A0\u202F ][0-9]{1,3}){0,6}[KMBkmb]?$"#,
+                     options: .regularExpression) != nil {
+            return raw
+        }
+        return nil
+    }
+
+    private static func date(_ value: Any?) -> Date? {
+        if let seconds = value as? NSNumber, CFGetTypeID(seconds) != CFBooleanGetTypeID(),
+           (1_100_000_000...4_102_444_800).contains(seconds.doubleValue) {
+            return Date(timeIntervalSince1970: seconds.doubleValue)
+        }
+        guard let raw = value as? String, raw.utf8.count <= 64 else { return nil }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let parsed = iso.date(from: raw) { return parsed }
+        iso.formatOptions = [.withInternetDateTime]
+        if let parsed = iso.date(from: raw) { return parsed }
+        let legacy = DateFormatter()
+        legacy.locale = Locale(identifier: "en_US_POSIX")
+        legacy.dateFormat = "EEE MMM dd HH:mm:ss Z yyyy"
+        return legacy.date(from: raw)
+    }
+}
 
 /// Resolves attachments belonging to one public X post. It deliberately never
 /// substitutes the author's avatar, a quoted post, or a recommended post.
@@ -71,6 +142,11 @@ enum XPostDiscovery {
         return parts.path.hasPrefix("/profile_images/") || parts.path.hasPrefix("/profile_banners/")
     }
 
+    static func isAuthorAvatarURL(_ url: URL) -> Bool {
+        guard let parts = secureParts(url), parts.host?.lowercased() == "pbs.twimg.com" else { return false }
+        return parts.path.hasPrefix("/profile_images/")
+    }
+
     static func isGIFVideoURL(_ url: URL) -> Bool {
         guard let parts = secureParts(url), let host = parts.host?.lowercased(), videoHosts.contains(host),
               parts.percentEncodedPath == parts.path else { return false }
@@ -135,17 +211,61 @@ enum XPostDiscovery {
         catch { throw FxEmbedLookupError.unavailable }
     }
 
-    /// Parse only the requested public post's own media. Quoted/reposted
-    /// objects, profiles, proxy URLs and non-X downloads cannot become files.
-    static func fxEmbedCandidates(in data: Data, for url: URL) throws -> [MediaCandidate] {
+    private static func fxEmbedStatus(in data: Data, for url: URL) throws -> (id: String, status: [String: Any], author: [String: Any]) {
         guard data.count <= maximumResponseBytes, let requested = postID(for: url),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               (root["code"] as? Int) == 200,
               let status = root["status"] as? [String: Any], status["id"] as? String == requested,
               status["provider"] as? String == "twitter",
               let rawPost = status["url"] as? String, let returnedURL = URL(string: rawPost), postID(for: returnedURL) == requested,
-              let author = status["author"] as? [String: Any], author["protected"] as? Bool == false,
-              let media = status["media"] as? [String: Any], let own = media["all"] as? [[String: Any]],
+              let author = status["author"] as? [String: Any], author["protected"] as? Bool == false else {
+            throw FxEmbedLookupError.unavailable
+        }
+        return (requested, status, author)
+    }
+
+    private static func fxEmbedDetails(id: String, status: [String: Any], author: [String: Any]) -> XPostDetails? {
+        let fields: [String: Any?] = [
+            "id": id, "handle": author["screen_name"], "name": author["name"], "avatar": author["avatar_url"],
+            "caption": status["text"], "postedAt": status["created_timestamp"] ?? status["created_at"],
+            "replies": status["replies"], "reposts": status["retweets"] ?? status["reposts"], "likes": status["likes"], "views": status["views"]
+        ]
+        return XPostDetails.parse(fields.compactMapValues { $0 }, for: id)
+    }
+
+    /// Request missing public counts only when the user chooses a post export.
+    /// Details captured from a browser session never activate this lookup.
+    static func exportDetails(for candidate: MediaCandidate) async throws -> XPostDetails? {
+        guard candidate.canSaveWithXPostDetails, var details = candidate.xPostDetails else { return nil }
+        guard details.canUsePublicLookup, (details.replies == nil || details.reposts == nil ||
+                details.likes == nil || details.views == nil),
+              let page = candidate.sourcePageURL, let endpoint = try? fxEmbedURL(for: page) else { return details }
+        do {
+            let data: Data
+            if let cached = await fxEmbedCache.value(for: details.postID) { data = cached }
+            else { data = try await XPostJSONLoader.fetch(endpoint, timeout: 6) }
+            let (id, status, author) = try fxEmbedStatus(in: data, for: page)
+            await fxEmbedCache.insert(data, for: id)
+            if let extra = fxEmbedDetails(id: id, status: status, author: author),
+               extra.handle.caseInsensitiveCompare(details.handle) == .orderedSame {
+                details.replies = details.replies ?? extra.replies
+                details.reposts = details.reposts ?? extra.reposts
+                details.likes = details.likes ?? extra.likes
+                details.views = details.views ?? extra.views
+                details.avatarURL = details.avatarURL ?? extra.avatarURL
+                details.postedAt = details.postedAt ?? extra.postedAt
+            }
+        } catch {
+            try Task.checkCancellation()
+        }
+        return details
+    }
+
+    /// Parse only the requested public post's own media. Quoted/reposted
+    /// objects, profiles, proxy URLs and non-X downloads cannot become files.
+    static func fxEmbedCandidates(in data: Data, for url: URL) throws -> [MediaCandidate] {
+        let (requested, status, author) = try fxEmbedStatus(in: data, for: url)
+        guard let media = status["media"] as? [String: Any], let own = media["all"] as? [[String: Any]],
               !own.isEmpty, own.count <= DownloadPolicy.maximumCandidates else { throw FxEmbedLookupError.unavailable }
         var attachments: [[String: Any]] = []
         for item in own {
@@ -174,6 +294,7 @@ enum XPostDiscovery {
         return try candidates(in: translated, for: url).map { candidate in
             var result = candidate
             result.title += " · FxEmbed lookup"
+            result.xPostDetails = fxEmbedDetails(id: requested, status: status, author: author)
             return result
         }
     }
@@ -289,6 +410,19 @@ enum XPostDiscovery {
         // movie we failed to resolve. Let the user try the scoped browser path.
         if missingMovie { throw XPostDiscoveryError.noDirectVideo }
         guard !output.isEmpty else { throw hasMovie ? XPostDiscoveryError.noDirectVideo : XPostDiscoveryError.noAttachments }
+        if let user = root["user"] as? [String: Any], user["protected"] as? Bool != true {
+            let fields: [String: Any?] = [
+                "id": requestedID, "handle": user["screen_name"], "name": user["name"],
+                "avatar": user["profile_image_url_https"],
+                "caption": (root["text"] as? String).map(MediaDiscovery.decodeEntities),
+                "postedAt": root["created_at"], "replies": root["conversation_count"] ?? root["reply_count"],
+                "reposts": root["retweet_count"], "likes": root["favorite_count"], "views": root["view_count"]
+            ]
+            if var details = XPostDetails.parse(fields.compactMapValues { $0 }, for: requestedID) {
+                details.canUsePublicLookup = true
+                for index in output.indices { output[index].xPostDetails = details }
+            }
+        }
         return output
     }
 
@@ -407,24 +541,24 @@ private final class XPostJSONLoader: NSObject, URLSessionDataDelegate, @unchecke
     private var receivedResponse = false
     private var expectedHost = "cdn.syndication.twimg.com"
 
-    static func fetch(_ url: URL) async throws -> Data {
+    static func fetch(_ url: URL, timeout: TimeInterval? = nil) async throws -> Data {
         guard url.scheme == "https", url.user == nil, url.password == nil,
               url.port == nil, let host = url.host?.lowercased(),
               ["cdn.syndication.twimg.com", "api.fxtwitter.com"].contains(host) else { throw XPostDiscoveryError.unavailable }
         let loader = XPostJSONLoader()
         loader.expectedHost = host
         return try await withTaskCancellationHandler(operation: {
-            try await withCheckedThrowingContinuation { loader.start(url, continuation: $0) }
+            try await withCheckedThrowingContinuation { loader.start(url, timeout: timeout, continuation: $0) }
         }, onCancel: { loader.cancel() })
     }
 
-    private func start(_ url: URL, continuation: CheckedContinuation<Data, Error>) {
+    private func start(_ url: URL, timeout: TimeInterval?, continuation: CheckedContinuation<Data, Error>) {
         lock.lock()
         if cancelled { lock.unlock(); continuation.resume(throwing: CancellationError()); return }
         self.continuation = continuation
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 20
-        configuration.timeoutIntervalForResource = 30
+        configuration.timeoutIntervalForRequest = timeout ?? 20
+        configuration.timeoutIntervalForResource = timeout ?? 30
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil

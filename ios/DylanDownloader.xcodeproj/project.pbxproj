@@ -138,6 +138,10 @@
 			isa = PBXBuildFile;
 			fileRef = FBE49544A63B25BE9CB029D1 /* XPostDiscovery.swift */;
 		};
+		6A72CBF167F27899B3BFB73B /* XPostExport.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 71E278CEDF4CC9A64E74DE4D /* XPostExport.swift */;
+		};
 		97091C46DA3EBDFFEFCC0BFD /* YouTubeDiscovery.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 854F035CE21737A5515972EB /* YouTubeDiscovery.swift */;
@@ -273,6 +277,10 @@
 		10EEC90B701A534D1AF15AC0 /* XPostDiscovery.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = FBE49544A63B25BE9CB029D1 /* XPostDiscovery.swift */;
+		};
+		AB27F854C12AEEA0CB732DD8 /* XPostExport.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 71E278CEDF4CC9A64E74DE4D /* XPostExport.swift */;
 		};
 		9ECD9442B2D60153A91B1787 /* YouTubeDiscovery.swift */ = {
 			isa = PBXBuildFile;
@@ -826,6 +834,13 @@
 			path = "DylanDownloader/Core/XPostDiscovery.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		71E278CEDF4CC9A64E74DE4D /* XPostExport.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "XPostExport.swift";
+			path = "DylanDownloader/Core/XPostExport.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		854F035CE21737A5515972EB /* YouTubeDiscovery.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -1245,6 +1260,7 @@
 				13EF488BE4DAE515FBE82BED /* VideoMetadata.swift */,
 				A45CB0F13BAE447E8859DD3A /* XGIFConverter.swift */,
 				FBE49544A63B25BE9CB029D1 /* XPostDiscovery.swift */,
+				71E278CEDF4CC9A64E74DE4D /* XPostExport.swift */,
 				854F035CE21737A5515972EB /* YouTubeDiscovery.swift */,
 			);
 			name = Core;
@@ -1607,6 +1623,7 @@
 				36372F746385274A51E48DA5 /* VideoMetadata.swift */,
 				CFBA2B79DAAB75DEA4B6B5A2 /* XGIFConverter.swift */,
 				A3F81EF6CD0E8734ECE41D94 /* XPostDiscovery.swift */,
+				6A72CBF167F27899B3BFB73B /* XPostExport.swift */,
 				97091C46DA3EBDFFEFCC0BFD /* YouTubeDiscovery.swift */,
 				F129AE877106D56F9B493DB4 /* DylanDownloaderApp.swift */,
 				30AB6D12044CDDBD430EE0A1 /* AudioExportViewController.swift */,
@@ -1641,6 +1658,7 @@
 				8253367D172B286587515F24 /* Models.swift */,
 				03E79A2605856AEAD2F003A6 /* MediaDiscovery.swift */,
 				10EEC90B701A534D1AF15AC0 /* XPostDiscovery.swift */,
+				AB27F854C12AEEA0CB732DD8 /* XPostExport.swift */,
 				9ECD9442B2D60153A91B1787 /* YouTubeDiscovery.swift */,
 				061EA045E47CCDDAF8D99985 /* TikTokVideoDiscovery.swift */,
 				958DA9B0B523F5E409750FD4 /* RedditPostDiscovery.swift */,
@@ -1765,7 +1783,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "62";
+				CURRENT_PROJECT_VERSION = "63";
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1792,7 +1810,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
-				CURRENT_PROJECT_VERSION = "62";
+				CURRENT_PROJECT_VERSION = "63";
 				MARKETING_VERSION = "0.1.51";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1819,7 +1837,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "62";
+				CURRENT_PROJECT_VERSION = "63";
 				MARKETING_VERSION = "0.1.51";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1918,7 +1936,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "62";
+				CURRENT_PROJECT_VERSION = "63";
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1945,7 +1963,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
-				CURRENT_PROJECT_VERSION = "62";
+				CURRENT_PROJECT_VERSION = "63";
 				MARKETING_VERSION = "0.1.51";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1972,7 +1990,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "62";
+				CURRENT_PROJECT_VERSION = "63";
 				MARKETING_VERSION = "0.1.51";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;

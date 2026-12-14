@@ -1,7 +1,8 @@
 /* Shared page snapshot for Kimiko’s Downloader and its Safari Action extension.
  * Runs only when Find media or the Safari action is invoked. It reads metadata
- * and DOM media attributes; it does not read cookies, form values or page bodies,
- * send requests or evaluate website-provided code. X scans may read already-loaded
+ * and DOM media attributes, plus visible details from the exact X post. It does
+ * not read cookies or form values, send requests or run website-provided code.
+ * X scans may read already-loaded
  * resource URL names only when an exact media ID matches the selected player’s poster.
  */
 var ExtensionPreprocessingJS = new (function () {
@@ -66,6 +67,57 @@ var ExtensionPreprocessingJS = new (function () {
       const absolute = raw => {
         if (!raw || typeof raw !== 'string' || raw.length > 8192) return '';
         try { return new URL(raw, pageBase).href; } catch (_) { return ''; }
+      };
+      const details = () => {
+        const owned = selector => Array.from(article.querySelectorAll(selector)).slice(0, 60)
+          .filter(node => ownedBy(node, article) && !explicitlyHidden(node));
+        const visibleText = (node, limit) => (node?.innerText ?? node?.textContent ?? '').trim().slice(0, limit);
+        const times = owned('time').filter(time => statusID(time.closest('a[href]')?.getAttribute('href')) === postID);
+        const timestamp = times[0];
+        const postPath = new URL(absolute(timestamp?.closest('a[href]')?.getAttribute('href')) || pageBase).pathname;
+        const namedHandle = postPath.match(/^\/(?!i\/)([A-Za-z0-9_]{1,30})\/status\//i)?.[1];
+        const authors = owned('[data-testid="User-Name"]');
+        if (authors.length !== 1) return null;
+        const profileHandle = link => {
+          if (!link || !ownedBy(link, article)) return '';
+          try {
+            const url = new URL(link.getAttribute('href'), pageBase);
+            if (url.protocol !== 'https:' || url.port || url.username || url.password || !xHosts.includes(url.hostname)) return '';
+            return url.pathname.match(/^\/([A-Za-z0-9_]{1,30})\/?$/)?.[1] || '';
+          } catch (_) { return ''; }
+        };
+        const profileLinks = Array.from(authors[0].querySelectorAll('a[href]')).slice(0, 10)
+          .map(link => ({handle: profileHandle(link), text: visibleText(link, 100)})).filter(link => link.handle);
+        const account = profileLinks.find(link => link.text.toLowerCase() === '@' + link.handle.toLowerCase());
+        if (!account || (namedHandle && namedHandle.toLowerCase() !== account.handle.toLowerCase())) return null;
+        const name = profileLinks.find(link => link.handle.toLowerCase() === account.handle.toLowerCase() &&
+          link.text && !link.text.startsWith('@'))?.text || account.handle;
+        const avatar = owned('[data-testid="Tweet-User-Avatar"] img').find(img =>
+          profileHandle(img.closest('a[href]')).toLowerCase() === account.handle.toLowerCase());
+        const number = /^[0-9]{1,19}(?:[.,\u00a0\u202f ][0-9]{1,3}){0,6}[KMB]?$/i;
+        const count = (node, labels) => {
+          if (!node) return '';
+          const aria = node.getAttribute('aria-label') || '';
+          const pattern = new RegExp('^([0-9][0-9., \\u00a0\\u202f]{0,23}[KMB]?)\\s+(?:' + labels + ')\\b', 'i');
+          const shown = visibleText(node, 48);
+          const match = aria.match(pattern) || shown.match(pattern);
+          const value = match ? match[1].trim() : shown;
+          return number.test(value) ? value : '';
+        };
+        const analytics = owned('a[href]').find(link => {
+          const path = (link.getAttribute('href') || '').split(/[?#]/, 1)[0];
+          return path.endsWith('/analytics') && statusID(path.slice(0, -'/analytics'.length)) === postID;
+        });
+        return {
+          id: postID, handle: account.handle, name,
+          avatar: absolute(avatar?.currentSrc || avatar?.getAttribute('src')),
+          caption: visibleText(owned('[data-testid="tweetText"]')[0], 1201),
+          postedAt: timestamp?.getAttribute('datetime') || '',
+          replies: count(owned('[data-testid="reply"]')[0], 'repl(?:y|ies)'),
+          reposts: count(owned('[data-testid="retweet"],[data-testid="unretweet"]')[0], 'reposts?|retweets?'),
+          likes: count(owned('[data-testid="like"],[data-testid="unlike"]')[0], 'likes?'),
+          views: count(analytics, 'views?')
+        };
       };
       const add = (raw, kind, poster = '') => {
         const url = absolute(raw);
@@ -248,7 +300,10 @@ var ExtensionPreprocessingJS = new (function () {
           if (ownedBy(img, article)) add(img.currentSrc || img.getAttribute('src'), 'image');
         }
       }
-      return snapshot(postID, true);
+      const result = snapshot(postID, true);
+      const postDetails = items.length ? details() : null;
+      if (postDetails) result.xPostDetails = postDetails;
+      return result;
   };
   const scanGeneric = (reelOnly) => {
     'use strict';

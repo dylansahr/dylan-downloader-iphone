@@ -197,7 +197,8 @@ enum PageMediaDiscovery {
             }
             // A missing/ambiguous article is an honest empty result. Rows from
             // such a snapshot are never allowed to fall back to generic media.
-            candidates = matchedPost ? parseXRows(rows, pageURL: pageURL, postID: postID) : []
+            let details = (payload["xPostDetails"] as? [String: Any]).flatMap { XPostDetails.parse($0, for: postID) }
+            candidates = matchedPost ? parseXRows(rows, pageURL: pageURL, postID: postID, details: details) : []
         } else if PixivPostDiscovery.postID(for: pageURL) != nil {
             if let snapshot = payload["pixiv"] as? [String: Any] {
                 candidates = try PixivPostDiscovery.snapshotCandidates(in: snapshot, for: pageURL)
@@ -343,13 +344,15 @@ enum PageMediaDiscovery {
         }
     }
 
-    private static func parseXRows(_ rows: [[String: Any]], pageURL: URL, postID: String) -> [MediaCandidate] {
+    private static func parseXRows(_ rows: [[String: Any]], pageURL: URL, postID: String,
+                                   details: XPostDetails?) -> [MediaCandidate] {
         var seen: Set<String> = []
         var output: [MediaCandidate] = []
         var currentPreview: URL?
         func append(_ url: URL, kind: MediaKind, title: String, mime: String?) {
             guard seen.insert(url.absoluteString).inserted else { return }
-            output.append(MediaCandidate(url: url, title: title, kind: kind, sourcePageURL: pageURL, mimeType: mime, previewURL: currentPreview))
+            output.append(MediaCandidate(url: url, title: title, kind: kind, sourcePageURL: pageURL,
+                                         mimeType: mime, previewURL: currentPreview, xPostDetails: details))
         }
         for row in rows {
             currentPreview = MediaCandidate.checkedPreview(row["poster"] as? String)

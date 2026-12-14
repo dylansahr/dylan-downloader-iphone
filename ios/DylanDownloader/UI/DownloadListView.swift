@@ -113,7 +113,7 @@ struct DownloadListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Your originals.")
+                    Text("Your downloads.")
                         .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     Text("\(savedCount) saved · \(activeCount) active")
                         .font(.subheadline)
@@ -153,6 +153,7 @@ struct DownloadListView: View {
                                 saveToPhotos: { saveToPhotos(item) },
                                 saveAsGIF: { saveToPhotos(item, asGIF: true) },
                                 saveBoth: { saveToPhotos(item, asGIF: true, withOriginalVideo: true) },
+                                saveWithPostDetails: { downloads.saveWithXPostDetails(item.id) },
                                 cancel: { downloads.cancel(item.id) },
                                 retry: { downloads.retry(item.id) },
                                 remove: { downloads.removeRecord(item.id) },
@@ -253,6 +254,7 @@ private struct DownloadItemCard: View {
     let saveToPhotos: () -> Void
     let saveAsGIF: () -> Void
     let saveBoth: () -> Void
+    let saveWithPostDetails: () -> Void
     let cancel: () -> Void
     let retry: () -> Void
     let remove: () -> Void
@@ -385,6 +387,14 @@ private struct DownloadItemCard: View {
                             .buttonStyle(DDPrimaryButtonStyle())
                             .disabled(photoSaveBusy || savedToPhotos || item.originalVideoSavedToPhotos == true)
                             .accessibilityHint("Adds the downloaded video, animated GIF or photo to Photos without converting it.")
+                        }
+                        if item.candidate.canSaveWithXPostDetails {
+                            Button(action: saveWithPostDetails) {
+                                Label("Save with Post Details", systemImage: "person.text.rectangle")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(DDSecondaryButtonStyle())
+                            .disabled(photoSaveBusy || savedToPhotos)
                         }
                         if canConvertGIF {
                             Button(action: saveBoth) {

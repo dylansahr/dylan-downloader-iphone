@@ -339,6 +339,12 @@ private struct BrowserMediaResults: View {
                 if model.candidates.contains(where: \.isDownloadable) {
                     VStack(spacing: 8) {
                         DownloadSelectionButton(selection: selected, isSubmitting: isAdding) { addSelected() }
+                        if !selected.isEmpty, selected.allSatisfy(\.canSaveWithXPostDetails) {
+                            Button("Save with Post Details") { addSelected(includeXPostDetails: true) }
+                                .buttonStyle(DDSecondaryButtonStyle())
+                                .disabled(isAdding)
+                                .accessibilityHint("Creates a photo or video with the X post details when Kimiko is open.")
+                        }
                         if selected.count == 1, selected.first?.canConvertToGIF == true {
                             Button("Save as animated GIF") { addSelected(asGIF: true) }
                                 .buttonStyle(DDSecondaryButtonStyle())
@@ -390,14 +396,14 @@ private struct BrowserMediaResults: View {
         if let first = model.candidates.first(where: { $0.isDownloadable }) { selectedIDs = [first.id] }
     }
 
-    private func addSelected(asGIF: Bool = false) {
+    private func addSelected(asGIF: Bool = false, includeXPostDetails: Bool = false) {
         guard !isAdding else { return }
         let chosen = selected
         isAdding = true
         Task { @MainActor in
             for candidate in chosen {
                 let cookies = await model.cookies(for: candidate.url)
-                downloads.enqueue(candidate, cookies: cookies, asGIF: asGIF)
+                downloads.enqueue(candidate, cookies: cookies, asGIF: asGIF, includeXPostDetails: includeXPostDetails)
             }
             isAdding = false
             dismiss()

@@ -11,7 +11,7 @@ import ImageIO
 /// Browser dismissal is not a save result; only a validated page can add sources.
 @MainActor
 final class ActionViewController: UIViewController, UIAdaptivePresentationControllerDelegate, UIScrollViewDelegate {
-    private enum Stage: Equatable { case loading, browsing, choices, downloading, ready, convertingGIF, savingPhotos, savedPhotos, empty, failed }
+    private enum Stage: Equatable { case loading, browsing, choices, downloading, ready, convertingGIF, renderingPost, savingPhotos, savedPhotos, empty, failed }
     private var stage: Stage = .loading
     private var result: PageMediaResult?
     private var selectedAssetIndices: Set<Int> = []
@@ -19,7 +19,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var savedCandidateIndices: Set<Int> = []
     private var batchIndices: [Int] = []
     private var batchActive = false
-    private enum BatchFormat: Equatable { case automatic, original, gif, both }
+    private enum BatchFormat: Equatable { case automatic, original, gif, both, postDetails }
     private var batchFormat: BatchFormat = .automatic
     private struct PrefetchedDownload: Sendable {
         let id: UUID
@@ -123,6 +123,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var checkedSizes: Set<String> = []
     private let gifButton = UIButton(type: .system)
     private let bothButton = UIButton(type: .system)
+    private let postDetailsButton = UIButton(type: .system)
     private let gifSlot = UIView()
     private let bothSlot = UIView()
     private let batchButton = UIButton(type: .system)
@@ -215,7 +216,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 button.trailingAnchor.constraint(equalTo: slot.trailingAnchor)
             ])
         }
-        let mainRow = UIStackView(arrangedSubviews: [primary, gifSlot, bothSlot])
+        let mainRow = UIStackView(arrangedSubviews: [primary, postDetailsButton, gifSlot, bothSlot])
         mainRow.axis = .vertical
         mainRow.distribution = .fill
         mainRow.spacing = 8
@@ -298,6 +299,13 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         bothButton.configuration?.image = UIImage(systemName: "square.stack")
         bothButton.addTarget(self, action: #selector(bothTapped), for: .touchUpInside)
         bothButton.accessibilityIdentifier = "SafariSaveVideoAndGIF"
+        postDetailsButton.configuration = gifConfiguration
+        postDetailsButton.configuration?.title = "Save with Post Details"
+        postDetailsButton.configuration?.titleLineBreakMode = .byWordWrapping
+        postDetailsButton.configuration?.image = UIImage(systemName: "person.text.rectangle")
+        postDetailsButton.accessibilityIdentifier = "SafariSaveWithPostDetails"
+        postDetailsButton.accessibilityHint = "Saves a photo or video with its X post details. Keep this screen open while Kimiko creates it."
+        postDetailsButton.addTarget(self, action: #selector(postDetailsTapped), for: .touchUpInside)
         batchButton.configuration = gifConfiguration
         batchButton.configuration?.titleLineBreakMode = .byWordWrapping
         batchButton.configuration?.image = UIImage(systemName: "square.and.arrow.down.on.square")
@@ -871,9 +879,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         case .downloading: messageLabel.text = "Downloading" + batchProgress + "… Keep this screen open."
         case .ready: messageLabel.text = lastSaveError ?? "Ready for Photos."
         case .convertingGIF: messageLabel.text = "Creating GIF" + batchProgress + "… Keep this screen open."
+        case .renderingPost: messageLabel.text = "Adding post details" + batchProgress + "… Keep this screen open."
         case .savingPhotos: messageLabel.text = "Saving to Photos" + batchProgress + "…"
         case .savedPhotos: messageLabel.text = savedCandidateIndices.count > 1
-            ? "Saved \(savedCandidateIndices.count) items to Photos." : "Saved to Photos."
+            ? "Saved \(savedCandidateIndices.count) items to Photos."
+            : batchFormat == .postDetails ? "Saved with post details to Photos." : "Saved to Photos."
         case .failed: messageLabel.text = "Couldn’t finish saving. Your original has not been replaced."
         case .empty where usesSiteSpecificLookup: messageLabel.text = message
         case .empty: messageLabel.text = sharedPostURL != nil
@@ -899,6 +909,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             diagnosticsButton.isEnabled = false
             gifButton.isEnabled = false
             bothButton.isEnabled = false
+            postDetailsButton.isEnabled = false
             closeButton.isEnabled = false
             isModalInPresentation = false
             return
@@ -906,7 +917,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         detailsLabel.isHidden = !showDetails
         diagnosticsButton.isHidden = !showDetails && stage != .failed && stage != .empty
         detailsButton.setTitle(showDetails ? "Hide details" : "Details", for: .normal)
-        let working = stage == .loading || stage == .downloading || stage == .convertingGIF || stage == .savingPhotos
+        let working = stage == .loading || stage == .downloading || stage == .convertingGIF || stage == .renderingPost || stage == .savingPhotos
         if working { spinner.startAnimating() } else { spinner.stopAnimating() }
         let remaining = remainingOriginalIndices
         batchButton.isHidden = !((stage == .choices || stage == .failed) && remaining.count > 1)
@@ -933,6 +944,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let hasGIFChoice = selected.contains { $0.canSaveAsGIF }
         let readyGIF = stage == .ready && file != nil && selectedCandidate?.canSaveAsGIF == true
         let choosing = stage == .choices || stage == .failed
+        postDetailsButton.isHidden = !(choosing && !selected.isEmpty && selected.allSatisfy(\.canSaveWithXPostDetails)
+            || stage == .ready && file != nil && selectedCandidate?.canSaveWithXPostDetails == true)
+        postDetailsButton.isEnabled = !working
         let backgroundAvailable = choosing && usesSharedDownloadQueue
             && remaining.contains { index in
                 result.map { ShareDownloadInbox.supports($0.candidates[index]) } == true
@@ -974,7 +988,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         }
         primary.configuration?.image = UIImage(systemName: stage == .empty && sharedPostURL != nil ? "person.crop.circle" : stage == .empty && sharedArtworkURL != nil ? "globe" : stage == .empty || stage == .failed ? "arrow.clockwise" : "arrow.down.to.line")
         primary.configuration?.imagePadding = 10
-        closeButton.configuration?.title = stage == .convertingGIF ? "Cancel GIF conversion" : stage == .downloading ? "Cancel download" :
+        closeButton.configuration?.title = stage == .renderingPost ? "Cancel post export" : stage == .convertingGIF ? "Cancel GIF conversion" : stage == .downloading ? "Cancel download" :
             (stage == .ready && !originalVideoSavedForGIF ? "Discard and close" : stage == .savedPhotos ? "Done" : "Close")
         closeButton.isEnabled = stage != .savingPhotos
         isModalInPresentation = working
@@ -1114,6 +1128,16 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         }
     }
 
+    @objc private func postDetailsTapped() {
+        guard !hasFinished else { return }
+        if stage == .ready {
+            batchFormat = .postDetails
+            saveWithPostDetails()
+        } else {
+            beginSelectedSave(.postDetails)
+        }
+    }
+
     @objc private func toggleDetails() { showDetails.toggle(); updateControls() }
     @objc private func copyDiagnostics() {
         let candidate = stage == .choices
@@ -1122,7 +1146,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         var report = DownloadDiagnostics.report(candidate: candidate, sourceURL: inputURL, stage: String(describing: stage),
             bytes: file?.byteCount ?? lastReceivedBytes, expectedBytes: expectedTransferBytes, status: detailMessage,
             error: diagnosticError, page: result, timeline: timeline,
-            isActive: [.loading, .downloading, .convertingGIF, .savingPhotos].contains(stage))
+            isActive: [.loading, .downloading, .convertingGIF, .renderingPost, .savingPhotos].contains(stage))
         if sharedPostURL != nil { report += "\nX sign-in route: available; opened=\(recoveryAttempts)" }
         if sharedArtworkURL != nil { report += "\nArtwork page route: available; opened=\(recoveryAttempts)" }
         report += "\nItems: found=\(result?.candidates.count ?? 0); selected=\(selectedRemainingIndices.count); saved=\(savedCandidateIndices.count); batch-active=\(batchActive)"
@@ -1203,6 +1227,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let candidates = indices.map { page.candidates[$0] }
         if format == .gif, !candidates.allSatisfy({ $0.canSaveAsGIF }) { return }
         if format == .both, !candidates.allSatisfy({ $0.canConvertToGIF }) { return }
+        if format == .postDetails, !candidates.allSatisfy(\.canSaveWithXPostDetails) { return }
         discardPrefetchedDownloads(keeping: Set(indices))
         batchIndices = indices
         batchActive = indices.count > 1
@@ -1213,7 +1238,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     private func startBatchDownload() {
         let convert = selectedCandidate?.canConvertToGIF == true
-            && (batchFormat == .automatic ? selectedCandidate?.isVideoAnimation == true : batchFormat != .original)
+            && (batchFormat == .gif || batchFormat == .both ||
+                batchFormat == .automatic && selectedCandidate?.isVideoAnimation == true)
         startSelectedDownload(saveToPhotos: true, asGIF: convert, withOriginalVideo: batchFormat == .both)
     }
 
@@ -1378,7 +1404,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             if fixtureDisableAutomaticPhotoSave { shouldSave = false }
             #endif
             if shouldSave {
-                if saveAsGIFWhenReady { saveAsGIFToPhotos(saveOriginalToo: saveVideoAndGIFWhenReady) }
+                if batchFormat == .postDetails { saveWithPostDetails() }
+                else if saveAsGIFWhenReady { saveAsGIFToPhotos(saveOriginalToo: saveVideoAndGIFWhenReady) }
                 else { saveToPhotos() }
             } else { loadPreview() }
         case .failure(let error):
@@ -1427,6 +1454,39 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 self.timeline.recordFailure(error)
                 self.lastSaveError = error.localizedDescription
                 self.show(.ready, message: error.localizedDescription + " Your temporary download remains available to retry Photos until you close this window.", error: error.localizedDescription)
+            }
+        }
+    }
+
+    private func saveWithPostDetails() {
+        guard stage == .ready, photoSave == nil, !hasSavedToPhotos, let file, let candidate = selectedCandidate,
+              candidate.canSaveWithXPostDetails else { return }
+        lastSaveError = nil
+        show(.renderingPost, message: "Creating an X post card with the selected media.")
+        photoSave = Task { @MainActor [weak self] in
+            do {
+                let card = try await XPostExport.render(file.url, candidate: candidate)
+                defer { try? FileManager.default.removeItem(at: card.deletingLastPathComponent()) }
+                try Task.checkCancellation()
+                guard let self, !self.hasFinished else { return }
+                self.show(.savingPhotos, message: "Adding the post card to Photos…")
+                #if DYLAN_SHARE_RUNTIME_TESTS
+                let savedIdentifier: String
+                if let save = self.fixtureSaveOriginal { savedIdentifier = try await save(card) }
+                else { savedIdentifier = try await PhotoLibrarySaver.save(card, downloadedAt: file.downloadedAt) }
+                self.fixtureSavedPhotoIdentifiers.append(savedIdentifier)
+                #else
+                _ = try await PhotoLibrarySaver.save(card, downloadedAt: file.downloadedAt)
+                #endif
+                guard !self.hasFinished else { return }
+                self.finishedSavingSelectedItem(message: "Saved with post details to Photos.")
+            } catch {
+                guard let self, !self.hasFinished else { return }
+                self.photoSave = nil
+                if !(error is CancellationError) { self.timeline.recordFailure(error) }
+                let detail = error is CancellationError ? "Post export cancelled." : error.localizedDescription
+                self.lastSaveError = detail + " The original is ready to save."
+                self.show(.ready, message: self.lastSaveError!, error: error is CancellationError ? nil : detail)
             }
         }
     }
@@ -1505,7 +1565,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     @objc private func closeTapped() {
-        if stage == .convertingGIF { photoSave?.cancel(); return }
+        if stage == .convertingGIF || stage == .renderingPost { photoSave?.cancel(); return }
         if stage == .ready && !originalVideoSavedForGIF {
             let alert = UIAlertController(title: "Discard this file?", message: "It has not been saved to Photos yet.", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "Keep file", style: .cancel))

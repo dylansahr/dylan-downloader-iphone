@@ -21,7 +21,8 @@ final class PhotoLibrarySaveTests: XCTestCase {
         HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
         let post = URL(string: "https://x.com/fixture/status/123456789?s=46")!
         let json = try JSONSerialization.data(withJSONObject: ["code": 200, "status": ["id": "123456789",
-            "url": "https://x.com/fixture/status/123456789", "provider": "twitter", "author": ["protected": false],
+            "url": "https://x.com/fixture/status/123456789", "provider": "twitter",
+            "author": ["protected": false, "name": "Fixture Author", "screen_name": "fixture"],
             "media": ["all": [["type": "video", "url": remote.absoluteString]]]]])
         let item = NSExtensionItem()
         item.attachments = [NSItemProvider(item: post as NSURL, typeIdentifier: UTType.url.identifier)]
@@ -49,6 +50,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let deadline = Date().addingTimeInterval(30)
         while !primary.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(primary.isEnabled)
+        XCTAssertFalse(try shareButton("SafariSaveWithPostDetails", in: controller.view).isHidden)
         let started = Date()
         primary.sendActions(for: .touchUpInside)
         while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
@@ -66,6 +68,79 @@ final class PhotoLibrarySaveTests: XCTestCase {
         report("x-fxembed-share-photos", ["fallbackUsed": true, "exactPostPreserved": true,
             "originalBytesPreserved": true, "photosAssetVerified": true, "photosUsesDownloadTime": true,
             "noHostLoginImported": true, "physicalXShareInvocationTested": false])
+    }
+
+    @MainActor
+    func testSharingXWithPostDetailsSavesAPhotoAndAPlayableVideoWithAudio() async throws {
+        try await requireFixtureLibraryAccess()
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let movie = try await fixture.download()
+        let size = CGSize(width: 80, height: 60)
+        let still = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let photoBytes = try XCTUnwrap(still.pngData())
+        let post = URL(string: "https://x.com/fixture/status/123456789")!
+        let details = XPostDetails(postID: "123456789", displayName: "Fixture Author", handle: "fixture",
+                                   caption: "A caption with the card", postedAt: Date(timeIntervalSince1970: 1_785_000_000),
+                                   replies: "16", reposts: "77", likes: "531", views: "12K")
+        let inputs: [(url: URL, kind: MediaKind, mime: String, bytes: Data)] = [
+            (URL(string: "https://pbs.twimg.com/media/XPostCardFixture?format=png&name=orig")!, .image, "image/png", photoBytes),
+            (URL(string: "https://video.twimg.com/amplify_video/987/vid/avc1/160x90/postcard-fixture.mp4")!,
+                .video, "video/mp4", try Data(contentsOf: movie))
+        ]
+        for input in inputs {
+            HLSFixtureURLProtocol.register(.data(input.bytes, status: 200, headers: ["Content-Type": input.mime]), for: input.url)
+            let candidate = MediaCandidate(url: input.url, title: "Fixture", kind: input.kind, sourcePageURL: post,
+                                           mimeType: input.mime, xPostDetails: details)
+            let item = NSExtensionItem()
+            item.attachments = [NSItemProvider(item: post as NSURL, typeIdentifier: UTType.url.identifier)]
+            let controller = ActionViewController()
+            controller.fixtureSharedItems = [item]
+            controller.fixtureEndingContext = ShareRequestEndingContext()
+            controller.fixturePreviewLoader = { _ in nil }
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [HLSFixtureURLProtocol.self]
+            controller.fixtureSessionConfiguration = config
+            controller.fixtureSharedLinkLookup = { requested in
+                try SharedLinkDiscovery.result(from: [candidate], requestedURL: requested)
+            }
+            controller.loadViewIfNeeded()
+            let save = try shareButton("SafariSaveWithPostDetails", in: controller.view)
+            let primary = try shareButton("SafariDownloadPrimary", in: controller.view)
+            let deadline = Date().addingTimeInterval(45)
+            while !primary.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertFalse(save.isHidden)
+            XCTAssertTrue(save.isEnabled)
+            let started = Date()
+            save.sendActions(for: .touchUpInside)
+            while controller.fixtureSavedPhotoIdentifiers.isEmpty, Date() < deadline {
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            let id = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
+            let (asset, resource, bytes) = try await readOriginal(id, type: input.kind == .image ? .photo : .video, directory: fixture.directory)
+            XCTAssertTrue(resource.originalFilename.hasPrefix("Kimiko-X-123456789"))
+            XCTAssertNotEqual(bytes, input.bytes)
+            XCTAssertEqual(asset.pixelWidth, 1_080)
+            XCTAssertGreaterThan(asset.pixelHeight, 750)
+            XCTAssertGreaterThanOrEqual(try XCTUnwrap(asset.creationDate), started.addingTimeInterval(-1))
+            if input.kind == .image {
+                XCTAssertTrue(bytes.starts(with: [0x89, 0x50, 0x4e, 0x47]))
+            } else {
+                let url = fixture.directory.appendingPathComponent("post-card-readback.mp4")
+                try bytes.write(to: url)
+                let exported = AVURLAsset(url: url)
+                let audio = try await exported.loadTracks(withMediaType: .audio)
+                XCTAssertFalse(audio.isEmpty)
+                XCTAssertEqual(asset.duration, 2, accuracy: 0.14)
+                let generator = AVAssetImageGenerator(asset: exported)
+                let frame = try await generator.image(at: CMTime(value: 1, timescale: 2)).image
+                XCTAssertEqual(frame.width, 1_080)
+                XCTAssertEqual(frame.height, asset.pixelHeight)
+            }
+        }
     }
 
     @MainActor

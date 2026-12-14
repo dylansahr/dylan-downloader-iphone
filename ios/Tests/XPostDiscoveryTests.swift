@@ -11,6 +11,46 @@ final class XPostDiscoveryTests: XCTestCase {
     private let postID = "2114152161034600804"
     private var post: URL { URL(string: "https://x.com/example/status/\(postID)?s=46")! }
 
+    func testPublicXDetailsBelongToTheSelectedAttachmentAndSurviveAQueueRoundTrip() throws {
+        let payload = try response(media: [
+            ["type": "photo", "media_url_https": "https://pbs.twimg.com/media/Fixture.jpg"]
+        ], extra: [
+            "user": ["screen_name": "example", "name": "Example Artist",
+                     "profile_image_url_https": "https://pbs.twimg.com/profile_images/1/avatar_normal.jpg"],
+            "created_at": "2026-12-13T20:57:00.000Z", "text": "First line &amp; friends\nSecond line",
+            "conversation_count": 0, "favorite_count": 531, "view_count": true,
+            "quoted_tweet": ["retweet_count": 99]
+        ])
+        let candidate = try XCTUnwrap(XPostDiscovery.candidates(in: payload, for: post).first)
+        let details = try XCTUnwrap(candidate.xPostDetails)
+        XCTAssertTrue(candidate.canSaveWithXPostDetails)
+        XCTAssertEqual(details.displayName, "Example Artist")
+        XCTAssertEqual(details.handle, "example")
+        XCTAssertEqual(details.avatarURL?.host, "pbs.twimg.com")
+        XCTAssertEqual(details.caption, "First line & friends\nSecond line")
+        XCTAssertEqual(details.postedAt, ISO8601DateFormatter().date(from: "2026-12-13T20:57:00Z"))
+        XCTAssertEqual(details.replies, 0.formatted())
+        XCTAssertEqual(details.likes, 531.formatted())
+        XCTAssertNil(details.reposts)
+        XCTAssertNil(details.views)
+        XCTAssertTrue(details.canUsePublicLookup)
+
+        var pending = DownloadItem(candidate: candidate)
+        pending.includeXPostDetails = true
+        let encoded = try JSONEncoder().encode(pending)
+        let decoded = try JSONDecoder().decode(DownloadItem.self, from: encoded)
+        XCTAssertEqual(decoded.includeXPostDetails, true)
+        XCTAssertEqual(decoded.candidate.xPostDetails, details)
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        record.removeValue(forKey: "includeXPostDetails")
+        var oldCandidate = try XCTUnwrap(record["candidate"] as? [String: Any])
+        oldCandidate.removeValue(forKey: "xPostDetails")
+        record["candidate"] = oldCandidate
+        let older = try JSONDecoder().decode(DownloadItem.self, from: JSONSerialization.data(withJSONObject: record))
+        XCTAssertNil(older.includeXPostDetails)
+        XCTAssertFalse(older.candidate.canSaveWithXPostDetails)
+    }
+
     func testPostLinksKeepTheExactLargeID() {
         let accepted = [
             "https://x.com/example/status/\(postID)",
@@ -474,14 +514,31 @@ final class PublicFallbackAndFacebookTests: XCTestCase {
     private func data(_ payload: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: payload) }
 
     func testFxEmbedSelectsOwnedHighestQualityAndPreservesSignedSource() throws {
-        let input = payload([["type": "video", "url": mp4, "formats": [
+        var input = payload([["type": "video", "url": mp4, "formats": [
             ["container": "mp4", "url": "https://video.twimg.com/vid/320x480/small.mp4", "bitrate": 100],
             ["container": "mp4", "url": mp4, "bitrate": 900]]]])
+        var status = try XCTUnwrap(input["status"] as? [String: Any])
+        status["author"] = ["protected": false, "screen_name": "fixture", "name": "Fixture Author",
+                            "avatar_url": "https://pbs.twimg.com/profile_banners/123/banner.jpg"]
+        status["created_timestamp"] = 1_785_000_000
+        status["likes"] = 20
+        status["replies"] = 0
+        status["retweets"] = 42
+        status["views"] = 12_000
+        input["status"] = status
         let found = try XPostDiscovery.fxEmbedCandidates(in: data(input), for: post)
         XCTAssertEqual(found.count, 1)
         XCTAssertEqual(found.first?.url.absoluteString, mp4)
         XCTAssertEqual(found.first?.sourcePageURL, post)
         XCTAssertTrue(found.first?.title.contains("FxEmbed") == true)
+        let details = try XCTUnwrap(found.first?.xPostDetails)
+        XCTAssertEqual(details.postedAt, Date(timeIntervalSince1970: 1_785_000_000))
+        XCTAssertEqual(details.reposts, 42.formatted())
+        XCTAssertEqual(details.views, 12_000.formatted())
+        XCTAssertEqual(details.likes, 20.formatted())
+        XCTAssertEqual(details.replies, 0.formatted())
+        XCTAssertNil(details.avatarURL)
+        XCTAssertFalse(details.canUsePublicLookup)
         XCTAssertEqual(try XPostDiscovery.fxEmbedURL(for: post).absoluteString, "https://api.fxtwitter.com/2/status/123456789")
     }
 
