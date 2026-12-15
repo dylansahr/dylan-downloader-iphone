@@ -455,7 +455,7 @@ enum MediaDiscovery {
         if fetched.isDirectFile {
             // An artwork page itself returning binary data cannot establish
             // ownership of an original. Keep its page available for recovery.
-            if JoyReactorPostDiscovery.postID(for: finalURL) != nil {
+            if JoyReactorPostDiscovery.postID(for: finalURL) != nil || Rule34PostDiscovery.postID(for: finalURL) != nil {
                 throw ArtworkLookupFailure.wrapping(DownloaderError.noMedia, for: finalURL)
             }
             let detectedKind = kind(for: finalURL, mimeType: fetched.response.mimeType)
@@ -668,6 +668,8 @@ enum MediaDiscovery {
               let safePageURL = try? validatedURL(pageURL.absoluteString) else { return [] }
         let story = InstagramPostDiscovery.story(for: safePageURL)
         if let requestedStory = requestedURL.flatMap(InstagramPostDiscovery.story(for:)), story != requestedStory { return [] }
+        if let requestedURL, Rule34PostDiscovery.postID(for: requestedURL) != nil,
+           !Rule34PostDiscovery.isSamePost(requestedURL, safePageURL) { return [] }
         if let requestedURL, let id = xVideosID(for: requestedURL),
            xVideosID(for: safePageURL) != id { return [] }
         if let requestedURL, let id = PixivPostDiscovery.postID(for: requestedURL),
@@ -676,6 +678,10 @@ enum MediaDiscovery {
            !JoyReactorPostDiscovery.isSamePost(requestedURL, safePageURL) { return [] }
         if JoyReactorPostDiscovery.postID(for: safePageURL) != nil {
             return JoyReactorPostDiscovery.candidates(in: html, for: safePageURL)
+        }
+        if Rule34PostDiscovery.postID(for: safePageURL) != nil {
+            let sources = Rule34PostDiscovery.candidates(in: html, for: safePageURL)
+            return videosOnly ? sources.compactMap(videoSearchCandidate) : sources
         }
         // Pixiv thumbnails and recommendations are never substitutes for its
         // exact-artwork JSON response or its animation archive and timings.

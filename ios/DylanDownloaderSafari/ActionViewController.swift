@@ -611,7 +611,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             browser.presentationController?.delegate = self
         } catch {
             artworkBrowserID = nil
-            let message = "This link could not be opened in Kimiko. Share one complete Pixiv artwork or JoyReactor post link and try again."
+            let message = "This link could not be opened in Kimiko. Share the link to the individual post and try again."
             show(.empty, message: message, error: message)
         }
     }

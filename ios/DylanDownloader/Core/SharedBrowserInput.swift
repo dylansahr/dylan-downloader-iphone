@@ -99,6 +99,7 @@ enum SharedBrowserInput {
                     || InstagramPostDiscovery.story(for: url) != nil
                     || PixivPostDiscovery.postID(for: url) != nil
                     || JoyReactorPostDiscovery.postID(for: url) != nil
+                    || Rule34PostDiscovery.postID(for: url) != nil
                     || isGoogleShareURL(url) else {
                 throw InputError.noLink
             }

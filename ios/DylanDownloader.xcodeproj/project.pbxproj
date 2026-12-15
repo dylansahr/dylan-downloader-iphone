@@ -94,6 +94,10 @@
 			isa = PBXBuildFile;
 			fileRef = 2120143AA8DC4C875DBC7A1B /* RedditPostDiscovery.swift */;
 		};
+		84D2E15D16D937B102285A00 /* Rule34PostDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 6C6782D647A01D7643F6F1A0 /* Rule34PostDiscovery.swift */;
+		};
 		0FE7724FBB18DD3CA4946ED1 /* SafariPageRecovery.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */;
@@ -237,6 +241,10 @@
 		D61E0C736DC59F68D726BEA8 /* JoyReactorPostDiscovery.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 28A38B1C13D505456D11C5C2 /* JoyReactorPostDiscovery.swift */;
+		};
+		F0A26FE73A2909EBDA0D9349 /* Rule34PostDiscovery.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 6C6782D647A01D7643F6F1A0 /* Rule34PostDiscovery.swift */;
 		};
 		CB32B1D2748F3861EF466B54 /* PixivAnimationDownload.swift */ = {
 			isa = PBXBuildFile;
@@ -757,6 +765,13 @@
 			path = "DylanDownloader/Core/RedditPostDiscovery.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		6C6782D647A01D7643F6F1A0 /* Rule34PostDiscovery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "Rule34PostDiscovery.swift";
+			path = "DylanDownloader/Core/Rule34PostDiscovery.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -1249,6 +1264,7 @@
 				9FF2506352D535CC6ADE02B6 /* PixivPostDiscovery.swift */,
 				5F044C42B79D50554FA6F08E /* RedditDASHVideo.swift */,
 				2120143AA8DC4C875DBC7A1B /* RedditPostDiscovery.swift */,
+				6C6782D647A01D7643F6F1A0 /* Rule34PostDiscovery.swift */,
 				67065206B08EF3310A72CA71 /* SafariPageRecovery.swift */,
 				A61489657E41EF709DDE7596 /* ShareBackgroundDownloads.swift */,
 				6D32DD78BA89668DEBBDD794 /* SharedBrowserInput.swift */,
@@ -1612,6 +1628,7 @@
 				03D3A7C3D779C048D8F4F544 /* PixivPostDiscovery.swift */,
 				61BA87AE3DF7505C41442E25 /* RedditDASHVideo.swift */,
 				818520A18D4E9526F3C2D151 /* RedditPostDiscovery.swift */,
+				84D2E15D16D937B102285A00 /* Rule34PostDiscovery.swift */,
 				0FE7724FBB18DD3CA4946ED1 /* SafariPageRecovery.swift */,
 				8F7C6BC704DB2FE147093B65 /* ShareBackgroundDownloads.swift */,
 				2E5ABB8CD7E4FB3706AB7AA7 /* SharedBrowserInput.swift */,
@@ -1648,6 +1665,7 @@
 				A585C746B8B1E922C40BC0DC /* ArtworkPageScanner.swift */,
 				C07E14768B6941A2DFC64FF7 /* PixivPostDiscovery.swift */,
 				D61E0C736DC59F68D726BEA8 /* JoyReactorPostDiscovery.swift */,
+				F0A26FE73A2909EBDA0D9349 /* Rule34PostDiscovery.swift */,
 				CB32B1D2748F3861EF466B54 /* PixivAnimationDownload.swift */,
 				F732F934020C6E0AB064B194 /* UgoiraGIFConverter.swift */,
 				801FFD7F5384A8B4034C15AE /* UgoiraZIPArchive.swift */,

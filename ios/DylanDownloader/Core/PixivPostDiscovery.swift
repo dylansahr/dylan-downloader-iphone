@@ -50,13 +50,14 @@ struct ArtworkLookupFailure: LocalizedError {
     }
 
     private static func artworkURL(_ url: URL) -> URL? {
-        guard PixivPostDiscovery.postID(for: url) != nil || JoyReactorPostDiscovery.postID(for: url) != nil else { return nil }
+        guard PixivPostDiscovery.postID(for: url) != nil || JoyReactorPostDiscovery.postID(for: url) != nil
+                || Rule34PostDiscovery.postID(for: url) != nil else { return nil }
         return try? MediaDiscovery.validatedURL(url.absoluteString)
     }
 
     private static func isSameArtwork(_ first: URL, _ second: URL) -> Bool {
         if let id = PixivPostDiscovery.postID(for: first) { return PixivPostDiscovery.postID(for: second) == id }
-        return JoyReactorPostDiscovery.isSamePost(first, second)
+        return JoyReactorPostDiscovery.isSamePost(first, second) || Rule34PostDiscovery.isSamePost(first, second)
     }
 }
 

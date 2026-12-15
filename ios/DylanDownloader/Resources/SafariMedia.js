@@ -9,6 +9,58 @@ var ExtensionPreprocessingJS = new (function () {
   'use strict';
   const xHosts = ['x.com', 'www.x.com', 'mobile.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'];
   const instagramHosts = ['instagram.com', 'www.instagram.com', 'm.instagram.com'];
+  const rule34PostID = page => {
+    if (!['rule34.xxx', 'www.rule34.xxx'].includes(page.hostname.toLowerCase()) || page.port ||
+        !['/', '/index.php'].includes(page.pathname)) return null;
+    const query = page.searchParams;
+    const ids = query.getAll('id');
+    const id = ids[0] || '';
+    return ids.length === 1 && /^[1-9]/.test(id) && id.length <= 20 && !/[^0-9]/.test(id) &&
+      query.getAll('page').length === 1 && query.get('page') === 'post' &&
+      query.getAll('s').length === 1 && query.get('s') === 'view' ? id : null;
+  };
+  const scanRule34Post = (page, postID) => {
+    const comments = '#comment,#comments,#comment-list,.comment,.comments';
+    const owned = node => node && !node.closest(comments);
+    const collect = (addresses, expectedKind) => {
+      const rows = [], seen = new Set();
+      for (const raw of addresses) {
+        if (!raw || raw.length > 8192) continue;
+        try {
+          const url = new URL(raw, page.href);
+          const host = url.hostname.toLowerCase();
+          if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+              !(host === 'rule34.xxx' || host.endsWith('.rule34.xxx')) ||
+              !/^\/+(images|samples)\/.+/i.test(url.pathname) || /%2f|%5c/i.test(url.pathname) ||
+              !/\.(gif|jpe?g|png|webp|avif|mp4|webm)$/i.test(url.pathname)) continue;
+          const kind = /\.(mp4|webm)$/i.test(url.pathname) ? 'video' : 'image';
+          url.hash = '';
+          if ((expectedKind && kind !== expectedKind) || seen.has(url.href)) continue;
+          seen.add(url.href);
+          rows.push({url: url.href});
+        } catch (_) {}
+      }
+      return rows;
+    };
+    const links = Array.from(document.querySelectorAll('.link-list a[href]')).slice(0, 150);
+    const originals = collect(links.filter(node => owned(node) &&
+      /^original (image|video)$/i.test((node.textContent || '').trim().replace(/\s+/g, ' ')))
+      .map(node => node.getAttribute('href')));
+    if (originals.length) return {postID, items: originals};
+
+    const player = document.querySelector('video#gelcomVideoPlayer,#gelcomVideoPlayer video,#gelcomVideoContainer video');
+    const addresses = (node, keys) => keys.map(key => node.getAttribute(key));
+    if (owned(player)) {
+      const keys = ['data-original', 'data-src', 'src'];
+      const sources = Array.from(player.querySelectorAll('source')).slice(0, 30);
+      const videos = collect([...addresses(player, keys), ...sources.flatMap(node => addresses(node, keys)), player.currentSrc], 'video');
+      if (videos.length) return {postID, items: videos.slice(0, 1)};
+    }
+    const image = document.querySelector('img#image');
+    const photos = owned(image) ? collect([...addresses(image, ['data-original', 'data-full', 'data-gif', 'data-lazy-src', 'data-src']),
+      image.currentSrc, image.getAttribute('src')], 'image') : [];
+    return {postID, items: photos.slice(0, 1)};
+  };
   const scanX = () => {
     'use strict';
       const items = [], seen = new Set();
@@ -738,6 +790,8 @@ var ExtensionPreprocessingJS = new (function () {
     try { page = new URL(pageURL); } catch (_) { return base; }
     if (page.protocol !== 'https:' || page.username || page.password || pageURL.length > 8192) return base;
     const host = page.hostname.toLowerCase();
+    const rule34ID = rule34PostID(page);
+    if (rule34ID) return Object.assign(base, scanRule34Post(page, rule34ID));
     if (['pixiv.net', 'www.pixiv.net'].includes(host)) {
       // Pixiv originals require their artwork metadata. The visible in-app
       // browser has a separate user-invoked asynchronous metadata reader.

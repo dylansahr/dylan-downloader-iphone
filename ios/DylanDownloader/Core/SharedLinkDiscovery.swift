@@ -78,6 +78,7 @@ enum SharedLinkDiscovery {
         let requestedYouTubeID = YouTubeDiscovery.videoID(for: requested)
         let requestedPixivID = PixivPostDiscovery.postID(for: requested)
         let requestedJoyID = JoyReactorPostDiscovery.postID(for: requested)
+        let requestedRule34ID = Rule34PostDiscovery.postID(for: requested)
         let requestedXVideosID = MediaDiscovery.xVideosID(for: requested)
         let redditPost = RedditPostDiscovery.isPostLink(requested)
         var seen: Set<String> = []
@@ -98,6 +99,9 @@ enum SharedLinkDiscovery {
             } else if requestedJoyID != nil {
                 guard let source = candidate.sourcePageURL, JoyReactorPostDiscovery.isSamePost(source, requested),
                       isArtworkAttachment(candidate) else { return nil }
+            } else if let requestedRule34ID {
+                guard candidate.sourcePageURL.flatMap(Rule34PostDiscovery.postID(for:)) == requestedRule34ID,
+                      Rule34PostDiscovery.accepts(candidate) else { return nil }
             } else if let requestedPostID {
                 guard let source = candidate.sourcePageURL,
                       XPostDiscovery.postID(for: source) == requestedPostID,
@@ -135,6 +139,8 @@ enum SharedLinkDiscovery {
             } else if let source = candidate.sourcePageURL {
                 if PixivPostDiscovery.postID(for: source) != nil || JoyReactorPostDiscovery.postID(for: source) != nil {
                     guard isArtworkAttachment(candidate) else { return nil }
+                } else if Rule34PostDiscovery.postID(for: source) != nil {
+                    guard Rule34PostDiscovery.accepts(candidate) else { return nil }
                 } else if XPostDiscovery.isPostURL(source) {
                     // A public short link can resolve to an exact X post.
                     guard let attachment = xAttachment(candidate) else { return nil }
@@ -189,6 +195,8 @@ enum SharedLinkDiscovery {
             explanation = "Found this Pixiv artwork’s original images. Choose what to save."
         } else if JoyReactorPostDiscovery.postID(for: page) != nil {
             explanation = "Found the media exposed by this JoyReactor post. Comments and recommendations were excluded. Choose what to save."
+        } else if Rule34PostDiscovery.postID(for: page) != nil {
+            explanation = "Found the media attached to this post. Choose what to save."
         } else if accepted.allSatisfy({ $0.kind == .stream }), accepted.contains(where: { $0.canAssembleVideo }) {
             explanation = "Found this post’s public video stream. Choose it to check and assemble its exposed video and audio into an MP4 from this Share screen. Keep the screen open until saving finishes."
         } else if accepted.allSatisfy({ $0.kind == .stream }) {
@@ -313,6 +321,9 @@ enum SharedLinkDiscovery {
         }) { return source }
         if let postID = XPostDiscovery.postID(for: source), candidates.allSatisfy({
             $0.sourcePageURL.flatMap { XPostDiscovery.postID(for: $0) } == postID
+        }) { return source }
+        if let id = Rule34PostDiscovery.postID(for: source), candidates.allSatisfy({
+            $0.sourcePageURL.flatMap(Rule34PostDiscovery.postID(for:)) == id
         }) { return source }
         if let story = InstagramPostDiscovery.story(for: source), candidates.allSatisfy({
             $0.sourcePageURL.flatMap(InstagramPostDiscovery.story(for:)) == story

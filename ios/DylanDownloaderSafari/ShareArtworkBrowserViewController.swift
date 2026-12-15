@@ -11,14 +11,26 @@ import WebKit
 final class ShareArtworkBrowserViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     enum InputError: LocalizedError {
         case invalidPost
-        var errorDescription: String? { "Open one complete HTTPS Pixiv artwork or JoyReactor post link." }
+        var errorDescription: String? { "Open a complete HTTPS link to the individual post." }
     }
 
-    private enum Site: Equatable { case pixiv, joyReactor }
+    private enum Site: String, CaseIterable {
+        case pixiv = "Pixiv"
+        case joyReactor = "JoyReactor"
+        case rule34 = "Rule34"
+
+        func postID(for url: URL) -> String? {
+            switch self {
+            case .pixiv: return PixivPostDiscovery.postID(for: url)
+            case .joyReactor: return JoyReactorPostDiscovery.postID(for: url)
+            case .rule34: return Rule34PostDiscovery.postID(for: url)
+            }
+        }
+    }
     let postURL: URL
     private let site: Site
     private let postID: String
-    private var siteName: String { site == .pixiv ? "Pixiv" : "JoyReactor" }
+    private var siteName: String { site.rawValue }
     private var onResult: ((PageMediaResult) -> Void)?
     private var onCancel: (() -> Void)?
     private(set) var webView: WKWebView?
@@ -37,7 +49,7 @@ final class ShareArtworkBrowserViewController: UIViewController, WKNavigationDel
 
     #if DYLAN_SHARE_RUNTIME_TESTS
     // Offline fixtures run the production scanner and navigation delegate.
-    // No fixture may request a live Pixiv or JoyReactor page or endpoint.
+    // Fixtures use synthetic pages and must make no live requests.
     var fixtureHTML: String?
     var fixtureBaseURL: URL?
     var fixtureWebsiteDataStore: WKWebsiteDataStore?
@@ -61,7 +73,7 @@ final class ShareArtworkBrowserViewController: UIViewController, WKNavigationDel
          onCancel: @escaping () -> Void) throws {
         guard let checked = try? MediaDiscovery.validatedURL(postURL.absoluteString), checked == postURL,
               let site = Self.site(for: checked),
-              let id = site == .pixiv ? PixivPostDiscovery.postID(for: checked) : JoyReactorPostDiscovery.postID(for: checked) else {
+              let id = site.postID(for: checked) else {
             throw InputError.invalidPost
         }
         self.postURL = checked
@@ -76,9 +88,7 @@ final class ShareArtworkBrowserViewController: UIViewController, WKNavigationDel
     required init?(coder: NSCoder) { fatalError("Use init(postURL:onResult:onCancel:).") }
 
     private static func site(for url: URL) -> Site? {
-        if PixivPostDiscovery.postID(for: url) != nil { return .pixiv }
-        if JoyReactorPostDiscovery.postID(for: url) != nil { return .joyReactor }
-        return nil
+        Site.allCases.first { $0.postID(for: url) != nil }
     }
 
     static func recognizedPost(_ url: URL) -> Bool { site(for: url) != nil }
@@ -92,11 +102,8 @@ final class ShareArtworkBrowserViewController: UIViewController, WKNavigationDel
     /// identities separate, even when two URLs happen to end in the same ID.
     static func samePost(_ first: URL, _ second: URL) -> Bool {
         guard let firstSite = site(for: first), firstSite == site(for: second) else { return false }
-        if firstSite == .pixiv {
-            return PixivPostDiscovery.postID(for: first) == PixivPostDiscovery.postID(for: second)
-        }
-        return hostFamily(first) == hostFamily(second)
-            && JoyReactorPostDiscovery.postID(for: first) == JoyReactorPostDiscovery.postID(for: second)
+        return (firstSite != .joyReactor || hostFamily(first) == hostFamily(second))
+            && firstSite.postID(for: first) == firstSite.postID(for: second)
     }
 
     static func allowsTopLevelURL(_ url: URL, for postURL: URL) -> Bool {
@@ -110,6 +117,7 @@ final class ShareArtworkBrowserViewController: UIViewController, WKNavigationDel
         if originalSite == .pixiv {
             return ["pixiv.net", "www.pixiv.net", "accounts.pixiv.net"].contains(host)
         }
+        if originalSite == .rule34 { return Rule34PostDiscovery.isWebsiteURL(normalized) }
         return hostFamily(url) == hostFamily(postURL)
             && ["joyreactor.com", "www.joyreactor.com", "joyreactor.cc", "www.joyreactor.cc"].contains(host)
     }
@@ -121,6 +129,8 @@ final class ShareArtworkBrowserViewController: UIViewController, WKNavigationDel
         let identifier: String
         if PixivPostDiscovery.postID(for: postURL) != nil {
             identifier = "1B606762-A116-4B19-BB8F-20F52B3943C1"
+        } else if Rule34PostDiscovery.postID(for: postURL) != nil {
+            identifier = "D0F88D74-583F-41AD-9C0F-259456810B1F"
         } else if hostFamily(postURL) == "joyreactor.cc" {
             identifier = "B369E05E-4266-4A91-A3DC-3B1CA426C28D"
         } else {
@@ -390,7 +400,8 @@ final class ShareArtworkBrowserViewController: UIViewController, WKNavigationDel
                 let parsed = try PageMediaDiscovery.parse(snapshot)
                 guard parsed.pageURL == normalized, parsed.mode == .generic,
                       parsed.candidates.allSatisfy({ candidate in
-                          (candidate.kind == .image || candidate.kind == .video)
+                          if site == .rule34 { return Rule34PostDiscovery.accepts(candidate) }
+                          return (candidate.kind == .image || candidate.kind == .video)
                               && JoyReactorPostDiscovery.trustedMediaURL(candidate.url.absoluteString) == candidate.url
                       }) else { throw PageMediaDiscoveryError.invalidPayload }
                 candidates = parsed.candidates
@@ -465,7 +476,7 @@ final class ShareArtworkBrowserViewController: UIViewController, WKNavigationDel
         if committedURL == nil { loading = false }
         status.text = site == .pixiv
             ? "This view stays on Pixiv and its sign-in page. Use Pixiv’s own sign-in here, then return to the shared artwork. External account sign-in is not supported here."
-            : "This view stays on the shared JoyReactor website. Return to the shared post to find its media."
+            : "This view stays on the shared \(siteName) website. Return to the shared post to find its media."
         updateControls()
     }
 

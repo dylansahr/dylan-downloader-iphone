@@ -207,6 +207,9 @@ enum PageMediaDiscovery {
             if let snapshot = payload["joyReactor"] as? [String: Any] {
                 candidates = JoyReactorPostDiscovery.snapshotCandidates(in: snapshot, for: pageURL)
             } else { candidates = [] }
+        } else if let postID = Rule34PostDiscovery.postID(for: pageURL) {
+            guard payload["postID"] as? String == postID else { throw PageMediaDiscoveryError.invalidPayload }
+            candidates = Rule34PostDiscovery.candidates(from: rows, for: pageURL)
         } else if mode == .instagramStory {
             guard rows.isEmpty, let story = InstagramPostDiscovery.story(for: pageURL),
                   payload["storyID"] as? String == story.id,
@@ -258,6 +261,10 @@ enum PageMediaDiscovery {
             explanation = candidates.isEmpty
                 ? "This JoyReactor post has not exposed a supported image or video yet. Let the post finish loading and tap Find media again."
                 : "Found media in this JoyReactor post. Comments and recommendations were excluded."
+        } else if Rule34PostDiscovery.postID(for: pageURL) != nil {
+            explanation = candidates.isEmpty
+                ? "Kimiko couldn’t find the file for this post. Open the page in Kimiko or share the Original image link."
+                : "Found the media attached to this post. Choose what to save."
         }
         if capped, mode != .xPost { explanation += " The source limit was reached." }
         return PageMediaResult(pageURL: pageURL, candidates: candidates, mode: mode,

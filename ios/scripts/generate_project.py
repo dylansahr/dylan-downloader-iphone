@@ -38,6 +38,7 @@ EXTENSION_CORE_SOURCES = [
     "DylanDownloader/Core/ArtworkPageScanner.swift",
     "DylanDownloader/Core/PixivPostDiscovery.swift",
     "DylanDownloader/Core/JoyReactorPostDiscovery.swift",
+    "DylanDownloader/Core/Rule34PostDiscovery.swift",
     "DylanDownloader/Core/PixivAnimationDownload.swift",
     "DylanDownloader/Core/UgoiraGIFConverter.swift",
     "DylanDownloader/Core/UgoiraZIPArchive.swift",

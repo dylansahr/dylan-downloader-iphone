@@ -247,6 +247,27 @@ final class ArtworkShareBrowserTests: XCTestCase {
     }
 
     @MainActor
+    func testRule34TextShareAndBrowserFindThePostOriginal() async throws {
+        let post = try XCTUnwrap(URL(string: "https://rule34.xxx/index.php?page=post&s=view&id=123456"))
+        let original = "https://us.rule34.xxx/images/42/animation.gif"
+        XCTAssertEqual(try SharedBrowserInput.link(inSharedText: "Shared post: " + post.absoluteString), post)
+        let body = """
+        <div id="comments"><div class="link-list"><a href="/images/42/comment.gif">Original image</a></div></div>
+        <img id="image" data-src="https://wimg.rule34.xxx/samples/42/sample_animation.jpg">
+        <div class="link-list"><a href="\(original)"><strong>Original image</strong></a></div>
+        """
+        let fixture = try await ArtworkBrowserFixture.make(postURL: post, body: body)
+        defer { fixture.close() }
+        try await fixture.waitUntilReady()
+        try fixture.button("Find").sendActions(for: .touchUpInside)
+        try await fixture.waitUntil { fixture.results.pages.count == 1 }
+        let result = try XCTUnwrap(fixture.results.pages.first)
+        XCTAssertEqual(result.candidates.map(\.url.absoluteString), [original])
+        XCTAssertEqual(result.candidates.first?.sourcePageURL, post)
+        XCTAssertTrue(result.candidates.first?.isOriginalGIF == true)
+    }
+
+    @MainActor
     func testReturnAndCloseInvalidateLateScansWithoutDeliveringAResult() async throws {
         let fixture = try await ArtworkBrowserFixture.make(replies: ["/ajax/illust/12345678": ["data": ArtworkBrowserFixture.metadata()]])
         defer { fixture.close() }
