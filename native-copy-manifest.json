@@ -75,7 +75,7 @@
     "DylanDownloader/Core/VideoMetadata.swift": "fc19fac7c35cd3c15eb968681dafb95e003060b96b1dfecd4f3b9db7698838a0",
     "DylanDownloader/Core/XGIFConverter.swift": "73ca7733acf32d8306e59d0fb82b9ddf2a7f4daf7177d0af62b6384785d53e10",
     "DylanDownloader/Core/XPostDiscovery.swift": "21d8118d27ee400587b73e9ba5f333a1d504d817290793b3cc4c88f4801b515a",
-    "DylanDownloader/Core/XPostExport.swift": "453e472af34a7cd5b02ad22edd3678e829e43f755cacc7bea8e6a0cb4d9a9cd1",
+    "DylanDownloader/Core/XPostExport.swift": "56fd48177992e29f6e74361b12a2f01a342d945fd00e42237f867a2bfacc5cf1",
     "DylanDownloader/Core/YouTubeDiscovery.swift": "56e828e505347feeebc8485e2900794c80c170732a97033a8a5cc75f5b876e0d",
     "DylanDownloader/DylanDownloaderApp.swift": "62a16c3b5c5484e04c8ecdecb4c65de652405a98dc530548448cbcb49b645582",
     "DylanDownloader/Info.plist": "1d07a02a4f9865d33ce4daacf3bb85d91a669f12d4e01931f7f99da47b1cf6f8",
@@ -123,7 +123,7 @@
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "9f0706d7dd289f827ebb8fa800ae03c62d37a71b5f8c60318cbd80f2cfc44362",
-    "SOURCE-SHA256SUMS.txt": "c93f6e90a8910c3e323a7f9acbdba729c3e941a2a4b63b4504f6c8a83d710cfd",
+    "SOURCE-SHA256SUMS.txt": "d45e7d4aeddceb6fe4153f019db0aa5f9f6920604b7cd8732365bf2519fbe514",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "7e61ae278976db1175415877132ca8c98fdd4319c86c239580a10ffd4ce039d4",
     "Tests/ExperienceTests.swift": "d3e38203c3704bfcd05ebdcba0cd17417157a83c8ac99fc951a16ae573b92c38",
@@ -159,5 +159,5 @@
     "scripts/verify_photos_permission.py": "8244663f3f5c4860041a16c821a089820b7d8b85ffbb3911a5c60916c5e753f7",
     "scripts/write_build_record.py": "ca583fa829ba484ee5f50f534ce4ee43c7e28735f2fc2ec834ad2fbc8378727c"
   },
-  "sourceTreeSHA256": "2244b2ac47261c0c72fbc1791acf131d6a11d3ccc9817667582831665b9c9ff4"
+  "sourceTreeSHA256": "55bae7df503aa2a87d0515733eb31d3e1087782bcbb06ac4d3ec507634cd19b8"
 }

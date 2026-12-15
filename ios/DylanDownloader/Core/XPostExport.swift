@@ -70,21 +70,19 @@ enum XPostExport {
                                              y: card.media.midY - bounds.height * scale / 2))
         let videoInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
         videoInstruction.setTransform(placement, at: .zero)
+        let cardTrackID = try await asset.findUnusedTrackID()
+        let cardInstruction = AVMutableVideoCompositionLayerInstruction()
+        cardInstruction.trackID = cardTrackID
         let instruction = AVMutableVideoCompositionInstruction()
         instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
-        instruction.layerInstructions = [videoInstruction]
+        instruction.layerInstructions = [cardInstruction, videoInstruction]
 
-        let canvas = CALayer()
-        let videoLayer = CALayer()
         let cardLayer = CALayer()
-        canvas.frame = CGRect(origin: .zero, size: card.size)
-        videoLayer.frame = canvas.bounds
-        cardLayer.frame = canvas.bounds
+        cardLayer.frame = CGRect(origin: .zero, size: card.size)
         cardLayer.contents = overlay
-        canvas.addSublayer(videoLayer)
-        canvas.addSublayer(cardLayer)
         let composition = AVMutableVideoComposition()
-        composition.animationTool = AVVideoCompositionCoreAnimationTool(postProcessingAsVideoLayer: videoLayer, in: canvas)
+        // Composite the card as an input track to avoid the simulator crash in post-processing.
+        composition.animationTool = AVVideoCompositionCoreAnimationTool(additionalLayer: cardLayer, asTrackID: cardTrackID)
         composition.renderSize = card.size
         let nominalRate = try await video.load(.nominalFrameRate)
         let rate = nominalRate.isFinite && nominalRate > 0 ? min(max(nominalRate, 1), 60) : 30
