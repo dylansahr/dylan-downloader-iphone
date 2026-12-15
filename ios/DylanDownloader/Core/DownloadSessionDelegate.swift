@@ -58,6 +58,23 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, @unch
         return request
     }
 
+    static func makeTask(for item: DownloadItem, in session: URLSession, useCookies: Bool,
+                         estimatedBytes: Int64? = nil) -> URLSessionDownloadTask {
+        let task = session.downloadTask(with: request(for: item, useCookies: useCookies))
+        task.taskDescription = item.id.uuidString
+        task.priority = URLSessionTask.highPriority
+        let headerAllowance: Int64 = 16 * 1_024
+        task.countOfBytesClientExpectsToSend = headerAllowance
+        // A retry may use a different photo variant. Estimates are hints to
+        // the system scheduler, separate from actual response validation.
+        if item.useListedXPhoto != true,
+           let bytes = estimatedBytes ?? MediaFileSize.knownBytes(for: item.candidate),
+           (1...(Int64.max - headerAllowance)).contains(bytes) {
+            task.countOfBytesClientExpectsToReceive = bytes + headerAllowance
+        }
+        return task
+    }
+
     func register(_ items: [DownloadItem]) {
         lock.lock()
         for item in items { contexts[item.id] = item }

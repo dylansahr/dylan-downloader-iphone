@@ -37,6 +37,14 @@ enum PhotoLibrarySaver {
     /// after downloading. PhotoKit validates the completed resource on import.
     static func canSave(_ url: URL) -> Bool { resourceType(for: url) != nil }
 
+    static func requestAddAccessIfNeeded() async -> PHAuthorizationStatus {
+        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        guard status == .notDetermined else { return status }
+        return await withCheckedContinuation { continuation in
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { continuation.resume(returning: $0) }
+        }
+    }
+
     /// The caller invokes this only for an explicit Save to Photos action.
     /// Cancellation is honored before committing; after PhotoKit starts its
     /// transaction, await and report its real outcome to avoid accidental duplicates.
@@ -49,13 +57,12 @@ enum PhotoLibrarySaver {
         try Task.checkCancellation()
 
         let status: PHAuthorizationStatus
-        if PHPhotoLibrary.authorizationStatus(for: .addOnly) == .notDetermined {
+        let currentAccess = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        if currentAccess == .notDetermined {
             guard mayRequestAccess else { throw CancellationError() }
-            status = await withCheckedContinuation { continuation in
-                PHPhotoLibrary.requestAuthorization(for: .addOnly) { continuation.resume(returning: $0) }
-            }
+            status = await requestAddAccessIfNeeded()
         } else {
-            status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+            status = currentAccess
         }
         try Task.checkCancellation()
         switch status {

@@ -67,7 +67,8 @@ struct ShareDownloadInbox {
     }
 
     @MainActor
-    func enqueue(_ candidates: [MediaCandidate], configuration: URLSessionConfiguration? = nil) throws {
+    func enqueue(_ candidates: [MediaCandidate], estimatedBytes: [String: Int64] = [:],
+                 configuration: URLSessionConfiguration? = nil) throws {
         guard !candidates.isEmpty, candidates.count <= DownloadPolicy.maximumCandidates,
               candidates.allSatisfy(Self.supports), Set(candidates.map(\.id)).count == candidates.count,
               batches().count < Self.maximumBatches else { throw DownloaderError.storageUnavailable }
@@ -84,7 +85,8 @@ struct ShareDownloadInbox {
                 item.diagnostics?.record("Queued in the Share sheet")
                 return item
             }
-            let transfer = ShareBackgroundSession(batch: batch, group: group, items: items, configuration: configuration)
+            let transfer = ShareBackgroundSession(batch: batch, group: group, items: items,
+                                                  estimatedBytes: estimatedBytes, configuration: configuration)
             try transfer.start()
         } catch {
             try? FileManager.default.removeItem(at: folder)
@@ -103,15 +105,18 @@ final class ShareBackgroundSession {
     let batch: ShareDownloadInbox.Batch
     private let configuration: URLSessionConfiguration
     private let bridge: DownloadSessionDelegate
+    private let estimatedBytes: [String: Int64]
     private var items: [DownloadItem]
     private var session: URLSession?
     private var starter: ShareBackgroundSession?
     private var eventCompletions: [() -> Void] = []
     var onFinished: (() -> Void)?
 
-    init(batch: ShareDownloadInbox.Batch, group: String, items: [DownloadItem], configuration: URLSessionConfiguration? = nil) {
+    init(batch: ShareDownloadInbox.Batch, group: String, items: [DownloadItem],
+         estimatedBytes: [String: Int64] = [:], configuration: URLSessionConfiguration? = nil) {
         self.batch = batch
         self.items = items
+        self.estimatedBytes = estimatedBytes
         bridge = DownloadSessionDelegate(disk: batch.disk)
         let config = configuration ?? .background(withIdentifier: batch.identifier)
         if configuration == nil { config.sharedContainerIdentifier = group }
@@ -162,8 +167,9 @@ final class ShareBackgroundSession {
     }
 
     private func makeTask(at index: Int, in session: URLSession) -> URLSessionDownloadTask {
-        let task = session.downloadTask(with: DownloadSessionDelegate.request(for: items[index], useCookies: false))
-        task.taskDescription = items[index].id.uuidString
+        let item = items[index]
+        let task = DownloadSessionDelegate.makeTask(for: item, in: session, useCookies: false,
+                                                    estimatedBytes: estimatedBytes[item.candidate.id])
         items[index].taskIdentifier = task.taskIdentifier
         items[index].diagnostics?.networkTaskID = task.taskIdentifier
         items[index].status = .downloading

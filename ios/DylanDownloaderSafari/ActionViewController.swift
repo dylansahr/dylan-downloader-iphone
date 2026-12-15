@@ -1,6 +1,7 @@
 import UIKit
 import UniformTypeIdentifiers
 import ImageIO
+import Photos
 #if DYLAN_SHARE_RUNTIME_TESTS
 @testable import DylanDownloader
 #endif
@@ -130,6 +131,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let copyBackgroundLinkButton = UIButton(type: .system)
     private let backgroundDownloadButton = UIButton(type: .system)
     private lazy var shareDownloadInbox = ShareDownloadInbox.installed()
+    private var requestingBackgroundPhotoAccess = false
     private let closeButton = UIButton(type: .system)
     private let extraActions = UIStackView()
 
@@ -952,7 +954,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 result.map { ShareDownloadInbox.supports($0.candidates[index]) } == true
             }
         backgroundDownloadButton.isHidden = !backgroundAvailable
-        backgroundDownloadButton.isEnabled = backgroundAvailable && !selected.isEmpty && selected.allSatisfy(ShareDownloadInbox.supports)
+        backgroundDownloadButton.isEnabled = backgroundAvailable && !requestingBackgroundPhotoAccess
+            && !selected.isEmpty && selected.allSatisfy(ShareDownloadInbox.supports)
         copyBackgroundLinkButton.isHidden = backgroundDownloadLink == nil || backgroundDownloadButton.isEnabled
         let automaticGIFs = !selected.isEmpty && selected.allSatisfy(\.savesAsGIFByDefault)
         let originalAlternative = offersOriginalInsteadOfGIF
@@ -1033,12 +1036,31 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
               stage == .choices || stage == .failed else { return }
         let selected = selectedRemainingIndices.compactMap { result?.candidates[$0] }
         guard !selected.isEmpty, selected.allSatisfy(ShareDownloadInbox.supports) else { return }
+        #if !DYLAN_SHARE_RUNTIME_TESTS
+        // A background wake can't present the first Photos permission prompt.
+        if PHPhotoLibrary.authorizationStatus(for: .addOnly) == .notDetermined {
+            requestingBackgroundPhotoAccess = true
+            backgroundDownloadButton.isEnabled = false
+            Task { @MainActor [weak self] in
+                _ = await PhotoLibrarySaver.requestAddAccessIfNeeded()
+                guard let self else { return }
+                self.requestingBackgroundPhotoAccess = false
+                self.enqueueBackgroundDownload(selected)
+            }
+            return
+        }
+        #endif
+        enqueueBackgroundDownload(selected)
+    }
+
+    private func enqueueBackgroundDownload(_ selected: [MediaCandidate]) {
+        guard !hasFinished, stage == .choices || stage == .failed else { return }
         do {
             #if DYLAN_SHARE_RUNTIME_TESTS
             if let enqueue = fixtureQueueBackground { try enqueue(selected) }
             #else
             guard let shareDownloadInbox else { return }
-            try shareDownloadInbox.enqueue(selected)
+            try shareDownloadInbox.enqueue(selected, estimatedBytes: sizes)
             #endif
             UIAccessibility.post(notification: .announcement, argument: "Downloading in the background")
             finishExtension()

@@ -49,7 +49,22 @@ final class ShareTransferRecoveryTests: XCTestCase {
         let privateDirectory = fixture.directory.appendingPathComponent("PrivateQueue")
         let store = DownloadStore.fixtureStore(directory: privateDirectory, configuration: .ephemeral, shareInbox: inbox)
         defer { store.fixtureClose() }
-        store.resumePendingWork()
+        var photoImports = 0
+        var eventsCompleted = 0
+        var finishPhotoImport: CheckedContinuation<Void, Never>?
+        defer { finishPhotoImport?.resume() }
+        store.fixtureSavePhoto = { file, timestamp, _ in
+            photoImports += 1
+            XCTAssertEqual(timestamp, downloadedAt)
+            XCTAssertEqual(try Data(contentsOf: file), png)
+            await withCheckedContinuation { finishPhotoImport = $0 }
+        }
+        store.handleBackgroundEvents(identifier: batch.identifier) { [weak store] in
+            XCTAssertEqual(store?.items.first?.savedToPhotos, true)
+            eventsCompleted += 1
+        }
+        try await waitUntil { finishPhotoImport != nil }
+        XCTAssertEqual(eventsCompleted, 0, "The app must keep the download wake until the Photos import returns.")
         store.resumePendingWork()
         XCTAssertEqual(ending.completions, 1)
         XCTAssertEqual(store.items.map(\.id), [active.id])
@@ -59,9 +74,16 @@ final class ShareTransferRecoveryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: privateFile), png)
         XCTAssertTrue(inbox.batches().isEmpty)
         XCTAssertEqual(store.pendingShareDownloads, 0)
+        finishPhotoImport?.resume()
+        finishPhotoImport = nil
+        try await waitUntil { eventsCompleted == 1 }
+        XCTAssertEqual(photoImports, 1)
+        XCTAssertEqual(store.items.first?.savedToPhotos, true)
+        XCTAssertNil(store.fileURL(for: imported))
         report("share-direct-background-download", ["closedBeforeResponse": true,
             "originalBytesPreserved": true, "downloadTimePreserved": true,
-            "importedOnce": true, "credentialFree": true, "physicalDeviceTested": false])
+            "importedOnce": true, "credentialFree": true, "photosSavedBeforeEventCompletion": true,
+            "physicalDeviceTested": false])
     }
 
     @MainActor
