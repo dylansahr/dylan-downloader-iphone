@@ -574,6 +574,27 @@ final class PublicFallbackAndFacebookTests: XCTestCase {
         XCTAssertTrue(found.contains { $0.kind == .image })
     }
 
+    func testFxEmbedUsesSeparateMediaListsAndReportsProviderErrors() throws {
+        let photo = "https://pbs.twimg.com/media/Original.jpg?name=orig"
+        let video: [String: Any] = ["type": "video", "formats": [["url": mp4]]]
+        var root = payload([])
+        var status = try XCTUnwrap(root["status"] as? [String: Any])
+        status["media"] = ["photos": [["type": "photo", "url": photo]], "videos": [video]]
+        root["status"] = status
+        let found = try XPostDiscovery.fxEmbedCandidates(in: data(root), for: post)
+        XCTAssertEqual(found.map(\.kind), [.image, .video])
+        XCTAssertEqual(found.map { $0.url.absoluteString }, [photo, mp4])
+        XCTAssertTrue(found.allSatisfy { $0.sourcePageURL == post })
+
+        root["code"] = 403
+        XCTAssertThrowsError(try XPostDiscovery.fxEmbedCandidates(in: data(root), for: post)) { error in
+            let response = error as NSError
+            XCTAssertEqual(response.domain, "FxEmbedLookupError")
+            XCTAssertEqual(response.code, 403)
+            XCTAssertTrue(response.localizedDescription.contains("HTTP 403"))
+        }
+    }
+
     func testFallbackRunsOnlyAfterUnavailablePublicLookup() async throws {
         let expected = try XPostDiscovery.fxEmbedCandidates(in: data(payload([["type": "video", "url": mp4]])), for: post)
         var calls = 0

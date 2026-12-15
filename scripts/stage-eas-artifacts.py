@@ -36,7 +36,7 @@ def regular_file(path):
 def check_native_copy():
     manifest = json.loads(regular_file(ROOT / "native-copy-manifest.json").read_text())
     if (manifest.get("schemaVersion") != 1 or manifest.get("nativeVersion") != "0.1.51"
-            or manifest.get("nativeBuild") != "65"
+            or manifest.get("nativeBuild") != "66"
             or set(manifest.get("excludedNames", [])) != EXCLUDED):
         raise ValueError("Invalid native copy manifest.")
     if NATIVE.is_symlink() or not NATIVE.is_dir():
@@ -95,7 +95,7 @@ def stage():
     manifest_path = regular_file(release / "source-manifest.json")
     checksums = regular_file(release / "SHA256SUMS")
     ipa_digest = digest(ipa)
-    if (record.get("version") != "0.1.51" or record.get("build") != "65"
+    if (record.get("version") != "0.1.51" or record.get("build") != "66"
             or record.get("signed") is not False or record.get("signing") != "ad-hoc-app-group"
             or record.get("artifact") != IPA_NAME
             or record.get("sha256") != ipa_digest

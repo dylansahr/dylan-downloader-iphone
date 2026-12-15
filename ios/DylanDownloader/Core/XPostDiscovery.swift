@@ -196,26 +196,25 @@ enum XPostDiscovery {
     private static func inspectFxEmbed(_ url: URL) async throws -> [MediaCandidate] {
         let endpoint = try fxEmbedURL(for: url)
         guard let id = postID(for: url) else { throw FxEmbedLookupError.unavailable }
-        do {
+        try Task.checkCancellation()
+        if let cached = await fxEmbedCache.value(for: id) {
             try Task.checkCancellation()
-            if let cached = await fxEmbedCache.value(for: id) {
-                try Task.checkCancellation()
-                return try fxEmbedCandidates(in: cached, for: url)
-            }
-            let data = try await XPostJSONLoader.fetch(endpoint)
-            try Task.checkCancellation()
-            let candidates = try fxEmbedCandidates(in: data, for: url)
-            await fxEmbedCache.insert(data, for: id)
-            return candidates
-        } catch is CancellationError { throw CancellationError() }
-        catch { throw FxEmbedLookupError.unavailable }
+            return try fxEmbedCandidates(in: cached, for: url)
+        }
+        let data = try await XPostJSONLoader.fetch(endpoint)
+        try Task.checkCancellation()
+        let candidates = try fxEmbedCandidates(in: data, for: url)
+        await fxEmbedCache.insert(data, for: id)
+        return candidates
     }
 
     private static func fxEmbedStatus(in data: Data, for url: URL) throws -> (id: String, status: [String: Any], author: [String: Any]) {
         guard data.count <= maximumResponseBytes, let requested = postID(for: url),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (root["code"] as? Int) == 200,
-              let status = root["status"] as? [String: Any], status["id"] as? String == requested,
+              let code = root["code"] as? Int else { throw FxEmbedLookupError.unavailable }
+        if (400...599).contains(code) { throw FxEmbedLookupError.httpStatus(code) }
+        guard code == 200, let status = root["status"] as? [String: Any], status["id"] as? String == requested,
+              status["type"] as? String != "tombstone",
               status["provider"] as? String == "twitter",
               let rawPost = status["url"] as? String, let returnedURL = URL(string: rawPost), postID(for: returnedURL) == requested,
               let author = status["author"] as? [String: Any], author["protected"] as? Bool == false else {
@@ -265,8 +264,21 @@ enum XPostDiscovery {
     /// objects, profiles, proxy URLs and non-X downloads cannot become files.
     static func fxEmbedCandidates(in data: Data, for url: URL) throws -> [MediaCandidate] {
         let (requested, status, author) = try fxEmbedStatus(in: data, for: url)
-        guard let media = status["media"] as? [String: Any], let own = media["all"] as? [[String: Any]],
-              !own.isEmpty, own.count <= DownloadPolicy.maximumCandidates else { throw FxEmbedLookupError.unavailable }
+        guard let media = status["media"] as? [String: Any] else { throw FxEmbedLookupError.noSupportedMedia }
+        let own: [[String: Any]]
+        if let combined = media["all"] {
+            guard let items = combined as? [[String: Any]] else { throw FxEmbedLookupError.unavailable }
+            own = items
+        } else {
+            // FxEmbed can list the post's photos and videos separately.
+            guard let photos = (media["photos"] ?? [] as [[String: Any]]) as? [[String: Any]],
+                  let videos = (media["videos"] ?? [] as [[String: Any]]) as? [[String: Any]] else {
+                throw FxEmbedLookupError.unavailable
+            }
+            own = photos + videos
+        }
+        guard !own.isEmpty else { throw FxEmbedLookupError.noSupportedMedia }
+        guard own.count <= DownloadPolicy.maximumCandidates else { throw XPostDiscoveryError.responseTooLarge }
         var attachments: [[String: Any]] = []
         for item in own {
             guard let type = item["type"] as? String else { throw FxEmbedLookupError.unavailable }
@@ -274,11 +286,20 @@ enum XPostDiscovery {
                 attachments.append(["type": "photo", "media_url_https": item["url"] as? String ?? ""])
             } else if ["video", "gif", "animated_gif"].contains(type) {
                 let formats = item["formats"] as? [[String: Any]] ?? []
-                guard formats.count <= DownloadPolicy.maximumCandidates else { throw FxEmbedLookupError.unavailable }
+                guard formats.count <= DownloadPolicy.maximumCandidates else { throw XPostDiscoveryError.responseTooLarge }
                 var variants: [[String: Any]] = formats.compactMap { format in
-                    guard let source = format["url"] as? String, let container = format["container"] as? String,
-                          ["mp4", "m3u8"].contains(container) else { return nil }
-                    return ["url": source, "content_type": container == "mp4" ? "video/mp4" : "application/vnd.apple.mpegurl",
+                    guard let source = format["url"] as? String else { return nil }
+                    let mime: String
+                    switch format["container"] as? String {
+                    case .some("mp4"): mime = "video/mp4"
+                    case .some("m3u8"): mime = "application/vnd.apple.mpegurl"
+                    case nil where format["container"] == nil && trustedVideoURL(source) != nil:
+                        mime = "video/mp4"
+                    case nil where format["container"] == nil && trustedHLSURL(source) != nil:
+                        mime = "application/vnd.apple.mpegurl"
+                    default: return nil
+                    }
+                    return ["url": source, "content_type": mime,
                             "bitrate": format["bitrate"] as? NSNumber ?? 0]
                 }
                 if let direct = item["url"] as? String, trustedVideoURL(direct) != nil,
@@ -291,10 +312,16 @@ enum XPostDiscovery {
             } else { throw FxEmbedLookupError.unavailable }
         }
         let translated = try JSONSerialization.data(withJSONObject: ["id_str": requested, "mediaDetails": attachments])
-        return try candidates(in: translated, for: url).map { candidate in
+        let found: [MediaCandidate]
+        do { found = try candidates(in: translated, for: url) }
+        catch let error as XPostDiscoveryError where error == .noAttachments || error == .noDirectVideo {
+            throw FxEmbedLookupError.noSupportedMedia
+        }
+        let details = fxEmbedDetails(id: requested, status: status, author: author)
+        return found.map { candidate in
             var result = candidate
             result.title += " · FxEmbed lookup"
-            result.xPostDetails = fxEmbedDetails(id: requested, status: status, author: author)
+            result.xPostDetails = details
             return result
         }
     }
@@ -598,6 +625,9 @@ private final class XPostJSONLoader: NSObject, URLSessionDataDelegate, @unchecke
               response.url?.host?.lowercased() == expectedHost else {
             completionHandler(.cancel); finish(.failure(XPostDiscoveryError.unavailable)); return
         }
+        if expectedHost == "api.fxtwitter.com", response.statusCode != 200 {
+            completionHandler(.cancel); finish(.failure(FxEmbedLookupError.httpStatus(response.statusCode))); return
+        }
         if response.statusCode == 429 {
             completionHandler(.cancel); finish(.failure(XPostDiscoveryError.rateLimited)); return
         }
@@ -631,9 +661,33 @@ private final class XPostJSONLoader: NSObject, URLSessionDataDelegate, @unchecke
     }
 }
 
-enum FxEmbedLookupError: LocalizedError {
+enum FxEmbedLookupError: LocalizedError, CustomNSError {
     case unavailable
+    case noSupportedMedia
+    case httpStatus(Int)
+
+    static let errorDomain = "FxEmbedLookupError"
+    var errorCode: Int {
+        switch self {
+        case .unavailable: return 0
+        case .noSupportedMedia: return 1
+        case .httpStatus(let code): return code
+        }
+    }
+    var errorUserInfo: [String: Any] {
+        [NSLocalizedDescriptionKey: errorDescription ?? "FxEmbed lookup failed."]
+    }
+
     var errorDescription: String? {
-        "X and the FxEmbed fallback did not expose supported public media for this post. A signed-in Safari page may still work. No account login was sent to FxEmbed."
+        switch self {
+        case .unavailable:
+            return "FxEmbed did not return a usable public response. Tap Open X in Kimiko to try the post with your X session."
+        case .noSupportedMedia:
+            return "FxEmbed found the post but did not return a supported file. Tap Open X in Kimiko to check the loaded post."
+        case .httpStatus(429):
+            return "FxEmbed is limiting requests. Wait before retrying the public lookup."
+        case .httpStatus(let code):
+            return "FxEmbed returned HTTP \(code) for this post. Tap Open X in Kimiko to try the post with your X session."
+        }
     }
 }
