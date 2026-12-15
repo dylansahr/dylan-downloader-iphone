@@ -35,7 +35,10 @@ enum PhotoLibrarySaveError: LocalizedError {
 enum PhotoLibrarySaver {
     /// Format eligibility only, so callers can use the same rule before and
     /// after downloading. PhotoKit validates the completed resource on import.
-    static func canSave(_ url: URL) -> Bool { resourceType(for: url) != nil }
+    static func canSave(_ url: URL) -> Bool {
+        // X photo URLs can declare their format in the query instead of the path.
+        resourceType(for: url) != nil || XPostDiscovery.photoVariantURL(for: url, size: "orig") != nil
+    }
 
     static func requestAddAccessIfNeeded() async -> PHAuthorizationStatus {
         let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)

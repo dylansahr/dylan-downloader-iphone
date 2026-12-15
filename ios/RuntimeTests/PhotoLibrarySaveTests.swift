@@ -95,6 +95,8 @@ final class PhotoLibrarySaveTests: XCTestCase {
             HLSFixtureURLProtocol.register(.data(input.bytes, status: 200, headers: ["Content-Type": input.mime]), for: input.url)
             let candidate = MediaCandidate(url: input.url, title: "Fixture", kind: input.kind, sourcePageURL: post,
                                            mimeType: input.mime, xPostDetails: details)
+            XCTAssertTrue(PhotoLibrarySaver.canSave(input.url))
+            XCTAssertTrue(ShareDownloadInbox.supports(candidate))
             let item = NSExtensionItem()
             item.attachments = [NSItemProvider(item: post as NSURL, typeIdentifier: UTType.url.identifier)]
             let controller = ActionViewController()
@@ -110,13 +112,19 @@ final class PhotoLibrarySaveTests: XCTestCase {
             controller.loadViewIfNeeded()
             let save = try shareButton("SafariSaveWithPostDetails", in: controller.view)
             let primary = try shareButton("SafariDownloadPrimary", in: controller.view)
-            let deadline = Date().addingTimeInterval(45)
-            while !primary.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
-            XCTAssertFalse(save.isHidden)
-            XCTAssertTrue(save.isEnabled)
+            let choiceDeadline = Date().addingTimeInterval(10)
+            while (save.isHidden || !save.isEnabled), Date() < choiceDeadline {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            guard !save.isHidden, save.isEnabled else {
+                XCTFail("The post details action did not appear for the selected \(input.kind) attachment.")
+                return
+            }
+            XCTAssertTrue(primary.isEnabled)
             let started = Date()
             save.sendActions(for: .touchUpInside)
-            while controller.fixtureSavedPhotoIdentifiers.isEmpty, Date() < deadline {
+            let saveDeadline = started.addingTimeInterval(45)
+            while controller.fixtureSavedPhotoIdentifiers.isEmpty, Date() < saveDeadline {
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
             let id = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
