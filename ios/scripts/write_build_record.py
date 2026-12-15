@@ -158,7 +158,7 @@ def release_fixture_evidence(directory):
         "x-resource-scope-reject": {"unrelatedRejected": True, "untrustedRejected": True, "childPlaylistsRejected": True, "partialMP4Rejected": True},
         "x-direct-source-minimal-read": {"directSourcePreserved": True, "timelineNotRead": True},
         "share-empty-close-complete": {"freshInvocations": 2, "completedOncePerInvocation": True, "photosSavesClaimed": 0, "controllersReleased": True, "physicalSafariShareSheetTested": False},
-        "app-paste-and-navigation": {"pasteUsesDeliveredProviders": True, "pasteMatchesVisibleCopiedText": True, "mainTabs": ["Add link", "Downloads"], "addTabKeptAfterSave": True, "localizedVisibleSpacePackaged": True, "physicalHomeScreenAppearanceTested": False},
+        "app-paste-and-navigation": {"pasteUsesDeliveredProviders": True, "pasteMatchesVisibleCopiedText": True, "mainTabs": ["Add link", "Downloads", "Diagnostics"], "addTabKeptAfterSave": True, "localizedVisibleSpacePackaged": True, "physicalHomeScreenAppearanceTested": False},
         "audio-format-export": {"originalBytesUnchanged": True, "formats": ["wav", "mp3", "ogg", "flac", "m4a", "m4a", "wav", "aiff"],
                                 "allContainersVerified": True},
         "audio-cover-video": {"artVisibleThroughEnd": True, "audioAndVideoTracks": True,

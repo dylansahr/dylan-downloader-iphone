@@ -7,7 +7,7 @@ import WebKit
 
 final class InstagramPhotoRuntimeTests: XCTestCase {
     @MainActor
-    func testSystemPasteAndTwoTabsKeepAddLinkSelectedAfterSaving() async throws {
+    func testSystemPasteKeepsAddLinkSelectedAfterSaving() async throws {
         let source = "https://x.com/fixture/status/123?sig=unchanged%2Bvalue"
         for provider in [NSItemProvider(item: URL(string: source)! as NSURL, typeIdentifier: UTType.url.identifier),
                          NSItemProvider(item: ("Shared link: " + source) as NSString, typeIdentifier: UTType.plainText.identifier)] {
@@ -45,13 +45,15 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
             for child in view.subviews { if let bar = tabs(in: child) { return bar } }
             return nil
         }
-        let deadline = Date().addingTimeInterval(30)
-        while tabs(in: window)?.items?.count != 2, Date() < deadline {
+        let expectedTabs = ["Add link", "Downloads", "Diagnostics"]
+        let tabDeadline = Date().addingTimeInterval(30)
+        while tabs(in: window)?.items?.count != expectedTabs.count, Date() < tabDeadline {
             window.layoutIfNeeded()
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         let bar = try XCTUnwrap(tabs(in: window))
-        XCTAssertEqual(bar.items?.map { $0.title ?? "" }, ["Add link", "Downloads"])
+        let mainTabs = bar.items?.map { $0.title ?? "" }
+        XCTAssertEqual(mainTabs, expectedTabs)
         XCTAssertEqual(bar.selectedItem?.title, "Add link")
         func pasteControl(in view: UIView) -> UIPasteControl? {
             if let paste = view as? UIPasteControl, paste.accessibilityIdentifier == "MainPasteLink" { return paste }
@@ -74,8 +76,9 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         }
         let control = try XCTUnwrap(pasteControl(in: window))
         let target = try XCTUnwrap(control.target)
+        let pasteDeadline = Date().addingTimeInterval(30)
         target.paste?(itemProviders: [packedText])
-        while !hasPastedLink(in: window), Date() < deadline {
+        while !hasPastedLink(in: window), Date() < pasteDeadline {
             window.layoutIfNeeded()
             try await Task.sleep(nanoseconds: 20_000_000)
         }
@@ -94,8 +97,9 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         XCTAssertTrue(store.offersBackgroundDownload(for: [video]))
         XCTAssertTrue(store.offersBackgroundDownload(for: [photo, video, gif]))
         XCTAssertFalse(store.offersBackgroundDownload(for: []))
+        let saveDeadline = Date().addingTimeInterval(30)
         store.enqueue(photo)
-        while store.items.first?.savedToPhotos != true, store.items.first?.status != .failed, Date() < deadline {
+        while store.items.first?.savedToPhotos != true, store.items.first?.status != .failed, Date() < saveDeadline {
             store.resumePhotosSaves()
             try await Task.sleep(nanoseconds: 20_000_000)
         }
@@ -103,7 +107,7 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         XCTAssertEqual(bar.selectedItem?.title, "Add link")
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Kimiko’s\u{2002}Downloader")
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleSpokenName") as? String, "Kimiko’s Downloader")
-        report("app-paste-and-navigation", ["pasteUsesDeliveredProviders": true, "pasteMatchesVisibleCopiedText": true, "mainTabs": ["Add link", "Downloads"],
+        report("app-paste-and-navigation", ["pasteUsesDeliveredProviders": true, "pasteMatchesVisibleCopiedText": true, "mainTabs": mainTabs ?? [],
             "pasteFillsFieldWithoutOpeningDownload": true, "addTabKeptAfterSave": true,
             "pastedSoundCloudTextRepresentation": true,
             "localizedVisibleSpacePackaged": true, "physicalHomeScreenAppearanceTested": false])

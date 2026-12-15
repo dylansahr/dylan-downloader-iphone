@@ -80,6 +80,7 @@ enum PhotoLibrarySaver {
         if type == .photo, let source = CGImageSourceCreateWithURL(staged.file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) {
             imageType = CGImageSourceGetType(source) as String?
         } else { imageType = nil }
+        let creationDate = downloadedAt ?? Date()
         // No cancellation handler once this transaction begins: PhotoKit has
         // no cancellation API and may successfully import the resource.
         return try await withCheckedThrowingContinuation { continuation in
@@ -91,10 +92,11 @@ enum PhotoLibrarySaver {
                 options.shouldMoveFile = false
                 request.addResource(with: type, fileURL: staged.file, options: options)
                 // An import can happen after a background transfer finished.
-                request.creationDate = downloadedAt ?? Date()
+                request.creationDate = creationDate
                 identifier.set(request.placeholderForCreatedAsset?.localIdentifier)
             } completionHandler: { success, error in
                 if success, let value = identifier.get(), !value.isEmpty {
+                    DiagnosticsJournal.record(.activity, "Photos import succeeded. Requested asset date: " + creationDate.ISO8601Format())
                     continuation.resume(returning: value)
                 } else {
                     continuation.resume(throwing: PhotoLibrarySaveError.failed(

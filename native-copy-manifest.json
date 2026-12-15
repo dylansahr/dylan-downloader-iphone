@@ -15,7 +15,7 @@
     "dist",
     "node_modules"
   ],
-  "provenance": "Prepared Build 65 with a Home Screen Diagnostics shortcut, persistent app and Share activity, and timed X post exports. Apple verification requires a matching build record.",
+  "provenance": "Prepared Build 65 with a Home Screen Diagnostics shortcut, persistent app and Share activity, timed X post exports, and the requested Photos asset date in diagnostics. Apple verification requires a matching build record.",
   "filesSHA256": {
     ".gitignore": "e0335ad8511c6d36bf78c6641f07aa861a6043dcde2ba140988645fb895bbc34",
     "AudioCodecs/KimikoAudioCodecs.c": "ebf08aea89a6cd40c9cb3bdef428aa1be77dc7c5b23439843810388c0aa45f69",
@@ -54,7 +54,7 @@
     "DylanDownloader/Core/MediaQuality.swift": "de183933c763be8fdf68b4547ca096043f758b771c907624f37107cb9f64c425",
     "DylanDownloader/Core/Models.swift": "1a3f42766045af33cda5f5db1b01255569862fcfe37101f0e871ac8ed454ae94",
     "DylanDownloader/Core/PageMediaDiscovery.swift": "2b2154fc4d0283129ef83878e03f71a36d0d690f096669cfe773b1deae5c7fcd",
-    "DylanDownloader/Core/PhotoLibrarySaver.swift": "4311bbfe7b00be58dfe43e8c7578ab7bfc3a720ebe29ffd84c91c01957bfb139",
+    "DylanDownloader/Core/PhotoLibrarySaver.swift": "37e84a86548292c3f18ee15c78f1b3dafc769f907b6ca81a3e2b15f65c99e30c",
     "DylanDownloader/Core/PixivAnimationDownload.swift": "a7804dac7ed70a478438c7ba9c613a573b2c01e6318faa076474f00af7bddfb6",
     "DylanDownloader/Core/PixivPostDiscovery.swift": "29e4141131477318221b208686e1a8d9c466fcf3dfc5072889adefdeff115108",
     "DylanDownloader/Core/RedditDASHVideo.swift": "5a8a97b383f4b975e91de83c7274aad2e5b99751801b48e1be3854dd58619848",
@@ -115,7 +115,7 @@
     "RuntimeTests/ExtensionActivationTests.swift": "4e25715411454d06a3076652e4818d267898dfafd6848dd03ca41d845cc40e81",
     "RuntimeTests/HLSVariableFixtureMedia.swift": "eb60bebd06734fe8079f3b57a931eba60ebe00eb2d03fce15f0d16de6efb5f57",
     "RuntimeTests/HLSVideoDownloadTests.swift": "74c7e2a0345130ca469297551cb4eb4606f218f44f9fe586b2b6e2a3621e0fb2",
-    "RuntimeTests/InstagramPhotoRuntimeTests.swift": "d05dae205fa52f8ecd32ffc920dc0c59c8589019e5c1462531a570269b210666",
+    "RuntimeTests/InstagramPhotoRuntimeTests.swift": "ebeb82d33202a57cd8d15e0f32dad0345b85fd3db9481430a763c7e66b17ab58",
     "RuntimeTests/PhotoLibrarySaveTests.swift": "2499dee150a6b40a624fcc9bc0d249beb8487af15ccb1bbee29d25df8b38d7d9",
     "RuntimeTests/SafariRecoveryTests.swift": "e7e8aa829aa9ce46b1ae6de63b2fa01c4d9d8b9960d2e383c6213a4ee3216253",
     "RuntimeTests/SharePostBrowserTests.swift": "0592be76eafc5f36976a8a3ab6de8b83eeb135bde7c4d8185505a7cd628b51d0",
@@ -125,7 +125,7 @@
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "9f0706d7dd289f827ebb8fa800ae03c62d37a71b5f8c60318cbd80f2cfc44362",
-    "SOURCE-SHA256SUMS.txt": "3554139144fe80838f77f7d04972e7c264e86f490f5f2b461a72f9dee82f97fd",
+    "SOURCE-SHA256SUMS.txt": "4b4567b7a0840469701a758617005b3f93f7d88560400f1af65c65a912f45641",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "7e61ae278976db1175415877132ca8c98fdd4319c86c239580a10ffd4ce039d4",
     "Tests/ExperienceTests.swift": "acd3148730233b5a50f17890db77d790f2fbd3aec32db92a256d3400171650d8",
@@ -159,7 +159,7 @@
     "scripts/validate_project.py": "b9e6d7c2bca68edc8515c590389e9a3727dcf6b11d8ec139f5dd08b5236d91ab",
     "scripts/verify.sh": "1a7fe0937ae144dcc33a2db4ee682c05c89904cdcccaf6294b3a33091aa611a3",
     "scripts/verify_photos_permission.py": "8244663f3f5c4860041a16c821a089820b7d8b85ffbb3911a5c60916c5e753f7",
-    "scripts/write_build_record.py": "ca583fa829ba484ee5f50f534ce4ee43c7e28735f2fc2ec834ad2fbc8378727c"
+    "scripts/write_build_record.py": "7c6d53365d3ab2118b0272da52604fd884b7b8291a66aa99726aaeda4c31d96f"
   },
-  "sourceTreeSHA256": "73be0c1c7f4e768504afa3420073746c748e16ee878e2e35d16903f1b95c67a4"
+  "sourceTreeSHA256": "f68d7cc529a51c01ef6a5071b47ddcf0c40a6ffea30e9cd5214be045f7eaa61f"
 }
