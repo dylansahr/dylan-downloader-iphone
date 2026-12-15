@@ -258,7 +258,8 @@ final class ArtworkShareBrowserTests: XCTestCase {
         """
         let fixture = try await ArtworkBrowserFixture.make(postURL: post, body: body)
         defer { fixture.close() }
-        try await fixture.waitUntilReady()
+        // This post starts a fresh WebKit process on the hosted simulator.
+        try await fixture.waitUntilReady(timeout: 35)
         try fixture.button("Find").sendActions(for: .touchUpInside)
         try await fixture.waitUntil { fixture.results.pages.count == 1 }
         let result = try XCTUnwrap(fixture.results.pages.first)
@@ -653,16 +654,16 @@ private final class ArtworkBrowserFixture {
         if view.accessibilityIdentifier == identifier { return view }
         return view.subviews.lazy.compactMap { self.findView(identifier, in: $0) }.first
     }
-    func waitUntilReady() async throws {
+    func waitUntilReady(timeout: TimeInterval = 12) async throws {
         let find = try button("Find")
-        try await waitUntil { find.isEnabled }
+        try await waitUntil(timeout: timeout) { find.isEnabled }
     }
     func waitUntilLoaded() async throws {
         let browser = try browser()
         try await waitUntil { !browser.isLoading && !statusText.hasPrefix("Loading") }
     }
-    func waitUntil(_ predicate: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(12)
+    func waitUntil(timeout: TimeInterval = 12, _ predicate: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if predicate() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
