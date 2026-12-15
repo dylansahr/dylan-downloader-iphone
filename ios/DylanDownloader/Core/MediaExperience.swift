@@ -117,6 +117,7 @@ enum DownloadDiagnostics {
 
         private let start: Date
         let id: UUID
+        private let shareRequest: UUID?
         var networkTaskID: Int?
         private var events: [Event] = []
         private var networkStart: Int?
@@ -129,8 +130,13 @@ enum DownloadDiagnostics {
         private var lastFrameTime: Int?
         private var failure: String?
         private var connection: String?
+        private var lastJournalProgress: Int?
 
-        init() { start = Date(); id = UUID() }
+        init(shareRequest: UUID? = nil) {
+            start = Date()
+            id = UUID()
+            self.shareRequest = shareRequest
+        }
 
         mutating func apply(_ update: Update) {
             switch update {
@@ -157,6 +163,8 @@ enum DownloadDiagnostics {
             guard event.stage != currentStep else { return }
             if events.count == 32 { events.remove(at: 1) }
             events.append(event)
+            lastJournalProgress = nil
+            log(.stage, event.stage, elapsed: event.milliseconds)
         }
 
         mutating func received(_ bytes: Int64, expected: Int64) {
@@ -169,16 +177,21 @@ enum DownloadDiagnostics {
             }
             receivedBytes = bytes
             lastByteTime = time
+            let total = totalBytes.map { " of \($0)" } ?? ""
+            logProgress("\(bytes)\(total) bytes received", at: time, complete: totalBytes == bytes)
         }
 
         mutating func countFrames(_ done: Int, total: Int? = nil) {
             framesDone = max(0, done)
             totalFrames = total
             lastFrameTime = elapsed
+            let expected = total.map { " of \($0)" } ?? ""
+            logProgress("\(framesDone ?? 0)\(expected) frames processed", at: elapsed, complete: total == done)
         }
 
         mutating func recordConnection(_ timing: String) {
             connection = DownloadDiagnostics.summary(timing)
+            if let connection { log(.timing, connection, elapsed: elapsed) }
         }
 
         mutating func recordFailure(_ error: Error) {
@@ -188,10 +201,22 @@ enum DownloadDiagnostics {
         mutating func recordFailureCode(_ code: String) {
             let phase = currentStep ?? "Starting the operation"
             failure = "\(phase) · \(DownloadDiagnostics.summary(code))"
+            if let failure { log(.failure, failure, elapsed: elapsed) }
             record("Operation failed")
         }
 
         mutating func clearFailure() { failure = nil }
+
+        private mutating func logProgress(_ message: String, at time: Int, complete: Bool) {
+            if let lastJournalProgress, time - lastJournalProgress < 5_000, !complete { return }
+            lastJournalProgress = time
+            log(.transfer, message, elapsed: time)
+        }
+
+        private func log(_ kind: DiagnosticsJournal.Kind, _ message: String, elapsed: Int) {
+            DiagnosticsJournal.record(kind, message, operation: id, shareRequest: shareRequest,
+                                      elapsedMilliseconds: elapsed)
+        }
 
         var activeSummary: String {
             guard let current = events.last else { return "" }

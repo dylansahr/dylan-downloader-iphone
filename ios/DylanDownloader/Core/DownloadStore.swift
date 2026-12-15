@@ -54,6 +54,7 @@ final class DownloadStore: ObservableObject {
             disk = storage
             do { items = try storage.load() }
             catch {
+                DiagnosticsJournal.record(.failure, "Reading the saved queue · " + DownloadDiagnostics.errorCode(error))
                 // Keep the unreadable snapshot for recovery. Saved originals
                 // remain in Documents/Downloads and are never removed here.
                 let backup = storage.stateURL.deletingLastPathComponent().appendingPathComponent("queue-unreadable-\(UUID().uuidString).json")
@@ -75,6 +76,7 @@ final class DownloadStore: ObservableObject {
                 }
             }
         } catch {
+            DiagnosticsJournal.record(.failure, "Opening download storage · " + DownloadDiagnostics.errorCode(error))
             notice = DownloaderError.storageUnavailable.localizedDescription
         }
 
@@ -650,7 +652,12 @@ final class DownloadStore: ObservableObject {
                 var postCard: URL? = nil
                 if item.includeXPostDetails == true {
                     self?.recordDiagnostics(.step("Adding X post details to the selected media"), for: item.id)
-                    postCard = try await XPostExport.render(file, candidate: item.candidate)
+                    postCard = try await XPostExport.render(file, candidate: item.candidate) { [weak self] step in
+                        await MainActor.run { [weak self] in
+                            guard let self, self.savingPhotoID == item.id else { return }
+                            self.recordDiagnostics(.step(step), for: item.id)
+                        }
+                    }
                 }
                 defer { if let postCard { try? FileManager.default.removeItem(at: postCard.deletingLastPathComponent()) } }
                 self?.recordDiagnostics(.step("Importing into Photos"), for: item.id)

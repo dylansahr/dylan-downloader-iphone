@@ -880,6 +880,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        DiagnosticsJournal.record(.system, "The browser’s WebKit process exited")
         cancelScan()
         candidates = []
         showCandidates = false
@@ -902,6 +903,7 @@ final class MediaBrowserModel: NSObject, ObservableObject, WKNavigationDelegate,
         // Intentional cancellation is normal when a file opens in our picker.
         guard !(nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled),
               !(nsError.domain == "WebKitErrorDomain" && nsError.code == 102) else { return }
+        DiagnosticsJournal.record(.failure, "Browser navigation · " + DownloadDiagnostics.errorCode(error))
         errorMessage = error.localizedDescription
     }
 

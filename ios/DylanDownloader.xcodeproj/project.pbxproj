@@ -14,6 +14,10 @@
 			isa = PBXBuildFile;
 			fileRef = 4BA281A79C1F5F9DF7891183 /* AudioExport.swift */;
 		};
+		B8E6BAAFC481C1109D04B2BA /* DiagnosticsJournal.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = EBF8D5FEC9596BCACD0C58F1 /* DiagnosticsJournal.swift */;
+		};
 		BF395BF3E787C53CBF20C03C /* DownloadSessionDelegate.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = F1AB1BCB5B80E44972B291DD /* DownloadSessionDelegate.swift */;
@@ -162,6 +166,10 @@
 			isa = PBXBuildFile;
 			fileRef = 4BC1409196E53011E2AF2A0F /* ContentView.swift */;
 		};
+		E1DE394B2BE04B7BE54E4C90 /* DiagnosticsView.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 0C10756CE19D1D08585A7517 /* DiagnosticsView.swift */;
+		};
 		358F19BA0900DDE8FCB1C36D /* DownloadListView.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = D8E70302E642EDEE7C9BE054 /* DownloadListView.swift */;
@@ -273,6 +281,10 @@
 		68637DAD130026C7104C7109 /* MediaExperience.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = DC216B3042073C4984E2DABE /* MediaExperience.swift */;
+		};
+		A75610F45BC352160AC478A3 /* DiagnosticsJournal.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = EBF8D5FEC9596BCACD0C58F1 /* DiagnosticsJournal.swift */;
 		};
 		8253367D172B286587515F24 /* Models.swift */ = {
 			isa = PBXBuildFile;
@@ -625,6 +637,13 @@
 			path = "DylanDownloader/Core/AudioExport.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		EBF8D5FEC9596BCACD0C58F1 /* DiagnosticsJournal.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "DiagnosticsJournal.swift";
+			path = "DylanDownloader/Core/DiagnosticsJournal.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		F1AB1BCB5B80E44972B291DD /* DownloadSessionDelegate.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -903,6 +922,13 @@
 			lastKnownFileType = "sourcecode.swift";
 			name = "ContentView.swift";
 			path = "DylanDownloader/UI/ContentView.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		0C10756CE19D1D08585A7517 /* DiagnosticsView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "DiagnosticsView.swift";
+			path = "DylanDownloader/UI/DiagnosticsView.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		D8E70302E642EDEE7C9BE054 /* DownloadListView.swift */ = {
@@ -1244,6 +1270,7 @@
 			children = (
 				648AA2547C24B3DAA0DC2F15 /* ArtworkPageScanner.swift */,
 				4BA281A79C1F5F9DF7891183 /* AudioExport.swift */,
+				EBF8D5FEC9596BCACD0C58F1 /* DiagnosticsJournal.swift */,
 				F1AB1BCB5B80E44972B291DD /* DownloadSessionDelegate.swift */,
 				C543071C0ABE71261C601717 /* DownloadStorage.swift */,
 				7A7AD1F67E86D5A996FDFD51 /* DownloadStore.swift */,
@@ -1295,6 +1322,7 @@
 			children = (
 				C237AFFB6E1B24137209A20C /* AudioExportViewController.swift */,
 				4BC1409196E53011E2AF2A0F /* ContentView.swift */,
+				0C10756CE19D1D08585A7517 /* DiagnosticsView.swift */,
 				D8E70302E642EDEE7C9BE054 /* DownloadListView.swift */,
 				06F18A454D0D92B4E86E17F6 /* MediaBrowserView.swift */,
 				81ED03E0A2F4CDFFE0878ADD /* SafariDownloadHelp.swift */,
@@ -1608,6 +1636,7 @@
 			files = (
 				D6FF847FD4784973FD9C41DF /* ArtworkPageScanner.swift */,
 				2D55FECEBEB171BBA011E82A /* AudioExport.swift */,
+				B8E6BAAFC481C1109D04B2BA /* DiagnosticsJournal.swift */,
 				BF395BF3E787C53CBF20C03C /* DownloadSessionDelegate.swift */,
 				AEFF14CC2C4E16818B175F0C /* DownloadStorage.swift */,
 				36CB9D7D2C6B98B4AA44E033 /* DownloadStore.swift */,
@@ -1645,6 +1674,7 @@
 				F129AE877106D56F9B493DB4 /* DylanDownloaderApp.swift */,
 				30AB6D12044CDDBD430EE0A1 /* AudioExportViewController.swift */,
 				F3FD13786023C99802C598AD /* ContentView.swift */,
+				E1DE394B2BE04B7BE54E4C90 /* DiagnosticsView.swift */,
 				358F19BA0900DDE8FCB1C36D /* DownloadListView.swift */,
 				E5A73645687918559F510BD6 /* MediaBrowserView.swift */,
 				395D1B01DA42A18F5C5DCD96 /* SafariDownloadHelp.swift */,
@@ -1673,6 +1703,7 @@
 				70D5242A9B79DB80BBCBBA13 /* InstagramPostDiscovery.swift */,
 				AA2FA6937CA53B42F6702174 /* GIFFrameWriter.swift */,
 				68637DAD130026C7104C7109 /* MediaExperience.swift */,
+				A75610F45BC352160AC478A3 /* DiagnosticsJournal.swift */,
 				8253367D172B286587515F24 /* Models.swift */,
 				03E79A2605856AEAD2F003A6 /* MediaDiscovery.swift */,
 				10EEC90B701A534D1AF15AC0 /* XPostDiscovery.swift */,
@@ -1801,7 +1832,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "64";
+				CURRENT_PROJECT_VERSION = "65";
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1828,7 +1859,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
-				CURRENT_PROJECT_VERSION = "64";
+				CURRENT_PROJECT_VERSION = "65";
 				MARKETING_VERSION = "0.1.51";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1855,7 +1886,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "64";
+				CURRENT_PROJECT_VERSION = "65";
 				MARKETING_VERSION = "0.1.51";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1954,7 +1985,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "64";
+				CURRENT_PROJECT_VERSION = "65";
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1981,7 +2012,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
-				CURRENT_PROJECT_VERSION = "64";
+				CURRENT_PROJECT_VERSION = "65";
 				MARKETING_VERSION = "0.1.51";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2008,7 +2039,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "64";
+				CURRENT_PROJECT_VERSION = "65";
 				MARKETING_VERSION = "0.1.51";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;

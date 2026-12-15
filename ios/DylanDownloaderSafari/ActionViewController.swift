@@ -110,7 +110,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var showDetails = false
     private var detailMessage = ""
     private var diagnosticError: String?
-    private var timeline = DownloadDiagnostics.Timeline()
+    private let shareRequest = UUID()
+    private lazy var timeline = DownloadDiagnostics.Timeline(shareRequest: shareRequest)
     private var lastReceivedBytes: Int64 = 0
     private var expectedTransferBytes: Int64?
     private let detailsLabel = UILabel()
@@ -137,6 +138,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        DiagnosticsJournal.record(.openedShare, "Share request opened", shareRequest: shareRequest)
         buildInterface()
         readSharedPage()
     }
@@ -145,6 +147,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         super.viewDidAppear(animated)
         guard !hasFinished else { return }
         hasAppeared = true
+        DiagnosticsJournal.record(.activity, "Share screen appeared", shareRequest: shareRequest)
         if presentationController?.delegate == nil { presentationController?.delegate = self }
         presentPendingPostBrowser()
         presentPendingArtworkBrowser()
@@ -154,6 +157,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         loadVisibleChoiceThumbnails()
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        DiagnosticsJournal.record(.system, "The Share extension received a memory warning", shareRequest: shareRequest)
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -387,7 +395,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         if let receivedLocalFileDirectory { try? FileManager.default.removeItem(at: receivedLocalFileDirectory) }
         receivedLocalFileDirectory = nil
         result = nil
-        timeline = DownloadDiagnostics.Timeline()
+        timeline = DownloadDiagnostics.Timeline(shareRequest: shareRequest)
         expectedTransferBytes = nil
         lastReceivedBytes = 0
         needsSafariFinalization = false
@@ -402,6 +410,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         recoveryAttempts = 0
         makeChoices([])
         show(.loading, message: "Reading your shared link or page…")
+        timeline.record("Reading the shared inputs")
         var items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
         #if DYLAN_SHARE_RUNTIME_TESTS
         items = fixtureSharedItems ?? items
@@ -479,6 +488,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 }
             } catch {
                 guard self?.hasFinished == false, self?.lookupID == operationID, !Task.isCancelled else { return }
+                self?.timeline.recordFailure(error)
                 if let failure = error as? ArtworkLookupFailure, let original = self?.inputURL,
                    let observed = try? SharedLinkDiscovery.sharedURL(from: failure.pageURL.absoluteString),
                    observed == failure.pageURL, ShareArtworkBrowserViewController.recognizedPost(observed),
@@ -1055,16 +1065,19 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     private func enqueueBackgroundDownload(_ selected: [MediaCandidate]) {
         guard !hasFinished, stage == .choices || stage == .failed else { return }
+        timeline.record("Handing the download to iOS")
         do {
             #if DYLAN_SHARE_RUNTIME_TESTS
             if let enqueue = fixtureQueueBackground { try enqueue(selected) }
             #else
-            guard let shareDownloadInbox else { return }
-            try shareDownloadInbox.enqueue(selected, estimatedBytes: sizes)
+            guard let shareDownloadInbox else { throw DownloaderError.storageUnavailable }
+            try shareDownloadInbox.enqueue(selected, estimatedBytes: sizes, shareRequest: shareRequest)
             #endif
+            timeline.record("Background download queued")
             UIAccessibility.post(notification: .announcement, argument: "Downloading in the background")
             finishExtension()
         } catch {
+            timeline.recordFailure(error)
             show(.choices, message: "Couldn’t queue this background download. " + error.localizedDescription,
                  error: error.localizedDescription)
         }
@@ -1152,6 +1165,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     @objc private func postDetailsTapped() {
         guard !hasFinished else { return }
+        timeline.record("Save with post details selected")
         if stage == .ready {
             batchFormat = .postDetails
             saveWithPostDetails()
@@ -1487,11 +1501,18 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         show(.renderingPost, message: "Creating an X post card with the selected media.")
         photoSave = Task { @MainActor [weak self] in
             do {
-                let card = try await XPostExport.render(file.url, candidate: candidate)
+                let card = try await XPostExport.render(file.url, candidate: candidate) { [weak self] step in
+                    await MainActor.run { [weak self] in
+                        guard let self, !self.hasFinished else { return }
+                        self.timeline.record(step)
+                        self.progressLabel.text = step
+                    }
+                }
                 defer { try? FileManager.default.removeItem(at: card.deletingLastPathComponent()) }
                 try Task.checkCancellation()
                 guard let self, !self.hasFinished else { return }
                 self.show(.savingPhotos, message: "Adding the post card to Photos…")
+                self.timeline.record("Importing the post card into Photos")
                 #if DYLAN_SHARE_RUNTIME_TESTS
                 let savedIdentifier: String
                 if let save = self.fixtureSaveOriginal { savedIdentifier = try await save(card) }
@@ -1602,6 +1623,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         sizeTask?.cancel()
         guard !hasFinished else { return }
         hasFinished = true
+        timeline.record("Finishing the Share request")
         previewTask?.cancel()
         cancelChoiceThumbnails()
         dismissPostBrowser(animated: false)
@@ -1637,7 +1659,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 ["version": 1, "closed": true]] as NSDictionary, typeIdentifier: UTType.propertyList.identifier)]
             returningItems = [item]
         }
-        context?.completeRequest(returningItems: returningItems, completionHandler: nil)
+        if let context {
+            DiagnosticsJournal.record(.finishedShare, "Requested a normal return to the sharing app", shareRequest: shareRequest)
+            context.completeRequest(returningItems: returningItems, completionHandler: nil)
+        }
     }
 
     static func message(for error: Error) -> String {

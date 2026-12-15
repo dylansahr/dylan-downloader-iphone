@@ -18,14 +18,19 @@ enum XPostExport {
         }
     }
 
-    static func render(_ source: URL, candidate: MediaCandidate) async throws -> URL {
+    static func render(_ source: URL, candidate: MediaCandidate,
+                       diagnostic: @Sendable (String) async -> Void = { _ in }) async throws -> URL {
+        await diagnostic("Reading X post details")
         guard let details = try await XPostDiscovery.exportDetails(for: candidate) else { throw Failure.missingDetails }
+        if details.avatarURL != nil { await diagnostic("Fetching the post author’s avatar") }
         let avatar = await loadAvatar(details.avatarURL)
         try Task.checkCancellation()
-        return try await render(source, asPhoto: candidate.kind == .image, details: details, avatar: avatar)
+        return try await render(source, asPhoto: candidate.kind == .image, details: details,
+                                avatar: avatar, diagnostic: diagnostic)
     }
 
-    static func render(_ source: URL, asPhoto: Bool, details: XPostDetails, avatar: CGImage? = nil) async throws -> URL {
+    static func render(_ source: URL, asPhoto: Bool, details: XPostDetails, avatar: CGImage? = nil,
+                       diagnostic: @Sendable (String) async -> Void = { _ in }) async throws -> URL {
         guard source.isFileURL else { throw Failure.encode }
         try Task.checkCancellation()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("KimikoXPost-" + UUID().uuidString, isDirectory: true)
@@ -33,6 +38,7 @@ enum XPostExport {
         let output = directory.appendingPathComponent("Kimiko-X-" + details.postID).appendingPathExtension(asPhoto ? "png" : "mp4")
         do {
             if asPhoto {
+                await diagnostic("Rendering the photo and post details")
                 guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil) else { throw Failure.invalidImage }
                 guard CGImageSourceGetCount(imageSource) == 1 else { throw Failure.animatedImage }
                 guard let photo = thumbnail(imageSource, limit: 1_600) else { throw Failure.invalidImage }
@@ -41,7 +47,7 @@ enum XPostExport {
                 guard let png = card.image(photo: photo).pngData() else { throw Failure.encode }
                 try png.write(to: output, options: .atomic)
             } else {
-                try await renderVideo(source, details: details, avatar: avatar, to: output)
+                try await renderVideo(source, details: details, avatar: avatar, to: output, diagnostic: diagnostic)
             }
             try Task.checkCancellation()
             return output
@@ -51,7 +57,9 @@ enum XPostExport {
         }
     }
 
-    private static func renderVideo(_ source: URL, details: XPostDetails, avatar: CGImage?, to output: URL) async throws {
+    private static func renderVideo(_ source: URL, details: XPostDetails, avatar: CGImage?, to output: URL,
+                                    diagnostic: @Sendable (String) async -> Void) async throws {
+        await diagnostic("Preparing the video and post layout")
         let asset = AVURLAsset(url: source)
         guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw Failure.invalidVideo }
         let size = try await video.load(.naturalSize)
@@ -95,6 +103,7 @@ enum XPostExport {
         session.outputURL = output
         session.outputFileType = .mp4
         session.videoComposition = composition
+        await diagnostic("Encoding the video with post details")
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -103,6 +112,7 @@ enum XPostExport {
         } onCancel: { session.cancelExport() }
         try Task.checkCancellation()
         guard session.status == .completed else { throw session.error ?? Failure.encode }
+        await diagnostic("Verifying the exported video and audio")
         let written = AVURLAsset(url: output)
         guard let writtenVideo = try await written.loadTracks(withMediaType: .video).first,
               try await writtenVideo.load(.naturalSize) == card.size else { throw Failure.encode }

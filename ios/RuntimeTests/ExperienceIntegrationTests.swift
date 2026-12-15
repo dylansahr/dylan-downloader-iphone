@@ -4,6 +4,23 @@ import UIKit
 
 final class ExperienceIntegrationTests: XCTestCase {
     @MainActor
+    func testInstalledDiagnosticsQuickActionRoutesToTheDiagnosticsTab() throws {
+        let items = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "UIApplicationShortcutItems") as? [[String: String]])
+        let item = try XCTUnwrap(items.first { $0["UIApplicationShortcutItemTitle"] == "Diagnostics" })
+        let type = try XCTUnwrap(item["UIApplicationShortcutItemType"])
+        let router = DiagnosticsShortcut()
+        XCTAssertFalse(router.handle(UIApplicationShortcutItem(type: "other", localizedTitle: "Other")))
+        XCTAssertFalse(router.isPending)
+        let shortcut = UIApplicationShortcutItem(type: type, localizedTitle: "Diagnostics")
+        XCTAssertTrue(router.handle(shortcut))
+        XCTAssertTrue(router.isPending)
+        router.didOpen()
+        XCTAssertFalse(router.isPending)
+        XCTAssertTrue(router.handle(shortcut))
+        XCTAssertTrue(router.isPending)
+    }
+
+    @MainActor
     func testAppQueueAssemblesTheSameHLSAndSavesToPhotos() async throws {
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }

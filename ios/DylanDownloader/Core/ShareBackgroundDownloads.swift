@@ -68,7 +68,7 @@ struct ShareDownloadInbox {
 
     @MainActor
     func enqueue(_ candidates: [MediaCandidate], estimatedBytes: [String: Int64] = [:],
-                 configuration: URLSessionConfiguration? = nil) throws {
+                 configuration: URLSessionConfiguration? = nil, shareRequest: UUID? = nil) throws {
         guard !candidates.isEmpty, candidates.count <= DownloadPolicy.maximumCandidates,
               candidates.allSatisfy(Self.supports), Set(candidates.map(\.id)).count == candidates.count,
               batches().count < Self.maximumBatches else { throw DownloaderError.storageUnavailable }
@@ -81,7 +81,7 @@ struct ShareDownloadInbox {
             let items = candidates.map { candidate in
                 var item = DownloadItem(candidate: candidate)
                 item.autoSaveToPhotos = true
-                item.diagnostics = DownloadDiagnostics.Timeline()
+                item.diagnostics = DownloadDiagnostics.Timeline(shareRequest: shareRequest)
                 item.diagnostics?.record("Queued in the Share sheet")
                 return item
             }

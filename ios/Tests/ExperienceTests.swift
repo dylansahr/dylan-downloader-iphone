@@ -3,6 +3,37 @@ import Foundation
 @testable import DylanDownloaderCore
 
 final class ExperienceTests: XCTestCase {
+    func testDiagnosticReportSurvivesAnInterruptedShare() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let request = UUID()
+        let operation = UUID()
+        let start = Date()
+        let writer = try DiagnosticsJournal(directory: directory, includesShare: true)
+        writer.append(.init(date: start, source: .share, kind: .openedShare, message: "Share request opened",
+                            operation: nil, shareRequest: request, elapsedMilliseconds: nil))
+        writer.append(.init(date: start.addingTimeInterval(0.25), source: .share, kind: .stage,
+                            message: "Encoding the video with post details", operation: operation,
+                            shareRequest: request, elapsedMilliseconds: 250))
+        writer.append(.init(date: start.addingTimeInterval(1.5), source: .share, kind: .stage,
+                            message: "Importing the post card into Photos", operation: operation,
+                            shareRequest: request, elapsedMilliseconds: 1_500))
+        let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut,
+                            userInfo: [NSLocalizedDescriptionKey: "https://example.test/a?token=PRIVATE"])
+        let code = DownloadDiagnostics.errorCode(error)
+        writer.append(.init(date: start.addingTimeInterval(2), source: .share, kind: .failure,
+                            message: code, operation: operation, shareRequest: request, elapsedMilliseconds: 2_000))
+
+        let reader = try DiagnosticsJournal(directory: directory, includesShare: true)
+        XCTAssertEqual(reader.recentEntries().map(\.shareRequest), [request, request, request, request])
+        let report = reader.report()
+        XCTAssertTrue(report.contains("Latest Share request: NSURLErrorDomain -1001"))
+        XCTAssertTrue(report.contains("+2000 ms"))
+        XCTAssertTrue(report.contains("1250 ms spent in this step"))
+        XCTAssertFalse(report.contains("PRIVATE"))
+        XCTAssertFalse(report.contains("Finished Share"))
+    }
+
     func testGIFSelectionAcceptsVideosAndRealGIFsWithoutTreatingCoversAsAnimations() {
         let video = MediaCandidate(url: URL(string: "https://media.example.test/animation.mp4")!, title: "Video", kind: .video)
         let gif = MediaCandidate(url: URL(string: "https://media.example.test/animation.gif")!, title: "GIF", kind: .image, mimeType: "image/gif")

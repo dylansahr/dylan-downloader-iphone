@@ -574,12 +574,14 @@ final class SharePostBrowserViewController: UIViewController, WKNavigationDelega
         invalidateScan()
         loading = false
         committedURL = nil
+        DiagnosticsJournal.record(.failure, "Share browser navigation · " + DownloadDiagnostics.errorCode(error))
         status.text = "X could not load here. Check your connection, then tap Return to shared post to retry."
         updateControls()
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard !stopped else { return }
+        DiagnosticsJournal.record(.system, "The Share browser’s WebKit process exited")
         clearingSession = false
         resetNavigation = nil
         invalidateScan()

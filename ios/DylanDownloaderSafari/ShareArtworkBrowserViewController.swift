@@ -574,12 +574,14 @@ final class ShareArtworkBrowserViewController: UIViewController, WKNavigationDel
         invalidateScan()
         loading = false
         committedURL = nil
+        DiagnosticsJournal.record(.failure, "Share browser navigation · " + DownloadDiagnostics.errorCode(error))
         status.text = "\(siteName) could not load here. Check your connection, then return to the shared page to retry."
         updateControls()
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard !stopped else { return }
+        DiagnosticsJournal.record(.system, "The Share browser’s WebKit process exited")
         clearingSession = false
         resetNavigation = nil
         invalidateScan()

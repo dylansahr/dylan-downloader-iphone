@@ -8,8 +8,9 @@ struct ContentView: View {
     @EnvironmentObject private var downloads: DownloadStore
     @Environment(\.openURL) private var openURL
     @State private var selectedTab = MainTab.add
+    @ObservedObject private var diagnosticsShortcut = DiagnosticsShortcut.shared
 
-    private enum MainTab: Hashable { case add, downloads }
+    private enum MainTab: Hashable { case add, downloads, diagnostics }
 
     private var activeCount: Int {
         downloads.items.filter { $0.status == .queued || $0.status == .downloading }.count + downloads.pendingShareDownloads
@@ -31,9 +32,28 @@ struct ContentView: View {
             .tabItem { Label("Downloads", systemImage: "arrow.down.to.line") }
             .badge(activeCount)
             .tag(MainTab.downloads)
+
+            NavigationStack { DiagnosticsView() }
+                .tabItem { Label("Diagnostics", systemImage: "waveform.path.ecg") }
+                .tag(MainTab.diagnostics)
         }
         .onAppear { downloads.resumePendingWork() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { downloads.resumePendingWork() } }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active:
+                DiagnosticsJournal.record(.activity, "App became active")
+                downloads.resumePendingWork()
+            case .background: DiagnosticsJournal.record(.activity, "App entered the background")
+            case .inactive: DiagnosticsJournal.record(.activity, "App became inactive")
+            @unknown default: break
+            }
+        }
+        .onChange(of: diagnosticsShortcut.isPending, initial: true) { _, pending in
+            if pending {
+                selectedTab = .diagnostics
+                diagnosticsShortcut.didOpen()
+            }
+        }
         .tint(DDTheme.mint)
         .preferredColorScheme(.dark)
         .toolbarBackground(DDTheme.background, for: .tabBar)

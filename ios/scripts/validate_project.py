@@ -231,6 +231,11 @@ def main():
         require(info.get("CFBundleShortVersionString") == "$(MARKETING_VERSION)"
                 and info.get("CFBundleVersion") == "$(CURRENT_PROJECT_VERSION)",
                 "The app version must use the reviewed target settings.")
+        require(info.get("UIApplicationShortcutItems") == [{
+            "UIApplicationShortcutItemType": "app.dylan.downloader.diagnostics",
+            "UIApplicationShortcutItemTitle": "Diagnostics",
+            "UIApplicationShortcutItemIconSymbolName": "waveform.path.ecg",
+        }], "The app must register the Diagnostics Home Screen action.")
         require(info.get("UIFileSharingEnabled") is False and info.get("LSSupportsOpeningDocumentsInPlace") is False, "The Photos-only app must not expose its private downloads in Files.")
         require("NSAppTransportSecurity" not in info, "The app must retain the default App Transport Security policy.")
         require("WKAppBoundDomains" not in info, "The browser must support the user's chosen HTTPS domains.")
