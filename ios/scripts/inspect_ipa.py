@@ -16,7 +16,7 @@ CAPTURE_PREFIX = APP_PREFIX + "PlugIns/KimikoCapture.appex/"
 CODEC_PREFIX = APP_PREFIX + "Frameworks/KimikoAudioCodecs.framework/"
 SHARE_GROUP = {"com.apple.security.application-groups": ["group.app.dylan.downloader.share-downloads"]}
 VERSION = "0.1.51"
-BUILD = "66"
+BUILD = "67"
 
 
 def require(condition, message):
@@ -161,9 +161,11 @@ def validate(path):
                 and set(activation) == {
                     "NSExtensionActivationDictionaryVersion", "NSExtensionActivationUsesStrictMatching",
                     "NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount",
-                    "NSExtensionActivationSupportsText", "NSExtensionActivationSupportsMovieWithMaxCount"
+                    "NSExtensionActivationSupportsText", "NSExtensionActivationSupportsMovieWithMaxCount",
+                    "NSExtensionActivationSupportsImageWithMaxCount"
                 }
                 and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount") == 1
+                and activation.get("NSExtensionActivationSupportsImageWithMaxCount") == 1
                 and activation.get("NSExtensionActivationSupportsMovieWithMaxCount") == 1,
                 "Share action must use fuzzy version-2 matching for one webpage, web URL, or bounded text link, including mixed representations")
         require(APP_PREFIX + "Assets.car" in entries, "Compiled app asset catalog is missing")

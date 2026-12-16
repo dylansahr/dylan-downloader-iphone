@@ -1,21 +1,20 @@
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
 /// Reads only content explicitly handed to this share extension. A browser
-/// page payload takes precedence, then typed URLs, then bounded post-link
-/// text. None of these representations includes the source app's login.
+/// page payload and complete movie take precedence over links. An image
+/// attachment can be used when the share does not supply a usable link.
 @MainActor
 enum SharedBrowserInput {
     enum Value {
         case page(PageMediaResult)
         case link(URL)
-        /// A host such as Chrome may explicitly attach a complete movie file.
-        /// This is not access to its login, cookies, webpage, or player stream.
-        case localFile(URL)
+        case localFile(URL, kind: MediaKind)
     }
 
     enum InputError: LocalizedError, Equatable {
-        case noLink, tooManyItems, invalidPage, timedOut, textTooLarge
+        case noLink, tooManyItems, invalidPage, timedOut, textTooLarge, unreadableImage
 
         var errorDescription: String? {
             switch self {
@@ -29,6 +28,8 @@ enum SharedBrowserInput {
                 return "The source app took too long to share this item. Close this window and share the link again."
             case .textTooLarge:
                 return "This shared text is too large. Use the app’s Share link option to send just the video or post link."
+            case .unreadableImage:
+                return "Kimiko couldn’t read the attached picture. Share the picture again or use the post’s Copy link option."
             }
         }
     }
@@ -153,7 +154,6 @@ enum SharedBrowserInput {
         var sharedURL: URL?
         var textProviders: [(NSItemProvider, String)] = []
         var textIndex = 0
-        var temporaryMediaDirectory: URL?
 
         init(providers: [NSItemProvider], contentText: [String], timeout: TimeInterval, pasteOnly: Bool = false) {
             self.providers = providers
@@ -198,7 +198,10 @@ enum SharedBrowserInput {
             let movies = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier) }
             if !movies.isEmpty {
                 guard movies.count == 1 else { finish(.failure(InputError.tooManyItems)); return }
-                loadMovie(movies[0])
+                let movie = movies[0]
+                let type = movie.hasItemConformingToTypeIdentifier(UTType.mpeg4Movie.identifier)
+                    ? UTType.mpeg4Movie.identifier : UTType.movie.identifier
+                loadMedia(movie, type: type, kind: .video)
                 return
             }
             startReadingLinks()
@@ -210,55 +213,88 @@ enum SharedBrowserInput {
             else { startReadingText() }
         }
 
-        func loadMovie(_ provider: NSItemProvider) {
-            let type = provider.hasItemConformingToTypeIdentifier(UTType.mpeg4Movie.identifier)
-                ? UTType.mpeg4Movie.identifier : UTType.movie.identifier
+        func startReadingImage() {
+            guard !pasteOnly else { finish(.failure(InputError.noLink)); return }
+            let images = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+            guard let image = images.first else { finish(.failure(InputError.noLink)); return }
+            guard images.count == 1 else { finish(.failure(InputError.tooManyItems)); return }
+            let type = image.registeredTypeIdentifiers.first {
+                $0 != UTType.image.identifier && UTType($0)?.conforms(to: .image) == true
+            } ?? UTType.image.identifier
+            loadMedia(image, type: type, kind: .image)
+        }
+
+        func loadMedia(_ provider: NSItemProvider, type: String, kind: MediaKind) {
+            let suggestedName = provider.suggestedName
             provider.loadFileRepresentation(forTypeIdentifier: type) { [weak self] source, error in
-                // The provider guarantees that its temporary URL remains valid
-                // only during this callback. Copy before returning to iOS.
+                // Copy inside the callback, while the provider's temporary file is valid.
                 var destination: URL?
-                var folder: URL?
-                if error == nil, let source, source.isFileURL {
-                    let suffix = source.pathExtension.lowercased()
-                    let ext = ["mp4", "mov", "m4v"].contains(suffix) ? suffix : "mp4"
-                    let raw = provider.suggestedName ?? "Shared video"
-                    let suggested = (raw as NSString).deletingPathExtension
-                        .replacingOccurrences(of: "/", with: "_")
-                        .replacingOccurrences(of: "\\", with: "_")
-                    let name = String((suggested.isEmpty ? "Shared video" : suggested).prefix(80)) + "." + ext
-                    let directory = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("DylanImported-" + UUID().uuidString, isDirectory: true)
-                    do {
-                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-                        let target = directory.appendingPathComponent(name)
-                        try FileManager.default.copyItem(at: source, to: target)
-                        let attrs = try target.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-                        guard attrs.isRegularFile == true, attrs.isSymbolicLink != true,
-                              (attrs.fileSize ?? 0) > 16 else { throw InputError.noLink }
-                        let handle = try FileHandle(forReadingFrom: target)
-                        let header = try handle.read(upToCount: 12) ?? Data()
-                        try handle.close()
-                        guard header.count >= 12, header[4..<8].elementsEqual(Array("ftyp".utf8)) else {
-                            throw InputError.noLink
-                        }
-                        folder = directory
-                        destination = target
-                    } catch {
-                        try? FileManager.default.removeItem(at: directory)
-                    }
+                if error == nil, let source {
+                    destination = try? Self.copyMedia(source, suggestedName: suggestedName, kind: kind)
                 }
-                Task { @MainActor [weak self] in
+                Task { @MainActor [weak self, destination] in
                     guard let self, !self.finished else {
-                        if let folder { try? FileManager.default.removeItem(at: folder) }
+                        if let destination {
+                            try? FileManager.default.removeItem(at: destination.deletingLastPathComponent())
+                        }
                         return
                     }
-                    guard let destination, let folder else {
+                    if let destination {
+                        self.finish(.success(.localFile(destination, kind: kind)))
+                    } else if kind == .video {
                         self.startReadingLinks()
-                        return
+                    } else {
+                        self.finish(.failure(InputError.unreadableImage))
                     }
-                    self.temporaryMediaDirectory = folder
-                    self.finish(.success(.localFile(destination)))
                 }
+            }
+        }
+
+        nonisolated private static func copyMedia(_ source: URL, suggestedName: String?, kind: MediaKind) throws -> URL {
+            guard source.isFileURL else { throw InputError.noLink }
+            let sourceValues = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard sourceValues.isRegularFile == true, sourceValues.isSymbolicLink != true else { throw InputError.noLink }
+            let manager = FileManager.default
+            let directory = manager.temporaryDirectory
+                .appendingPathComponent("DylanImported-" + UUID().uuidString, isDirectory: true)
+            try manager.createDirectory(at: directory, withIntermediateDirectories: false,
+                                        attributes: [.posixPermissions: 0o700])
+            do {
+                let copy = directory.appendingPathComponent("shared-media")
+                try manager.copyItem(at: source, to: copy)
+                let attrs = try copy.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                guard attrs.isRegularFile == true, attrs.isSymbolicLink != true,
+                      (attrs.fileSize ?? 0) > 16 else { throw InputError.noLink }
+                let ext: String
+                if kind == .image {
+                    guard let image = CGImageSourceCreateWithURL(copy as CFURL,
+                            [kCGImageSourceShouldCache: false] as CFDictionary),
+                          CGImageSourceGetCount(image) > 0,
+                          let identifier = CGImageSourceGetType(image) as String?,
+                          let imageType = UTType(identifier), imageType.conforms(to: .image),
+                          let suffix = imageType.preferredFilenameExtension else { throw InputError.unreadableImage }
+                    ext = suffix
+                } else {
+                    let handle = try FileHandle(forReadingFrom: copy)
+                    defer { try? handle.close() }
+                    let header = try handle.read(upToCount: 12) ?? Data()
+                    guard header.count >= 12, header[4..<8].elementsEqual(Array("ftyp".utf8)) else {
+                        throw InputError.noLink
+                    }
+                    let suffix = source.pathExtension.lowercased()
+                    ext = ["mp4", "mov", "m4v"].contains(suffix) ? suffix : "mp4"
+                }
+                let fallback = kind == .image ? "Shared picture" : "Shared video"
+                let suggested = ((suggestedName ?? fallback) as NSString).deletingPathExtension
+                    .replacingOccurrences(of: "/", with: "_")
+                    .replacingOccurrences(of: "\\", with: "_")
+                let name = String((suggested.isEmpty ? fallback : suggested).prefix(80))
+                let destination = directory.appendingPathComponent(name).appendingPathExtension(ext)
+                try manager.moveItem(at: copy, to: destination)
+                return destination
+            } catch {
+                try? manager.removeItem(at: directory)
+                throw error
             }
         }
 
@@ -276,9 +312,13 @@ enum SharedBrowserInput {
         }
 
         func acceptText(_ text: String) throws {
-            guard let url = try SharedBrowserInput.link(inSharedText: text, allowGeneralWebLinks: pasteOnly) else { return }
-            if let previous = sharedURL, previous != url { throw InputError.tooManyItems }
-            sharedURL = url
+            do {
+                guard let url = try SharedBrowserInput.link(inSharedText: text, allowGeneralWebLinks: pasteOnly) else { return }
+                if let previous = sharedURL, previous != url { throw InputError.tooManyItems }
+                sharedURL = url
+            } catch InputError.noLink {
+                // An optional caption may have no supported post link.
+            }
         }
 
         func readNextText() {
@@ -289,7 +329,7 @@ enum SharedBrowserInput {
                     urlProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
                     readNextURL()
                 }
-                else { finish(.failure(InputError.noLink)) }
+                else { startReadingImage() }
                 return
             }
             let (provider, type) = textProviders[textIndex]
@@ -297,21 +337,13 @@ enum SharedBrowserInput {
             provider.loadItem(forTypeIdentifier: type, options: nil) { [weak self] item, error in
                 Task { @MainActor [weak self] in
                     guard let self, !self.finished else { return }
-                    guard error == nil else {
-                        if self.pasteOnly { self.readNextText() }
-                        else { self.finish(.failure(InputError.noLink)) }
-                        return
-                    }
+                    guard error == nil else { self.readNextText(); return }
                     do {
-                        let text = try SharedBrowserInput.text(from: item, isPaste: self.pasteOnly)
-                        guard let text else {
-                            if self.pasteOnly { self.readNextText(); return }
-                            throw InputError.noLink
+                        if let text = try SharedBrowserInput.text(from: item, isPaste: self.pasteOnly) {
+                            try self.acceptText(text)
                         }
-                        try self.acceptText(text)
                         self.readNextText()
-                    } catch InputError.noLink where self.pasteOnly { self.readNextText() }
-                    catch { self.finish(.failure(error)) }
+                    } catch { self.finish(.failure(error)) }
                 }
             }
         }
@@ -320,7 +352,8 @@ enum SharedBrowserInput {
             guard !finished else { return }
             guard urlIndex < urlProviders.count else {
                 if let sharedURL { finish(.success(.link(sharedURL))) }
-                else { finish(.failure(InputError.noLink)) }
+                else if pasteOnly { finish(.failure(InputError.noLink)) }
+                else { startReadingText() }
                 return
             }
             let provider = urlProviders[urlIndex]
@@ -328,11 +361,7 @@ enum SharedBrowserInput {
             provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { [weak self] item, error in
                 Task { @MainActor [weak self] in
                     guard let self, !self.finished else { return }
-                    guard error == nil else {
-                        if self.pasteOnly { self.readNextURL() }
-                        else { self.finish(.failure(InputError.noLink)) }
-                        return
-                    }
+                    guard error == nil else { self.readNextURL(); return }
                     let text: String?
                     if let url = item as? URL { text = url.absoluteString }
                     else if let value = item as? String { text = value }
@@ -344,13 +373,14 @@ enum SharedBrowserInput {
                             self.readNextURL()
                             return
                         }
-                        guard let text else { throw InputError.noLink }
-                        let url = try SharedLinkDiscovery.sharedURL(from: text)
+                        guard let text, let url = try? SharedLinkDiscovery.sharedURL(from: text) else {
+                            self.readNextURL()
+                            return
+                        }
                         if let previous = self.sharedURL, previous != url { throw InputError.tooManyItems }
                         self.sharedURL = url
                         self.readNextURL()
-                    } catch InputError.noLink where self.pasteOnly { self.readNextURL() }
-                    catch { self.finish(.failure(error)) }
+                    } catch { self.finish(.failure(error)) }
                 }
             }
         }
@@ -362,9 +392,6 @@ enum SharedBrowserInput {
             finished = true
             timer?.cancel()
             timer = nil
-            if case .failure = value, let temporaryMediaDirectory {
-                try? FileManager.default.removeItem(at: temporaryMediaDirectory)
-            }
             let pending = continuation
             continuation = nil
             pending?.resume(with: value)

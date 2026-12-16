@@ -195,6 +195,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         sizeTask?.cancel()
         photoSave?.cancel()
         transfer?.cleanup()
+        if let receivedLocalFileDirectory { try? FileManager.default.removeItem(at: receivedLocalFileDirectory) }
         for photo in prefetchedDownloads.values { photo.transfer.cleanup() }
     }
 
@@ -424,8 +425,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             }
             do {
                 let input = try await SharedBrowserInput.load(items: items)
-                try Task.checkCancellation()
-                guard self?.hasFinished == false, self?.lookupID == operationID else { return }
+                guard !Task.isCancelled, self?.hasFinished == false, self?.lookupID == operationID else {
+                    if case .localFile(let local, _) = input {
+                        try? FileManager.default.removeItem(at: local.deletingLastPathComponent())
+                    }
+                    return
+                }
                 switch input {
                 case .page(let page):
                     self?.needsSafariFinalization = true
@@ -448,21 +453,23 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                         self?.inputLabel.text = "Open page and public link checked"
                     }
                     self?.receive(recovered)
-                case .localFile(let local):
-                    self?.timeline.record("Read shared media file")
+                case .localFile(let local, let kind):
+                    let picture = kind == .image
+                    self?.timeline.record(picture ? "Read shared picture file" : "Read shared media file")
                     self?.receivedLink = false
                     self?.receivedLocalFileDirectory = local.deletingLastPathComponent()
-                    self?.inputLabel.text = "Media file shared"
+                    self?.inputLabel.text = picture ? "Picture file shared" : "Media file shared"
                     self?.inputLabel.isHidden = false
-                    self?.sourceLabel.text = "From Chrome or another app"
+                    self?.sourceLabel.text = picture ? "From the sharing app" : "From Chrome or another app"
                     let size = ((try? FileManager.default.attributesOfItem(atPath: local.path))?[.size] as? NSNumber)?.int64Value ?? 0
                     guard size > 0 else { throw PhotoLibrarySaveError.missingFile }
                     self?.file = SafariDownloadedFile(url: local, byteCount: size)
                     self?.result = PageMediaResult(pageURL: local, candidates: [
-                        MediaCandidate(url: local, title: "Shared video", kind: .video)
-                    ], mode: .generic, explanation: "A complete video file was shared.", capped: false)
+                        MediaCandidate(url: local, title: picture ? "Shared picture" : "Shared video", kind: kind)
+                    ], mode: .generic, explanation: picture ? "A picture file was shared." : "A complete video file was shared.", capped: false)
                     self?.selectedIndex = 0
-                    self?.show(.ready, message: "Save the shared original unchanged, or choose the optional GIF conversion.")
+                    self?.show(.ready, message: picture ? "Save this picture to Photos."
+                        : "Save the shared original unchanged, or choose the optional GIF conversion.")
                     self?.loadPreview()
                 case .link(let url):
                     self?.timeline.record("Read shared link")
@@ -994,6 +1001,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             stage == .ready ? "Save original to Photos" : selected.count > 1 ? "Save selected to Photos" : (selected.first?.defaultSaveTitle ?? "Save to Photos")
         if stage == .choices && automaticGIFs {
             primary.configuration?.title = selected.count == 1 ? "Save GIF" : "Save GIFs"
+        } else if stage == .ready && receivedLocalFileDirectory != nil && selectedCandidate?.kind == .image {
+            primary.configuration?.title = "Save to Photos"
         } else if stage == .ready && originalAlternative {
             primary.configuration?.title = "Save GIF"
         } else if (stage == .choices && allVideos || stage == .ready && selectedCandidate?.canConvertToGIF == true) {

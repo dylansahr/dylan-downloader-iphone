@@ -383,6 +383,12 @@ actor MediaPreviewLoader {
         if let video = source.video, video.isFileURL, let frame = await videoImage(for: video, referer: nil) {
             return frame
         }
+        if let poster = source.poster, poster.isFileURL {
+            return await cachedImage(for: Key(url: poster, referer: nil, isVideo: false)) {
+                guard let image = CGImageSourceCreateWithURL(poster as CFURL, nil) else { return nil }
+                return Self.thumbnail(from: image)
+            }
+        }
         if let poster = source.poster, let image = await image(for: poster, referer: source.referer) { return image }
         guard let video = source.video, !video.isFileURL else { return nil }
         return await videoImage(for: video, referer: source.referer)
@@ -438,14 +444,18 @@ actor MediaPreviewLoader {
                   http.statusCode == 200, DownloadPolicy.mime(http.mimeType).hasPrefix("image/"),
                   http.expectedContentLength <= Int64(limit),
                   let data = try await Self.boundedBytes(bytes, limit: limit, expected: http.expectedContentLength),
-                  let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 320,
-                    kCGImageSourceCreateThumbnailWithTransform: true
-                  ] as CFDictionary) else { return nil }
-            return UIImage(cgImage: thumbnail)
+                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            return Self.thumbnail(from: source)
         } catch { return nil }
+    }
+
+    private static func thumbnail(from source: CGImageSource) -> UIImage? {
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 320,
+            kCGImageSourceCreateThumbnailWithTransform: true
+        ] as CFDictionary) else { return nil }
+        return UIImage(cgImage: image)
     }
 
     private func previewFile(for url: URL, referer: String?) async -> URL? {

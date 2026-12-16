@@ -270,9 +270,11 @@ def main():
                 and set(activation) == {
                     "NSExtensionActivationDictionaryVersion", "NSExtensionActivationUsesStrictMatching",
                     "NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount",
-                    "NSExtensionActivationSupportsText", "NSExtensionActivationSupportsMovieWithMaxCount"
+                    "NSExtensionActivationSupportsText", "NSExtensionActivationSupportsMovieWithMaxCount",
+                    "NSExtensionActivationSupportsImageWithMaxCount"
                 }
                 and activation.get("NSExtensionActivationSupportsWebURLWithMaxCount") == 1
+                and activation.get("NSExtensionActivationSupportsImageWithMaxCount") == 1
                 and activation.get("NSExtensionActivationSupportsMovieWithMaxCount") == 1,
                 "The Share extension must use fuzzy version-2 matching for one webpage, web URL, or bounded text link, including mixed representations.")
         require("NSAppTransportSecurity" not in extension_info and "UIBackgroundModes" not in extension_info,

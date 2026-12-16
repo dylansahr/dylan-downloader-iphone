@@ -11,7 +11,7 @@
     <key>CFBundlePackageType</key><string>XPC!</string>
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
-    <key>NSPhotoLibraryAddUsageDescription</key><string>Save the original video or GIF to Photos when you choose Download to Photos or Save to Photos.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key><string>Save pictures, videos, and GIFs to Photos when you choose Save to Photos.</string>
     <key>NSExtension</key>
     <dict>
         <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
@@ -26,6 +26,7 @@
                 <key>NSExtensionActivationSupportsWebPageWithMaxCount</key><integer>1</integer>
                 <key>NSExtensionActivationSupportsWebURLWithMaxCount</key><integer>1</integer>
                 <key>NSExtensionActivationSupportsText</key><true/>
+                <key>NSExtensionActivationSupportsImageWithMaxCount</key><integer>1</integer>
                 <key>NSExtensionActivationSupportsMovieWithMaxCount</key><integer>1</integer>
             </dict>
         </dict>

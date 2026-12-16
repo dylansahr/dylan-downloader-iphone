@@ -11,6 +11,68 @@ import AVFoundation
 /// fresh simulator; no existing assets are enumerated, modified or deleted.
 final class PhotoLibrarySaveTests: XCTestCase {
     @MainActor
+    func testSharedPictureFileSavesToPhotosWhenTheShareHasNoPostLink() async throws {
+        try await requireFixtureLibraryAccess()
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let bounds = CGRect(x: 0, y: 0, width: 16, height: 24)
+        let original = UIGraphicsImageRenderer(bounds: bounds, format: format).pngData { context in
+            UIColor.systemBlue.setFill()
+            context.fill(bounds)
+        }
+        let picture = directory.appendingPathComponent("provided-picture")
+        try original.write(to: picture)
+        let provider = NSItemProvider()
+        provider.suggestedName = "Shared fixture picture"
+        provider.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier,
+            fileOptions: [], visibility: .all) { completion in
+            completion(picture, false, nil)
+            return nil
+        }
+
+        let post = try XCTUnwrap(URL(string: "https://x.com/fixture/status/2132583518840799636/photo/1?s=46"))
+        let postShare = NSExtensionItem()
+        postShare.attachments = [provider, NSItemProvider(item: post as NSURL, typeIdentifier: UTType.url.identifier)]
+        guard case .link(let sharedURL) = try await SharedBrowserInput.load(items: [postShare]) else {
+            XCTFail("An explicit post link should take precedence over an attached preview.")
+            return
+        }
+        XCTAssertEqual(sharedURL, post)
+
+        let pictureShare = NSExtensionItem()
+        pictureShare.attachments = [
+            provider,
+            NSItemProvider(item: picture as NSURL, typeIdentifier: UTType.url.identifier)
+        ]
+        let ending = ShareRequestEndingContext()
+        let controller = ActionViewController()
+        controller.fixtureSharedItems = [pictureShare]
+        controller.fixtureEndingContext = ending
+        controller.fixtureSharedLinkLookup = { _ in
+            XCTFail("A shared picture should reach Photos without a public lookup.")
+            throw SharedBrowserInput.InputError.noLink
+        }
+        controller.loadViewIfNeeded()
+        let save = try shareButton("SafariDownloadPrimary", in: controller.view)
+        let deadline = Date().addingTimeInterval(15)
+        while save.configuration?.title != "Save to Photos", Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(save.configuration?.title, "Save to Photos")
+        XCTAssertTrue(save.isEnabled)
+        save.sendActions(for: .touchUpInside)
+        try await waitForBatchCompletion(ending)
+        let identifier = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
+        let (asset, resource, bytes) = try await readOriginal(identifier, type: .photo, directory: directory)
+        XCTAssertEqual(asset.pixelWidth, 16)
+        XCTAssertEqual(asset.pixelHeight, 24)
+        XCTAssertEqual(resource.originalFilename, "Shared fixture picture.png")
+        XCTAssertEqual(bytes, original)
+    }
+
+    @MainActor
     func testFxEmbedFallbackShareSavesExactOriginalIntoPhotos() async throws {
         try await requireFixtureLibraryAccess()
         let fixture = try HLSNativeFixture()
