@@ -41,11 +41,13 @@ final class ExtensionActivationTests: XCTestCase {
         XCTAssertEqual(activation["NSExtensionActivationSupportsWebURLWithMaxCount"] as? Int, 1)
         XCTAssertEqual(activation["NSExtensionActivationSupportsText"] as? Bool, true)
         XCTAssertEqual(activation["NSExtensionActivationSupportsMovieWithMaxCount"] as? Int, 1)
+        XCTAssertEqual(activation["NSExtensionActivationSupportsImageWithMaxCount"] as? Int, 1)
         XCTAssertEqual(Set(activation.keys), Set([
             "NSExtensionActivationDictionaryVersion", "NSExtensionActivationUsesStrictMatching",
             "NSExtensionActivationSupportsWebPageWithMaxCount", "NSExtensionActivationSupportsWebURLWithMaxCount",
-            "NSExtensionActivationSupportsText", "NSExtensionActivationSupportsMovieWithMaxCount"
-        ]), "Eligibility supports one webpage/URL or text handled by the bounded social-link parser.")
+            "NSExtensionActivationSupportsText", "NSExtensionActivationSupportsMovieWithMaxCount",
+            "NSExtensionActivationSupportsImageWithMaxCount"
+        ]), "Eligibility supports one webpage, link, movie, image, or bounded text attachment.")
         let preprocessingName = try XCTUnwrap(attributes["NSExtensionJavaScriptPreprocessingFile"] as? String)
         XCTAssertEqual(preprocessingName, "SafariMedia")
         let hostScript = try XCTUnwrap(Bundle.main.url(forResource: preprocessingName, withExtension: "js"))
@@ -54,7 +56,8 @@ final class ExtensionActivationTests: XCTestCase {
                        "Safari and the app must ship the same reviewed scanner.")
         try attach(["fixtureOnly": true, "embeddedActionPresent": true, "dictionaryVersion": 2,
                     "extensionPoint": "com.apple.share-services", "iconSource": "containing-app", "appIconName": "AppIcon",
-                    "strictMatching": false, "webPageMaxCount": 1, "webURLMaxCount": 1, "supportsText": true, "supportsMovieFiles": true,
+                    "strictMatching": false, "webPageMaxCount": 1, "webURLMaxCount": 1, "supportsText": true,
+                    "supportsMovieFiles": true, "supportsImageFiles": true,
                     "preprocessingResourcesMatch": true, "physicalShareSheetVisibilityTested": false],
                    name: "share-action-configuration")
     }
@@ -138,7 +141,7 @@ final class ExtensionActivationTests: XCTestCase {
         }
         let item = NSExtensionItem()
         item.attachments = [attachedVideo]
-        guard case .localFile(let imported) = try await SharedBrowserInput.load(items: [item]) else {
+        guard case .localFile(let imported, .video) = try await SharedBrowserInput.load(items: [item]) else {
             XCTFail("An explicitly shared movie file should be copied while its provider URL is valid.")
             return
         }
@@ -165,10 +168,10 @@ final class ExtensionActivationTests: XCTestCase {
     }
 
     @MainActor
-    func testPreviewsAndUnrelatedTextDoNotBecomeDownloads() async throws {
+    func testHTMLPreviewsAndUnrelatedTextDoNotBecomeDownloads() async throws {
         let preview = NSItemProvider()
-        preview.registerItem(forTypeIdentifier: UTType.png.identifier) { completion, _, _ in
-            XCTFail("An image-only preview must never be loaded as download input.")
+        preview.registerItem(forTypeIdentifier: UTType.html.identifier) { completion, _, _ in
+            XCTFail("An HTML preview must never be loaded as download input.")
             completion?(nil, NSError(domain: "DylanUnusedPreviewFixture", code: 1))
         }
         let text = NSItemProvider(item: "https://example.test/a-title-that-looks-like-a-link" as NSString,

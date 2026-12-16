@@ -214,6 +214,49 @@ final class PhotoLibrarySaveTests: XCTestCase {
     }
 
     @MainActor
+    func testXPostExportRendersQuotedPreviewBelowSourcePhoto() async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bounds = CGRect(x: 0, y: 0, width: 80, height: 45)
+        let renderer = UIGraphicsImageRenderer(bounds: bounds)
+        let photo = renderer.pngData { context in
+            UIColor.blue.setFill()
+            context.fill(bounds)
+        }
+        let preview = try XCTUnwrap(renderer.image { context in
+            UIColor.red.setFill()
+            context.fill(bounds)
+        }.cgImage)
+        let source = directory.appendingPathComponent("selected.png")
+        try photo.write(to: source)
+        var details = XPostDetails(postID: "123", displayName: "Main Author", handle: "main", caption: "Main caption")
+        let plain = try await XPostExport.render(source, asPhoto: true, details: details)
+        defer { try? FileManager.default.removeItem(at: plain.deletingLastPathComponent()) }
+        details.quotedPost = XQuotedPost(postID: "456", displayName: "Quoted Author", handle: "quoted",
+            caption: "Quoted caption", previewURL: nil)
+        let quoted = try await XPostExport.render(source, asPhoto: true, details: details, quotedPreview: preview)
+        defer { try? FileManager.default.removeItem(at: quoted.deletingLastPathComponent()) }
+        let base = try XCTUnwrap(CGImageSourceCreateWithURL(plain as CFURL, nil))
+        let baseImage = try XCTUnwrap(CGImageSourceCreateImageAtIndex(base, 0, nil))
+        let composite = try XCTUnwrap(CGImageSourceCreateWithURL(quoted as CFURL, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(composite, 0, nil))
+        XCTAssertEqual(image.width, baseImage.width)
+        XCTAssertGreaterThan(image.height, baseImage.height + 400)
+        let point = CGRect(x: image.width / 2, y: image.height - 256, width: 1, height: 1)
+        let sample = try XCTUnwrap(image.cropping(to: point))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        try pixel.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 1, height: 1,
+                bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        XCTAssertGreaterThan(pixel[0], 200)
+        XCTAssertLessThan(pixel[1], 40)
+        XCTAssertLessThan(pixel[2], 40)
+    }
+
+    @MainActor
     func testYouTubeAppShareSavesTheCheckedMobileMP4WithAudioAfterAnEmptyWatchPage() async throws {
         try await requireFixtureLibraryAccess()
         let fixture = try HLSNativeFixture()

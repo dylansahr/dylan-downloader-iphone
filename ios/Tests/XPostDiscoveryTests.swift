@@ -19,9 +19,13 @@ final class XPostDiscoveryTests: XCTestCase {
                      "profile_image_url_https": "https://pbs.twimg.com/profile_images/1/avatar_normal.jpg"],
             "created_at": "2026-12-13T20:57:00.000Z", "text": "First line &amp; friends\nSecond line",
             "conversation_count": 0, "favorite_count": 531, "view_count": true,
-            "quoted_tweet": ["retweet_count": 99]
+            "quoted_tweet": ["retweet_count": 99, "id_str": "987", "text": "Quoted &amp; visible",
+                "user": ["screen_name": "quoted", "name": "Quoted Artist"],
+                "mediaDetails": [["type": "photo", "media_url_https": "https://pbs.twimg.com/media/QuoteFixture.jpg"]]]
         ])
-        let candidate = try XCTUnwrap(XPostDiscovery.candidates(in: payload, for: post).first)
+        let candidates = try XPostDiscovery.candidates(in: payload, for: post)
+        XCTAssertEqual(candidates.count, 1)
+        let candidate = try XCTUnwrap(candidates.first)
         let details = try XCTUnwrap(candidate.xPostDetails)
         XCTAssertTrue(candidate.canSaveWithXPostDetails)
         XCTAssertEqual(details.displayName, "Example Artist")
@@ -34,6 +38,10 @@ final class XPostDiscoveryTests: XCTestCase {
         XCTAssertNil(details.reposts)
         XCTAssertNil(details.views)
         XCTAssertTrue(details.canUsePublicLookup)
+        XCTAssertEqual(details.quotedPost?.postID, "987")
+        XCTAssertEqual(details.quotedPost?.displayName, "Quoted Artist")
+        XCTAssertEqual(details.quotedPost?.caption, "Quoted & visible")
+        XCTAssertEqual(details.quotedPost?.previewURL?.absoluteString, "https://pbs.twimg.com/media/QuoteFixture.jpg")
 
         var pending = DownloadItem(candidate: candidate)
         pending.includeXPostDetails = true
@@ -41,6 +49,11 @@ final class XPostDiscoveryTests: XCTestCase {
         let decoded = try JSONDecoder().decode(DownloadItem.self, from: encoded)
         XCTAssertEqual(decoded.includeXPostDetails, true)
         XCTAssertEqual(decoded.candidate.xPostDetails, details)
+        var priorDetails = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(details)) as? [String: Any])
+        priorDetails.removeValue(forKey: "quotedPost")
+        let prior = try JSONDecoder().decode(XPostDetails.self, from: JSONSerialization.data(withJSONObject: priorDetails))
+        XCTAssertEqual(prior.handle, "example")
+        XCTAssertNil(prior.quotedPost)
         var record = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         record.removeValue(forKey: "includeXPostDetails")
         var oldCandidate = try XCTUnwrap(record["candidate"] as? [String: Any])
@@ -525,6 +538,10 @@ final class PublicFallbackAndFacebookTests: XCTestCase {
         status["replies"] = 0
         status["retweets"] = 42
         status["views"] = 12_000
+        status["quote"] = ["type": "status", "provider": "twitter", "id": "456", "url": "https://x.com/quoted/status/456",
+            "author": ["protected": false, "screen_name": "quoted", "name": "Quoted Author"], "text": "Quoted video",
+            "media": ["videos": [["type": "video", "url": "https://video.twimg.com/quoted.mp4",
+                "thumbnail_url": "https://pbs.twimg.com/amplify_video_thumb/456/img/quote.jpg"]]]]
         input["status"] = status
         let found = try XPostDiscovery.fxEmbedCandidates(in: data(input), for: post)
         XCTAssertEqual(found.count, 1)
@@ -539,6 +556,9 @@ final class PublicFallbackAndFacebookTests: XCTestCase {
         XCTAssertEqual(details.replies, 0.formatted())
         XCTAssertNil(details.avatarURL)
         XCTAssertFalse(details.canUsePublicLookup)
+        XCTAssertEqual(details.quotedPost?.postID, "456")
+        XCTAssertEqual(details.quotedPost?.caption, "Quoted video")
+        XCTAssertEqual(details.quotedPost?.previewURL?.absoluteString, "https://pbs.twimg.com/amplify_video_thumb/456/img/quote.jpg")
         XCTAssertEqual(try XPostDiscovery.fxEmbedURL(for: post).absoluteString, "https://api.fxtwitter.com/2/status/123456789")
     }
 

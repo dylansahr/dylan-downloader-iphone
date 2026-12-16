@@ -22,14 +22,18 @@ enum XPostExport {
                        diagnostic: @Sendable (String) async -> Void = { _ in }) async throws -> URL {
         await diagnostic("Reading X post details")
         guard let details = try await XPostDiscovery.exportDetails(for: candidate) else { throw Failure.missingDetails }
-        if details.avatarURL != nil { await diagnostic("Fetching the post author’s avatar") }
-        let avatar = await loadAvatar(details.avatarURL)
+        if details.quotedPost?.previewURL != nil { await diagnostic("Fetching the quoted post preview") }
+        else if details.avatarURL != nil { await diagnostic("Fetching the post author’s avatar") }
+        async let avatar = loadAvatar(details.avatarURL)
+        async let preview = loadQuotePreview(details.quotedPost?.previewURL)
+        let (authorAvatar, quotePreview) = await (avatar, preview)
         try Task.checkCancellation()
         return try await render(source, asPhoto: candidate.kind == .image, details: details,
-                                avatar: avatar, diagnostic: diagnostic)
+                                avatar: authorAvatar, quotedPreview: quotePreview, diagnostic: diagnostic)
     }
 
     static func render(_ source: URL, asPhoto: Bool, details: XPostDetails, avatar: CGImage? = nil,
+                       quotedPreview: CGImage? = nil,
                        diagnostic: @Sendable (String) async -> Void = { _ in }) async throws -> URL {
         guard source.isFileURL else { throw Failure.encode }
         try Task.checkCancellation()
@@ -43,11 +47,12 @@ enum XPostExport {
                 guard CGImageSourceGetCount(imageSource) == 1 else { throw Failure.animatedImage }
                 guard let photo = thumbnail(imageSource, limit: 1_600) else { throw Failure.invalidImage }
                 let size = CGSize(width: photo.width, height: photo.height)
-                let card = Card(details: details, mediaSize: size, avatar: avatar)
+                let card = Card(details: details, mediaSize: size, avatar: avatar, quotedPreview: quotedPreview)
                 guard let png = card.image(photo: photo).pngData() else { throw Failure.encode }
                 try png.write(to: output, options: .atomic)
             } else {
-                try await renderVideo(source, details: details, avatar: avatar, to: output, diagnostic: diagnostic)
+                try await renderVideo(source, details: details, avatar: avatar, quotedPreview: quotedPreview,
+                                      to: output, diagnostic: diagnostic)
             }
             try Task.checkCancellation()
             return output
@@ -57,7 +62,8 @@ enum XPostExport {
         }
     }
 
-    private static func renderVideo(_ source: URL, details: XPostDetails, avatar: CGImage?, to output: URL,
+    private static func renderVideo(_ source: URL, details: XPostDetails, avatar: CGImage?,
+                                    quotedPreview: CGImage?, to output: URL,
                                     diagnostic: @Sendable (String) async -> Void) async throws {
         await diagnostic("Preparing the video and post layout")
         let asset = AVURLAsset(url: source)
@@ -68,7 +74,7 @@ enum XPostExport {
         let duration = try await asset.load(.duration)
         guard bounds.width.isFinite, bounds.height.isFinite, bounds.minX.isFinite, bounds.minY.isFinite,
               bounds.width > 0, bounds.height > 0, duration.isNumeric, duration > .zero else { throw Failure.invalidVideo }
-        let card = Card(details: details, mediaSize: bounds.size, avatar: avatar)
+        let card = Card(details: details, mediaSize: bounds.size, avatar: avatar, quotedPreview: quotedPreview)
         guard let overlay = card.image(photo: nil).cgImage else { throw Failure.encode }
         let scale = min(card.media.width / bounds.width, card.media.height / bounds.height)
         let placement = transform
@@ -130,15 +136,23 @@ enum XPostExport {
 
     private static func loadAvatar(_ url: URL?) async -> CGImage? {
         guard let url, XPostDiscovery.isAuthorAvatarURL(url) else { return nil }
+        return await loadCardImage(url, limit: 512 * 1_024, dimension: 192)
+    }
+
+    private static func loadQuotePreview(_ url: URL?) async -> CGImage? {
+        guard let url, XPostDiscovery.isQuotedPreviewURL(url) else { return nil }
+        return await loadCardImage(url, limit: 3 * 1_024 * 1_024, dimension: 720)
+    }
+
+    private static func loadCardImage(_ url: URL, limit: Int, dimension: Int) async -> CGImage? {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.timeoutIntervalForRequest = 4
         configuration.timeoutIntervalForResource = 6
-        let session = URLSession(configuration: configuration, delegate: AvatarRequest(), delegateQueue: nil)
+        let session = URLSession(configuration: configuration, delegate: CardImageRequest(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let limit = 512 * 1_024
         do {
             let (bytes, response) = try await session.bytes(from: url)
             guard let response = response as? HTTPURLResponse, response.statusCode == 200,
@@ -150,11 +164,11 @@ enum XPostExport {
                 data.append(byte)
             }
             guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-            return thumbnail(source, limit: 192)
+            return thumbnail(source, limit: dimension)
         } catch { return nil }
     }
 
-    private final class AvatarRequest: NSObject, URLSessionTaskDelegate {
+    private final class CardImageRequest: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
             completionHandler(nil)
@@ -165,19 +179,22 @@ enum XPostExport {
         static let width: CGFloat = 1_080
         static let inset: CGFloat = 42
         static let contentWidth = width - 2 * inset
+        private static let quoteGap: CGFloat = 26
+        private static let footerHeight: CGFloat = 192
         let details: XPostDetails
         let avatar: CGImage?
         let caption: NSAttributedString
         let captionHeight: CGFloat
         let size: CGSize
         let media: CGRect
+        private let quote: QuoteCard?
 
         private let paper = UIColor(red: 0.05, green: 0.12, blue: 0.16, alpha: 1)
         private let panel = UIColor(red: 0.10, green: 0.20, blue: 0.25, alpha: 1)
         private let accent = UIColor(red: 0.73, green: 0.97, blue: 0.88, alpha: 1)
         private let secondary = UIColor(red: 0.74, green: 0.82, blue: 0.85, alpha: 1)
 
-        init(details: XPostDetails, mediaSize: CGSize, avatar: CGImage?) {
+        init(details: XPostDetails, mediaSize: CGSize, avatar: CGImage?, quotedPreview: CGImage?) {
             self.details = details
             self.avatar = avatar
             caption = NSAttributedString(string: details.caption ?? "", attributes: [
@@ -186,12 +203,16 @@ enum XPostExport {
             let measured = caption.boundingRect(with: CGSize(width: Self.contentWidth, height: 1_000),
                                                  options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
             captionHeight = caption.length == 0 ? 0 : min(ceil(measured.height), 264)
-            let scale = min(Self.contentWidth / mediaSize.width, 1_440 / mediaSize.height)
+            let top = captionHeight == 0 ? 224 : 252 + captionHeight
+            let quote = details.quotedPost.map { QuoteCard(post: $0, preview: quotedPreview) }
+            self.quote = quote
+            let quoteSpace = quote.map { Self.quoteGap + $0.height } ?? 0
+            let mediaHeight = min(1_440, 2_160 - top - quoteSpace - Self.footerHeight)
+            let scale = min(Self.contentWidth / mediaSize.width, mediaHeight / mediaSize.height)
             let width = max(2, floor(mediaSize.width * scale))
             let height = max(2, floor(mediaSize.height * scale))
-            let top = captionHeight == 0 ? 224 : 252 + captionHeight
             media = CGRect(x: floor((Self.width - width) / 2), y: top, width: width, height: height)
-            size = CGSize(width: Self.width, height: ceil((media.maxY + 192) / 2) * 2)
+            size = CGSize(width: Self.width, height: ceil((media.maxY + quoteSpace + Self.footerHeight) / 2) * 2)
         }
 
         func image(photo: CGImage?) -> UIImage {
@@ -228,14 +249,20 @@ enum XPostExport {
                 }
                 if let photo { UIImage(cgImage: photo).draw(in: media) }
                 else { ctx.clear(media) }
+                var footerY = media.maxY
+                if let quote {
+                    let quoteY = footerY + Self.quoteGap
+                    drawQuote(quote, top: quoteY)
+                    footerY = quoteY + quote.height
+                }
                 let posted = details.postedAt?.formatted(date: .abbreviated, time: .shortened) ?? "Posting date unavailable"
-                label(posted, at: CGRect(x: inset, y: media.maxY + 22, width: Self.contentWidth, height: 39),
+                label(posted, at: CGRect(x: inset, y: footerY + 22, width: Self.contentWidth, height: 39),
                       size: 30, color: secondary)
                 let stats = [("Replies", details.replies), ("Reposts", details.reposts), ("Likes", details.likes), ("Views", details.views)]
                 let gap: CGFloat = 12
                 let cellWidth = (Self.contentWidth - 3 * gap) / 4
                 for (index, (title, count)) in stats.enumerated() {
-                    let cell = CGRect(x: inset + CGFloat(index) * (cellWidth + gap), y: media.maxY + 74, width: cellWidth, height: 90)
+                    let cell = CGRect(x: inset + CGFloat(index) * (cellWidth + gap), y: footerY + 74, width: cellWidth, height: 90)
                     panel.setFill()
                     UIBezierPath(roundedRect: cell, cornerRadius: 16).fill()
                     label(count ?? "—", at: CGRect(x: cell.minX + 15, y: cell.minY + 10, width: cell.width - 30, height: 38),
@@ -243,6 +270,27 @@ enum XPostExport {
                     label(title, at: CGRect(x: cell.minX + 15, y: cell.minY + 49, width: cell.width - 30, height: 30),
                           size: 24, color: secondary)
                 }
+            }
+        }
+
+        private func drawQuote(_ quote: QuoteCard, top: CGFloat) {
+            let frame = CGRect(x: Self.inset, y: top, width: Self.contentWidth, height: quote.height)
+            panel.setFill()
+            UIBezierPath(roundedRect: frame, cornerRadius: 20).fill()
+            let x = frame.minX + QuoteCard.inset
+            label(quote.post.displayName, at: CGRect(x: x, y: top + 18, width: QuoteCard.contentWidth, height: 40),
+                  size: 34, weight: .bold, color: .white)
+            label("@" + quote.post.handle, at: CGRect(x: x, y: top + 63, width: QuoteCard.contentWidth, height: 33),
+                  size: 27, color: secondary)
+            if quote.captionHeight > 0 {
+                quote.caption.draw(with: CGRect(x: x, y: top + QuoteCard.headerHeight,
+                                                width: QuoteCard.contentWidth, height: quote.captionHeight),
+                                   options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine], context: nil)
+            }
+            if let preview = quote.preview {
+                UIImage(cgImage: preview).draw(in: CGRect(x: frame.midX - quote.previewSize.width / 2,
+                                                         y: top + quote.previewTop,
+                                                         width: quote.previewSize.width, height: quote.previewSize.height))
             }
         }
 
@@ -254,6 +302,38 @@ enum XPostExport {
             let font = UIFont.systemFont(ofSize: size, weight: weight)
             let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
             (text as NSString).draw(in: rect, withAttributes: attributes)
+        }
+    }
+
+    private struct QuoteCard {
+        static let inset: CGFloat = 24
+        static let contentWidth = Card.contentWidth - 2 * inset
+        static let headerHeight: CGFloat = 104
+        let post: XQuotedPost
+        let caption: NSAttributedString
+        let captionHeight: CGFloat
+        let preview: CGImage?
+        let previewSize: CGSize
+
+        var previewTop: CGFloat { Self.headerHeight + captionHeight + (captionHeight > 0 && preview != nil ? 16 : 0) }
+        var height: CGFloat { previewTop + previewSize.height + Self.inset }
+
+        init(post: XQuotedPost, preview: CGImage?) {
+            self.post = post
+            self.preview = preview
+            caption = NSAttributedString(string: post.caption ?? "", attributes: [
+                .font: UIFont.systemFont(ofSize: 33), .foregroundColor: UIColor.white
+            ])
+            let measured = caption.boundingRect(with: CGSize(width: Self.contentWidth, height: 1_000),
+                                                 options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            captionHeight = caption.length == 0 ? 0 : min(ceil(measured.height), 184)
+            if let preview {
+                let width = CGFloat(preview.width), height = CGFloat(preview.height)
+                let scale = min(Self.contentWidth / width, 440 / height)
+                previewSize = CGSize(width: floor(width * scale), height: floor(height * scale))
+            } else {
+                previewSize = .zero
+            }
         }
     }
 }

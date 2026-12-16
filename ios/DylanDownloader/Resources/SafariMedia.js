@@ -83,14 +83,14 @@ var ExtensionPreprocessingJS = new (function () {
       };
       const postID = statusID(document.location.href);
       if (!postID) return snapshot('', false);
-      const ownedBy = (node, article) => {
+      const ownedBy = (node, article, ownerID = postID) => {
         for (let element = node; element && element !== article; element = element.parentElement) {
           if (element.tagName === 'ARTICLE') return false;
           if (element.getAttribute('data-testid') === 'quoteTweet') return false;
           if (element.tagName !== 'A' && element.getAttribute('role') === 'link') return false;
           if (element.tagName === 'A') {
             const linkedID = statusID(element.getAttribute('href') || '');
-            if (linkedID && linkedID !== postID) return false;
+            if (linkedID && linkedID !== ownerID) return false;
           }
           if (element.parentElement === article) return true;
         }
@@ -120,10 +120,10 @@ var ExtensionPreprocessingJS = new (function () {
         if (!raw || typeof raw !== 'string' || raw.length > 8192) return '';
         try { return new URL(raw, pageBase).href; } catch (_) { return ''; }
       };
+      const visibleText = (node, limit) => (node?.innerText ?? node?.textContent ?? '').trim().slice(0, limit);
       const details = () => {
         const owned = selector => Array.from(article.querySelectorAll(selector)).slice(0, 60)
           .filter(node => ownedBy(node, article) && !explicitlyHidden(node));
-        const visibleText = (node, limit) => (node?.innerText ?? node?.textContent ?? '').trim().slice(0, limit);
         const times = owned('time').filter(time => statusID(time.closest('a[href]')?.getAttribute('href')) === postID);
         const timestamp = times[0];
         const postPath = new URL(absolute(timestamp?.closest('a[href]')?.getAttribute('href')) || pageBase).pathname;
@@ -168,7 +168,8 @@ var ExtensionPreprocessingJS = new (function () {
           replies: count(owned('[data-testid="reply"]')[0], 'repl(?:y|ies)'),
           reposts: count(owned('[data-testid="retweet"],[data-testid="unretweet"]')[0], 'reposts?|retweets?'),
           likes: count(owned('[data-testid="like"],[data-testid="unlike"]')[0], 'likes?'),
-          views: count(analytics, 'views?')
+          views: count(analytics, 'views?'),
+          quote: quotedDetails()
         };
       };
       const add = (raw, kind, poster = '') => {
@@ -207,6 +208,39 @@ var ExtensionPreprocessingJS = new (function () {
           const match = url.pathname.match(/^\/(ext_tw_video|amplify_video)_thumb\/([1-9][0-9]{0,19})\/(?:pu\/)?img\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i);
           return match ? match[1] + ':' + match[2] : (gifPoster(raw) ? 'gif:' + url.pathname : '');
         } catch (_) { return ''; }
+      };
+      const quotedDetails = () => {
+        const containers = Array.from(article.querySelectorAll('[data-testid="quoteTweet"],[role="link"]')).slice(0, 60)
+          .filter(node => !explicitlyHidden(node) && node.querySelector('[data-testid="User-Name"]') &&
+            (node.parentElement === article || ownedBy(node.parentElement, article)));
+        if (containers.length !== 1) return null;
+        const container = containers[0];
+        const box = container.matches('[data-testid="quoteTweet"]') ? container :
+          container.querySelector('[data-testid="quoteTweet"]') || container;
+        const links = [container, box, ...Array.from(box.querySelectorAll('a[href]')).slice(0, 60)]
+          .filter(link => !explicitlyHidden(link))
+          .map(link => ({url: absolute(link.getAttribute('href')), timed: Boolean(link.querySelector('time'))}))
+          .map(link => ({...link, id: statusID(link.url)}))
+          .filter(link => link.id && link.id !== postID);
+        const timed = links.filter(link => link.timed);
+        const quotes = new Map((timed.length ? timed : links).map(link => [link.id, link.url]));
+        if (quotes.size !== 1) return null;
+        const [id, url] = quotes.entries().next().value;
+        const owned = selector => Array.from(box.querySelectorAll(selector)).slice(0, 60)
+          .filter(node => ownedBy(node, box, id) && !explicitlyHidden(node));
+        const authors = owned('[data-testid="User-Name"]');
+        if (authors.length !== 1) return null;
+        const header = visibleText(authors[0], 220);
+        const shownHandle = header.match(/@([A-Za-z0-9_]{1,30})\b/g)?.at(-1)?.slice(1);
+        const namedHandle = new URL(url).pathname.match(/^\/(?!i\/)([A-Za-z0-9_]{1,30})\/status\//i)?.[1];
+        const handle = namedHandle || shownHandle;
+        if (!handle || (shownHandle && shownHandle.toLowerCase() !== handle.toLowerCase())) return null;
+        const index = header.toLowerCase().lastIndexOf('@' + handle.toLowerCase());
+        const name = (index >= 0 ? header.slice(0, index) : header).trim() || handle;
+        const previews = [...owned('video[poster]').map(node => absolute(node.getAttribute('poster'))),
+          ...owned('img').map(node => absolute(node.currentSrc || node.getAttribute('src')))];
+        const preview = previews.find(raw => posterIdentity(raw) || raw.startsWith('https://pbs.twimg.com/media/')) || '';
+        return {id, handle, name, caption: visibleText(owned('[data-testid="tweetText"]')[0], 1201), preview};
       };
       // Read bounded metadata only when the selected player lacks a direct source.
       // Export counts, never unrelated resource names or numeric asset identifiers.

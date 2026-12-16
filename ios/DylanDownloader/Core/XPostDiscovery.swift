@@ -7,6 +7,14 @@ import FoundationNetworking
 import JavaScriptCore
 #endif
 
+struct XQuotedPost: Codable, Hashable, Sendable {
+    let postID: String
+    let displayName: String
+    let handle: String
+    let caption: String?
+    let previewURL: URL?
+}
+
 struct XPostDetails: Codable, Hashable, Sendable {
     let postID: String
     let displayName: String
@@ -19,22 +27,40 @@ struct XPostDetails: Codable, Hashable, Sendable {
     var likes: String?
     var views: String?
     var canUsePublicLookup: Bool = false
+    var quotedPost: XQuotedPost? = nil
 
     static func parse(_ fields: [String: Any], for postID: String) -> Self? {
-        guard fields["id"] as? String == postID,
-              let handle = fields["handle"] as? String,
-              handle.utf8.count <= 30,
-              handle.range(of: #"^[A-Za-z0-9_]+$"#, options: .regularExpression) != nil else { return nil }
-        let name = text(fields["name"], limit: 100)?.split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? handle
+        guard fields["id"] as? String == postID, let author = parseAuthor(fields) else { return nil }
         let avatar = (fields["avatar"] as? String).flatMap { raw -> URL? in
             guard raw.utf8.count <= 2_048, let url = URL(string: raw),
                   XPostDiscovery.isAuthorAvatarURL(url) else { return nil }
             return url
         }
-        return Self(postID: postID, displayName: name, handle: handle, avatarURL: avatar,
+        return Self(postID: postID, displayName: author.name, handle: author.handle, avatarURL: avatar,
                     caption: text(fields["caption"], limit: 1_200), postedAt: date(fields["postedAt"]),
                     replies: count(fields["replies"]), reposts: count(fields["reposts"]),
-                    likes: count(fields["likes"]), views: count(fields["views"]))
+                    likes: count(fields["likes"]), views: count(fields["views"]),
+                    quotedPost: parseQuote(fields["quote"], parentID: postID))
+    }
+
+    private static func parseAuthor(_ fields: [String: Any]) -> (name: String, handle: String)? {
+        guard let handle = fields["handle"] as? String, handle.utf8.count <= 30,
+              handle.range(of: #"^[A-Za-z0-9_]+$"#, options: .regularExpression) != nil else { return nil }
+        let name = text(fields["name"], limit: 100)?.split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? handle
+        return (name, handle)
+    }
+
+    private static func parseQuote(_ value: Any?, parentID: String) -> XQuotedPost? {
+        guard let fields = value as? [String: Any], let id = fields["id"] as? String, id != parentID,
+              id.utf8.count <= 20, id.range(of: #"^[1-9][0-9]*$"#, options: .regularExpression) != nil,
+              let author = parseAuthor(fields) else { return nil }
+        let preview = (fields["preview"] as? String).flatMap { raw -> URL? in
+            guard raw.utf8.count <= 2_048, let url = URL(string: raw),
+                  XPostDiscovery.isQuotedPreviewURL(url) else { return nil }
+            return url
+        }
+        return XQuotedPost(postID: id, displayName: author.name, handle: author.handle,
+                           caption: text(fields["caption"], limit: 1_200), previewURL: preview)
     }
 
     private static func text(_ value: Any?, limit: Int) -> String? {
@@ -147,6 +173,13 @@ enum XPostDiscovery {
         return parts.path.hasPrefix("/profile_images/")
     }
 
+    static func isQuotedPreviewURL(_ url: URL) -> Bool {
+        guard let parts = secureParts(url), parts.host?.lowercased() == "pbs.twimg.com",
+              parts.fragment == nil, parts.percentEncodedPath == parts.path else { return false }
+        return ["/media/", "/ext_tw_video_thumb/", "/amplify_video_thumb/", "/tweet_video_thumb/"]
+            .contains { parts.path.hasPrefix($0) && parts.path.count > $0.count }
+    }
+
     static func isGIFVideoURL(_ url: URL) -> Bool {
         guard let parts = secureParts(url), let host = parts.host?.lowercased(), videoHosts.contains(host),
               parts.percentEncodedPath == parts.path else { return false }
@@ -227,9 +260,34 @@ enum XPostDiscovery {
         let fields: [String: Any?] = [
             "id": id, "handle": author["screen_name"], "name": author["name"], "avatar": author["avatar_url"],
             "caption": status["text"], "postedAt": status["created_timestamp"] ?? status["created_at"],
-            "replies": status["replies"], "reposts": status["retweets"] ?? status["reposts"], "likes": status["likes"], "views": status["views"]
+            "replies": status["replies"], "reposts": status["retweets"] ?? status["reposts"], "likes": status["likes"],
+            "views": status["views"], "quote": fxEmbedQuote(status["quote"])
         ]
         return XPostDetails.parse(fields.compactMapValues { $0 }, for: id)
+    }
+
+    private static func fxEmbedQuote(_ value: Any?) -> [String: Any]? {
+        guard let quote = value as? [String: Any], quote["type"] as? String != "tombstone",
+              quote["provider"] as? String == "twitter", let id = quote["id"] as? String,
+              let raw = quote["url"] as? String, let url = URL(string: raw), postID(for: url) == id,
+              let author = quote["author"] as? [String: Any], author["protected"] as? Bool == false else { return nil }
+        let media = (quote["media"] as? [String: Any]).flatMap { try? fxEmbedMedia($0) } ?? []
+        let preview = media.first.flatMap { item in
+            item[item["type"] as? String == "photo" ? "url" : "thumbnail_url"]
+        }
+        let fields: [String: Any?] = ["id": id, "handle": author["screen_name"], "name": author["name"],
+                                     "caption": quote["text"], "preview": preview]
+        return fields.compactMapValues { $0 }
+    }
+
+    private static func syndicationQuote(_ value: Any?) -> [String: Any]? {
+        guard let quote = value as? [String: Any], quote["__typename"] as? String != "TweetTombstone",
+              let id = quote["id_str"] as? String,
+              let author = quote["user"] as? [String: Any], author["protected"] as? Bool != true else { return nil }
+        let preview = (quote["mediaDetails"] as? [[String: Any]])?.first?["media_url_https"]
+        let fields: [String: Any?] = ["id": id, "handle": author["screen_name"], "name": author["name"],
+                                     "caption": (quote["text"] as? String).map(MediaDiscovery.decodeEntities), "preview": preview]
+        return fields.compactMapValues { $0 }
     }
 
     /// Request missing public counts only when the user chooses a post export.
@@ -253,6 +311,7 @@ enum XPostDiscovery {
                 details.views = details.views ?? extra.views
                 details.avatarURL = details.avatarURL ?? extra.avatarURL
                 details.postedAt = details.postedAt ?? extra.postedAt
+                details.quotedPost = details.quotedPost ?? extra.quotedPost
             }
         } catch {
             try Task.checkCancellation()
@@ -265,18 +324,7 @@ enum XPostDiscovery {
     static func fxEmbedCandidates(in data: Data, for url: URL) throws -> [MediaCandidate] {
         let (requested, status, author) = try fxEmbedStatus(in: data, for: url)
         guard let media = status["media"] as? [String: Any] else { throw FxEmbedLookupError.noSupportedMedia }
-        let own: [[String: Any]]
-        if let combined = media["all"] {
-            guard let items = combined as? [[String: Any]] else { throw FxEmbedLookupError.unavailable }
-            own = items
-        } else {
-            // FxEmbed can list the post's photos and videos separately.
-            guard let photos = (media["photos"] ?? [] as [[String: Any]]) as? [[String: Any]],
-                  let videos = (media["videos"] ?? [] as [[String: Any]]) as? [[String: Any]] else {
-                throw FxEmbedLookupError.unavailable
-            }
-            own = photos + videos
-        }
+        let own = try fxEmbedMedia(media)
         guard !own.isEmpty else { throw FxEmbedLookupError.noSupportedMedia }
         guard own.count <= DownloadPolicy.maximumCandidates else { throw XPostDiscoveryError.responseTooLarge }
         var attachments: [[String: Any]] = []
@@ -324,6 +372,18 @@ enum XPostDiscovery {
             result.xPostDetails = details
             return result
         }
+    }
+
+    private static func fxEmbedMedia(_ media: [String: Any]) throws -> [[String: Any]] {
+        if let combined = media["all"] {
+            guard let items = combined as? [[String: Any]] else { throw FxEmbedLookupError.unavailable }
+            return items
+        }
+        guard let photos = (media["photos"] ?? [] as [[String: Any]]) as? [[String: Any]],
+              let videos = (media["videos"] ?? [] as [[String: Any]]) as? [[String: Any]] else {
+            throw FxEmbedLookupError.unavailable
+        }
+        return photos + videos
     }
 
     private static func inspectXEmbed(_ url: URL) async throws -> [MediaCandidate] {
@@ -443,7 +503,8 @@ enum XPostDiscovery {
                 "avatar": user["profile_image_url_https"],
                 "caption": (root["text"] as? String).map(MediaDiscovery.decodeEntities),
                 "postedAt": root["created_at"], "replies": root["conversation_count"] ?? root["reply_count"],
-                "reposts": root["retweet_count"], "likes": root["favorite_count"], "views": root["view_count"]
+                "reposts": root["retweet_count"], "likes": root["favorite_count"], "views": root["view_count"],
+                "quote": syndicationQuote(root["quoted_tweet"])
             ]
             if var details = XPostDetails.parse(fields.compactMapValues { $0 }, for: requestedID) {
                 details.canUsePublicLookup = true

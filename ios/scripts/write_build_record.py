@@ -105,7 +105,7 @@ def release_fixture_evidence(directory):
             "embeddedActionPresent": True, "dictionaryVersion": 2,
             "extensionPoint": "com.apple.share-services", "iconSource": "containing-app",
             "appIconName": "AppIcon", "strictMatching": False, "webPageMaxCount": 1,
-            "webURLMaxCount": 1, "supportsText": True, "preprocessingResourcesMatch": True,
+            "webURLMaxCount": 1, "supportsText": True, "supportsImageFiles": True, "preprocessingResourcesMatch": True,
             "physicalShareSheetVisibilityTested": False,
         },
         "shared-mixed-representations": {"signedURLPreserved": True, "unusedPreviewsRequested": False},
