@@ -57,11 +57,13 @@ final class PhotoLibrarySaveTests: XCTestCase {
         controller.loadViewIfNeeded()
         let save = try shareButton("SafariDownloadPrimary", in: controller.view)
         let deadline = Date().addingTimeInterval(15)
-        while save.configuration?.title != "Save to Photos", Date() < deadline {
+        while (save.isHidden || !save.isEnabled || save.configuration?.title != "Save to Photos"), Date() < deadline {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTAssertEqual(save.configuration?.title, "Save to Photos")
-        XCTAssertTrue(save.isEnabled)
+        guard !save.isHidden, save.isEnabled, save.configuration?.title == "Save to Photos" else {
+            XCTFail("The shared picture did not reach the ready-to-save state. Button title: \(save.configuration?.title ?? "none").")
+            return
+        }
         save.sendActions(for: .touchUpInside)
         try await waitForBatchCompletion(ending)
         let identifier = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
