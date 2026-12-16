@@ -34,6 +34,39 @@ final class ExperienceTests: XCTestCase {
         XCTAssertFalse(report.contains("Finished Share"))
     }
 
+    func testClearingDiagnosticsRemovesAppAndShareHistoryAndAllowsNewEvents() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try DiagnosticsJournal(directory: directory, includesShare: true)
+        let share = try DiagnosticsJournal(directory: directory, includesShare: true)
+        let start = Date()
+        let request = UUID()
+        app.append(.init(date: start, source: .app, kind: .system, message: "Old iOS diagnostic",
+                         operation: nil, shareRequest: nil, elapsedMilliseconds: nil))
+        share.append(.init(date: start.addingTimeInterval(1), source: .share, kind: .openedShare,
+                           message: "Old Share request", operation: nil, shareRequest: request, elapsedMilliseconds: nil))
+        share.append(.init(date: start.addingTimeInterval(2), source: .share, kind: .failure,
+                           message: "Old Share failure", operation: nil, shareRequest: request, elapsedMilliseconds: nil))
+        XCTAssertEqual(app.recentEntries().count, 3)
+
+        try app.clearHistory()
+        try app.clearHistory()
+        XCTAssertTrue(share.recentEntries().isEmpty)
+        let reopened = try DiagnosticsJournal(directory: directory, includesShare: true)
+        let emptyReport = reopened.report()
+        XCTAssertTrue(emptyReport.contains("Recent events: 0"))
+        XCTAssertFalse(emptyReport.contains("Old "))
+        XCTAssertFalse(emptyReport.contains("Latest error:"))
+        XCTAssertFalse(emptyReport.contains("Latest Share request:"))
+        XCTAssertFalse(emptyReport.contains("Latest iOS event:"))
+
+        share.append(.init(date: start.addingTimeInterval(3), source: .share, kind: .activity,
+                           message: "New Share activity", operation: nil, shareRequest: nil, elapsedMilliseconds: nil))
+        app.append(.init(date: start.addingTimeInterval(4), source: .app, kind: .activity,
+                         message: "New app activity", operation: nil, shareRequest: nil, elapsedMilliseconds: nil))
+        XCTAssertEqual(reopened.recentEntries().map(\.message), ["New Share activity", "New app activity"])
+    }
+
     func testGIFSelectionAcceptsVideosAndRealGIFsWithoutTreatingCoversAsAnimations() {
         let video = MediaCandidate(url: URL(string: "https://media.example.test/animation.mp4")!, title: "Video", kind: .video)
         let gif = MediaCandidate(url: URL(string: "https://media.example.test/animation.gif")!, title: "GIF", kind: .image, mimeType: "image/gif")

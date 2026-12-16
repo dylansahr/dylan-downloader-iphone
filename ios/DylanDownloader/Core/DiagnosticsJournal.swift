@@ -103,7 +103,8 @@ final class DiagnosticsJournal: @unchecked Sendable {
     }
 
     func recentEntries() -> [Entry] {
-        eventFiles().suffix(Self.maximumEntries).compactMap { file in
+        guard let files = try? eventFiles() else { return [] }
+        return files.suffix(Self.maximumEntries).compactMap { file in
             guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
                   info.isRegularFile == true, info.isSymbolicLink != true,
                   let size = info.fileSize, size <= Self.maximumEntryBytes,
@@ -112,15 +113,37 @@ final class DiagnosticsJournal: @unchecked Sendable {
         }
     }
 
-    private func eventFiles() -> [URL] {
-        let files = (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
-                                                         options: .skipsHiddenFiles)) ?? []
+    private func eventFiles() throws -> [URL] {
+        let files = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
+                                                        options: .skipsHiddenFiles)
         return files.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
     private func trim() {
-        for file in eventFiles().dropLast(Self.maximumEntries) {
+        guard let files = try? eventFiles() else { return }
+        for file in files.dropLast(Self.maximumEntries) {
             try? fileManager.removeItem(at: file)
+        }
+    }
+
+    func clearHistory() throws {
+        // Keep the shared directory available for new app and Share events.
+        for file in try eventFiles() {
+            do {
+                try fileManager.removeItem(at: file)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                // Either process may have trimmed this entry already.
+            }
+        }
+    }
+
+    static func clearInstalledHistory() -> Bool {
+        guard let installed else { return false }
+        do {
+            try installed.clearHistory()
+            return true
+        } catch {
+            return false
         }
     }
 

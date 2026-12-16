@@ -23,29 +23,48 @@ struct DiagnosticsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var report = ""
     @State private var copied = false
+    @State private var isUpdating = false
+    @State private var clearFailed = false
 
     var body: some View {
-        ScrollView {
-            Text(report.isEmpty ? "Loading diagnostics…" : report)
-                .font(.system(.footnote, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-                .accessibilityIdentifier("KimikoDiagnosticsReport")
+        VStack(spacing: 0) {
+            Button(role: .destructive) {
+                Task { await refresh(clearingHistory: true) }
+            } label: {
+                Label("Clear Diagnostics", systemImage: "trash")
+            }
+            .buttonStyle(.bordered)
+            .disabled(isUpdating || report.isEmpty)
+            .padding(.vertical, 8)
+
+            ScrollView {
+                Text(report.isEmpty ? "Loading diagnostics…" : report)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .accessibilityIdentifier("KimikoDiagnosticsReport")
+            }
         }
         .navigationTitle("Diagnostics")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }
                     .labelStyle(.iconOnly)
+                    .disabled(isUpdating)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button(copied ? "Copied" : "Copy Report") {
                     UIPasteboard.general.string = report
                     copied = true
                 }
-                .disabled(report.isEmpty)
+                .disabled(isUpdating || report.isEmpty)
             }
+        }
+        .alert("Couldn’t Clear Diagnostics", isPresented: $clearFailed) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("Try clearing the history again.")
         }
         .task { await refresh() }
         .onChange(of: scenePhase) { _, phase in
@@ -53,10 +72,16 @@ struct DiagnosticsView: View {
         }
     }
 
-    private func refresh() async {
-        let latest = await Task.detached(priority: .utility) { DiagnosticsJournal.installedReport() }.value
-        guard !Task.isCancelled else { return }
-        report = latest
+    private func refresh(clearingHistory: Bool = false) async {
+        guard !isUpdating else { return }
+        isUpdating = true
+        let latest = await Task.detached(priority: .utility) {
+            let failed = clearingHistory && !DiagnosticsJournal.clearInstalledHistory()
+            return (report: DiagnosticsJournal.installedReport(), clearFailed: failed)
+        }.value
+        report = latest.report
         copied = false
+        if latest.clearFailed { clearFailed = true }
+        isUpdating = false
     }
 }

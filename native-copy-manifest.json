@@ -15,7 +15,7 @@
     "dist",
     "node_modules"
   ],
-  "provenance": "Prepared Build 67 with direct picture sharing, verified media representations, and the Build 66 public X lookup updates. Apple verification requires matching build evidence.",
+  "provenance": "Prepared Build 67 with diagnostics history clearing, direct picture sharing, and the Build 66 public X lookup updates. Apple verification requires matching build evidence.",
   "filesSHA256": {
     ".gitignore": "e0335ad8511c6d36bf78c6641f07aa861a6043dcde2ba140988645fb895bbc34",
     "AudioCodecs/KimikoAudioCodecs.c": "ebf08aea89a6cd40c9cb3bdef428aa1be77dc7c5b23439843810388c0aa45f69",
@@ -38,7 +38,7 @@
     "DylanDownloader/Assets.xcassets/LaunchBackground.colorset/Contents.json": "ed9698bf049c1230b67d2289af79536f7f158092c70db7322136574b8a63b837",
     "DylanDownloader/Core/ArtworkPageScanner.swift": "4c778bf99bae6e0c1f5d1fbfa0cd42ff9f4e37473b5580f53d81fb2149d7ef77",
     "DylanDownloader/Core/AudioExport.swift": "cfcf2bc98dc676a3d14d69cb106b6a9d95331fdf20fa140dddb999649d4772a7",
-    "DylanDownloader/Core/DiagnosticsJournal.swift": "f8508768f5a36ac390125fb8a4ef6a9856736993b4848292cf8b368c3dd94ec1",
+    "DylanDownloader/Core/DiagnosticsJournal.swift": "3a38827053dd2cb732087161c299351b04799b432280d4a625a8594a0d94f567",
     "DylanDownloader/Core/DownloadSessionDelegate.swift": "ec2eccde5b40f1228e4ed9e906a8603892617b0fd657fa8daacc6d10da853591",
     "DylanDownloader/Core/DownloadStorage.swift": "99c6148e744fee9c29d80ba3c15c521f3578f357e61498f5e902f55ed4b6865d",
     "DylanDownloader/Core/DownloadStore.swift": "7b60e4b1dc029b20eea7839c7567ba233449a151e7778e32fb76cd27b69b029f",
@@ -80,7 +80,7 @@
     "DylanDownloader/ShareDownloads.entitlements": "48891de0b2d44c4a409d6970ab18f1c28a6de2b7e961c72d33ab24c3eb2a0761",
     "DylanDownloader/UI/AudioExportViewController.swift": "08a210825caaf91ce16ca7de4023e2dcfbd77807de598c1f8645341cb76ae602",
     "DylanDownloader/UI/ContentView.swift": "a14fe3e552170fcf86e829d3b873d608d337db47c1c75eea8b7de6030d64f44d",
-    "DylanDownloader/UI/DiagnosticsView.swift": "f67760e446fd5d8cc58a5d3e7bc45e1148ae5dd85a6288a2a3eeff608efa716c",
+    "DylanDownloader/UI/DiagnosticsView.swift": "8653d559770bc4af7495dd986106f0eae2b759238c175f5d648cf606107dafe0",
     "DylanDownloader/UI/DownloadListView.swift": "f3d426334a313c7a21b5f40cea40a67b8b75c11de3504266d10abd0168dd412c",
     "DylanDownloader/UI/MediaBrowserView.swift": "43586695013a38c4d84684172ac8b9dca3a1d77e89392843d5b4411c1d1ec30e",
     "DylanDownloader/UI/SafariDownloadHelp.swift": "3319bcb3b979de110ed5eae255294b49b15531cd9a4c8477d3459b87e7a5fa6b",
@@ -125,10 +125,10 @@
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "9f0706d7dd289f827ebb8fa800ae03c62d37a71b5f8c60318cbd80f2cfc44362",
-    "SOURCE-SHA256SUMS.txt": "d7707d288d57ab76fd5f7c8fceda7e3b8160b66e0a5777abf5b7737194e5348a",
+    "SOURCE-SHA256SUMS.txt": "a881a3a328a7ffd0164885627e1182169baa280c3e33db092c21df7fe1adc7f0",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "7e61ae278976db1175415877132ca8c98fdd4319c86c239580a10ffd4ce039d4",
-    "Tests/ExperienceTests.swift": "acd3148730233b5a50f17890db77d790f2fbd3aec32db92a256d3400171650d8",
+    "Tests/ExperienceTests.swift": "8101876d54b433ee5b501ae0456b57bd5bd1a86b62adfbbedcc612a232a8da89",
     "Tests/FacebookPostDiscoveryTests.swift": "261f61b21a5ee96ad2ea1f17777e1e3430ae95df9fafeea55093d3e808977498",
     "Tests/HLSPlaylistTests.swift": "bac560d8180623be06a6d522108d9357a118e8080b24faa7c92f39a1a75c3001",
     "Tests/InstagramPostDiscoveryTests.swift": "60064773f12fe256ba0462861cb2db266f536d80e49b61a1b2db1b959e6bd3f2",
@@ -154,12 +154,12 @@
     "scripts/inspect_ipa.py": "24af9104d7f2e0cf19ce89b3ad045829bc8f174015637336e2ada9caca9e75fd",
     "scripts/prepare-audio-codecs.sh": "43ddc6565a23a65d3d672b2357429b9e1768828780faf39e8bfc600586190b45",
     "scripts/render_icon_previews.py": "8be5e046c3b215ffc92bf9eedab0c2b745b3f9c5f5aa3bc8a56f7bd3572234d3",
-    "scripts/source_manifest.py": "645a945474cc7c00f1fb7f814e1b588ad85d80ee8291a7803a57285f64d7df84",
+    "scripts/source_manifest.py": "7df7c398780abb233f2c09c1f011da22f9cdf6f0a4cc9e3669c90b5c4ba0bcb8",
     "scripts/test-browser-runtime.sh": "6cb1b183a101e2150eb31b56bc5f0ca355ef0f1e48d6c48a86cd31434f8d711d",
     "scripts/validate_project.py": "52389c3879cd5c1f7441bc4c62a64f43adc9dc31a9f91f038945457349b3a92c",
     "scripts/verify.sh": "1a7fe0937ae144dcc33a2db4ee682c05c89904cdcccaf6294b3a33091aa611a3",
     "scripts/verify_photos_permission.py": "8244663f3f5c4860041a16c821a089820b7d8b85ffbb3911a5c60916c5e753f7",
     "scripts/write_build_record.py": "7c6d53365d3ab2118b0272da52604fd884b7b8291a66aa99726aaeda4c31d96f"
   },
-  "sourceTreeSHA256": "2dcb4e11984571fb69e568cf07853756aaec40849b38da91d3ccf24262f21383"
+  "sourceTreeSHA256": "5fca4ae2ded2c991f60e7e0a81740d21f8ac403077f307a1a34abde328c181f0"
 }
