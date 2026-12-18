@@ -632,7 +632,7 @@ var ExtensionPreprocessingJS = new (function () {
         [node.user?.username, node.owner?.username].filter(name => typeof name === 'string')
             .every(name => name.toLowerCase() === story.username);
   };
-  const scanInstagramMedia = (matches, story) => {
+  const scanInstagramMedia = (matches, story, includeMusic = false) => {
     const nodes = [];
     let remaining = 50000, total = 0;
     const pick = node => {
@@ -664,18 +664,49 @@ var ExtensionPreprocessingJS = new (function () {
       }
       return result;
     };
+    const pickMusic = source => {
+      const result = {};
+      const audio = value => {
+        const url = value?.progressive_download_url;
+        const copy = typeof url === 'string' && url.length <= 8192 ? {progressive_download_url: url} : {};
+        if (typeof value?.should_mute_audio === 'boolean') copy.should_mute_audio = value.should_mute_audio;
+        return copy;
+      };
+      if (source.music_info && typeof source.music_info === 'object') {
+        const info = source.music_info;
+        const timing = {};
+        for (const key of ['audio_asset_start_time_in_ms', 'overlap_duration_in_ms', 'should_mute_audio']) {
+          const value = info.music_consumption_info?.[key];
+          if (Number.isSafeInteger(value) || typeof value === 'boolean') timing[key] = value;
+        }
+        result.music_info = {music_asset_info: audio(info.music_asset_info), music_consumption_info: timing};
+      }
+      if (source.original_sound_info && typeof source.original_sound_info === 'object') {
+        result.original_sound_info = audio(source.original_sound_info);
+      }
+      return result;
+    };
     const walk = (value, depth) => {
       if (!value || typeof value !== 'object' || remaining-- <= 0 || depth > 60 || nodes.length >= 40) return;
-      if (!Array.isArray(value) && matches(value) &&
-          (value.image_versions2 || value.display_resources || value.carousel_media || value.edge_sidecar_to_children ||
-           value.video_versions || value.video_url || (story && (value.display_url || value.display_uri)))) {
+      if (!Array.isArray(value) && matches(value)) {
+        const hasMedia = value.image_versions2 || value.display_resources || value.carousel_media ||
+          value.edge_sidecar_to_children || value.video_versions || value.video_url || (story && (value.display_url || value.display_uri));
         const node = pick(value);
+        if (includeMusic) {
+          Object.assign(node, pickMusic(value));
+          for (const key of ['music_metadata', 'clips_metadata']) {
+            if (value[key] && typeof value[key] === 'object') {
+              const music = pickMusic(value[key]);
+              if (Object.keys(music).length) node[key] = music;
+            }
+          }
+        }
         if (!story) {
           const children = value.carousel_media || (value.edge_sidecar_to_children?.edges || []).map(e => e.node);
           if (Array.isArray(children) && children.length) node.carousel_media = children.slice(0, 20).map(pick);
         }
-        nodes.push(node);
-        return;
+        if (hasMedia || node.music_info || node.original_sound_info || node.music_metadata || node.clips_metadata) nodes.push(node);
+        if (hasMedia) return;
       }
       for (const child of Object.values(value)) walk(child, depth + 1);
     };
@@ -694,7 +725,7 @@ var ExtensionPreprocessingJS = new (function () {
     }
     return {instagramMedia: nodes, items: [], capped: false};
   };
-  const scanInstagramPost = code => scanInstagramMedia(node => (node.code || node.shortcode) === code);
+  const scanInstagramPost = (code, includeMusic) => scanInstagramMedia(node => (node.code || node.shortcode) === code, null, includeMusic);
 
   const scanInstagramStory = (page, story) => {
     const result = scanInstagramMedia(node => storyMatches(node, story), story);
@@ -841,8 +872,8 @@ var ExtensionPreprocessingJS = new (function () {
     if (instagramHosts.includes(host) && !page.port) {
       const story = instagramStoryFor(page);
       if (story) return Object.assign(base, {mode: 'instagramStory', storyID: story.id}, scanInstagramStory(page, story));
-      const photo = page.pathname.match(/^\/p\/([A-Za-z0-9_-]{1,100})\/?$/);
-      if (photo) return Object.assign(base, scanInstagramPost(photo[1]));
+      const photo = page.pathname.match(/^\/(?:[A-Za-z0-9._]{1,30}\/)?p\/([A-Za-z0-9_-]{1,100})\/?$/);
+      if (photo) return Object.assign(base, scanInstagramPost(photo[1], true));
       // A sign-in page must never become a list of suggested account pictures.
       if (/^\/accounts\/login\/?$/.test(page.pathname)) return base;
       const reel = page.pathname.match(/^\/(?:reel|reels)\/([A-Za-z0-9_-]{1,100})\/?$/);

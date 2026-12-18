@@ -8,7 +8,7 @@ enum MediaKind: String, Codable, CaseIterable, Sendable {
 }
 
 struct MediaCandidate: Identifiable, Hashable, Codable, Sendable {
-    var id: String { url.absoluteString }
+    var id: String { isInstagramMusicVideo ? "instagram-music:" + url.absoluteString : url.absoluteString }
     let url: URL
     var title: String
     var kind: MediaKind
@@ -27,6 +27,7 @@ struct MediaCandidate: Identifiable, Hashable, Codable, Sendable {
     // separately so audio groups can be rechecked when downloading.
     var hlsVariantURL: URL? = nil
     var xPostDetails: XPostDetails? = nil
+    var instagramPostMusic: InstagramPostMusic? = nil
 
     var canSaveWithXPostDetails: Bool {
         guard let xPostDetails, let sourcePageURL,

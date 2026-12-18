@@ -76,7 +76,7 @@ final class SafariDownloadTransfer: NSObject, URLSessionDownloadDelegate, @unche
             lock.unlock()
             return
         }
-        if candidate.youTubeTracks != nil || candidate.canAssembleVideo {
+        if candidate.youTubeTracks != nil || candidate.canAssembleVideo || candidate.isInstagramMusicVideo {
             streamTask = Task { [self] in
                 do {
                     let url = try await HLSVideoDownload.download(candidate: candidate, directory: directory,

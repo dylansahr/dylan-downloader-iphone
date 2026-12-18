@@ -115,13 +115,18 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
 
     @MainActor
     func testSafariSnapshotChoosesFullPortraitInsteadOfInstagramSquarePreview() async throws {
-        let page = URL(string: "https://www.instagram.com/p/ExactPost/")!
+        let page = URL(string: "https://www.instagram.com/fixture_user/p/ExactPost/")!
         let full = "https://scontent-fixture.cdninstagram.com/v/full.webp?sig=preserved%2Bvalue"
+        let audio = "https://scontent-fixture.fbcdn.net/soundtrack.mp4?sig=preserved%2Bvalue"
         let variants: [[String: Any]] = [["url": full], ["url": full + "&stp=dst-jpg_s640x640"]]
         let post: [String: Any] = ["code": "ExactPost", "media_type": 1,
             "original_width": 1440, "original_height": 1920,
             "caption": "This unrelated text must not leave the page.",
-            "image_versions2": ["candidates": variants]]
+            "image_versions2": ["candidates": variants],
+            "music_metadata": ["music_info": [
+                "music_asset_info": ["progressive_download_url": audio, "title": "This unrelated text must not leave the page."],
+                "music_consumption_info": ["audio_asset_start_time_in_ms": 2_000, "overlap_duration_in_ms": 5_000]
+            ]]]
         let metadata: [String: Any] = ["data": ["post": post]]
         let json = String(decoding: try JSONSerialization.data(withJSONObject: metadata), as: UTF8.self)
         let html = """
@@ -143,6 +148,10 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
         XCTAssertEqual(result.candidates.first?.url.absoluteString, full)
         XCTAssertEqual(result.candidates.first?.quality?.width, 1440)
         XCTAssertEqual(result.candidates.first?.quality?.height, 1920)
+        let music = try XCTUnwrap(result.candidates.first?.instagramMusicVideo?.instagramPostMusic)
+        XCTAssertEqual(music.url.absoluteString, audio)
+        XCTAssertEqual(music.startMilliseconds, 2_000)
+        XCTAssertEqual(music.durationMilliseconds, 5_000)
         let encoded = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
         XCTAssertFalse(encoded.contains("This unrelated text"))
         report("instagram-full-frame-safari", ["width": 1440, "height": 1920,

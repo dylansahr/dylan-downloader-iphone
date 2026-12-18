@@ -513,8 +513,9 @@ enum MediaDiscovery {
                     do {
                         let photo = try await BoundedPageLoader.fetch(embed)
                         if !photo.isDirectFile, let responseURL = photo.response.url,
-                           let candidate = InstagramPostDiscovery.embeddedPhoto(in: String(decoding: photo.data, as: UTF8.self),
+                           var candidate = InstagramPostDiscovery.embeddedPhoto(in: String(decoding: photo.data, as: UTF8.self),
                                                                               from: responseURL, for: safeURL) {
+                            candidate.instagramPostMusic = InstagramPostDiscovery.music(in: html, for: finalURL)
                             return [candidate]
                         }
                     } catch is CancellationError { throw CancellationError() }

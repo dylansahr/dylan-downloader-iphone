@@ -95,6 +95,49 @@ final class InstagramPostDiscoveryTests: XCTestCase {
         XCTAssertEqual(result.candidates.first?.url.absoluteString, full)
         XCTAssertEqual(result.candidates.first?.sourcePageURL, page)
     }
+
+    func testMusicFromTheExactPostUsesTheSelectedClipAndKeepsTheOriginalPhoto() throws {
+        let share = URL(string: "https://www.instagram.com/fixture_user/p/ExactPost/?gwpx=fixture")!
+        let soundtrack = "https://scontent-fixture.fbcdn.net/audio.mp4?sig=original%2Btoken"
+        let info: [String: Any] = [
+            "music_asset_info": ["progressive_download_url": soundtrack, "web_30s_preview_download_url": soundtrack + "&preview=1"],
+            "music_consumption_info": ["audio_asset_start_time_in_ms": 12_345, "overlap_duration_in_ms": 18_250]
+        ]
+        let musicOnly: [String: Any] = ["code": "ExactPost", "music_metadata": ["music_info": info]]
+        let root = ["nodes": [media(), musicOnly]]
+        let html = try markup(root)
+        let found = MediaDiscovery.candidates(in: html, pageURL: share)
+        let photo = try XCTUnwrap(SharedLinkDiscovery.result(from: found, requestedURL: share).candidates.first)
+        XCTAssertEqual(photo.url.absoluteString, full)
+        XCTAssertEqual(photo.kind, .image)
+        XCTAssertFalse(photo.needsMediaAssembly)
+        let video = try XCTUnwrap(photo.instagramMusicVideo)
+        XCTAssertTrue(video.isInstagramMusicVideo)
+        XCTAssertTrue(video.needsMediaAssembly)
+        XCTAssertNotEqual(video.id, photo.id)
+        XCTAssertEqual(video.instagramPostMusic, InstagramPostMusic(postID: "ExactPost", url: URL(string: soundtrack)!,
+            startMilliseconds: 12_345, durationMilliseconds: 18_250))
+        let payload: [String: Any] = ["version": 1, "pageURL": share.absoluteString, "mode": "generic",
+            "title": "Fixture", "items": [], "capped": false, "instagramMedia": [media(), musicOnly]]
+        XCTAssertEqual(try PageMediaDiscovery.parse(payload).candidates.first?.instagramMusicVideo, video)
+    }
+
+    func testWrongPostMutedOrIncompleteAudioCannotBecomeAMusicExport() throws {
+        let soundtrack = "https://scontent-fixture.fbcdn.net/audio.m4a"
+        let original: [String: Any] = ["original_sound_info": ["progressive_download_url": soundtrack]]
+        XCTAssertNotNil(InstagramPostDiscovery.candidates(in: [media().merging(original) { _, new in new }], for: page)
+            .first?.instagramMusicVideo)
+        let wrong = media("DifferentPost").merging(original) { _, new in new }
+        XCTAssertNil(InstagramPostDiscovery.candidates(in: [media(), wrong], for: page).first?.instagramMusicVideo)
+        for url in [soundtrack, soundtrack + "?bytestart=100", "https://untrusted.example/audio.mp4", "https://scontent-fixture.fbcdn.net/master.m3u8"] {
+            let info: [String: Any] = ["music_asset_info": ["progressive_download_url": url],
+                "music_consumption_info": ["audio_asset_start_time_in_ms": 1_000, "should_mute_audio": url == soundtrack]]
+            let photo = try XCTUnwrap(InstagramPostDiscovery.candidates(in: [media().merging(["music_info": info]) { _, new in new }],
+                                                                      for: page).first)
+            XCTAssertNil(photo.instagramMusicVideo, url)
+            XCTAssertFalse(photo.needsMediaAssembly)
+        }
+    }
     func testSafariPayloadUsesScopedMetadataAndRejectsOldGenericPreviewRows() throws {
         var payload: [String: Any] = ["version": 1, "pageURL": page.absoluteString, "title": "Fixture", "mode": "generic", "capped": false,
             "items": [["url": full + "&stp=dst-jpg_s640x640", "kind": "image"]]]

@@ -345,6 +345,11 @@ private struct AddLinkView: View {
                     .buttonStyle(DDSecondaryButtonStyle())
                     .accessibilityHint("Creates a photo or video with the X post details when Kimiko is open.")
             }
+            if !selected.isEmpty, selected.allSatisfy(\.canSaveWithInstagramMusic) {
+                Button("Save with Music") { queueCandidates(selected.compactMap(\.instagramMusicVideo)) }
+                    .buttonStyle(DDSecondaryButtonStyle())
+                    .accessibilityHint("Creates a video from each selected photo and the Instagram soundtrack.")
+            }
             if canChooseGIF || allVideo {
                 HStack(spacing: 8) {
                     if canChooseGIF {

@@ -120,6 +120,10 @@ enum HLSVideoDownload {
                          configuration: URLSessionConfiguration,
                          diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in },
                          segmentProgress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> URL {
+        if candidate.isInstagramMusicVideo {
+            return try await downloadInstagramPhoto(candidate, directory: directory, progress: progress,
+                                                     configuration: configuration, diagnostic: diagnostic)
+        }
         if RedditPostDiscovery.canDownloadVideo(candidate), let id = RedditPostDiscovery.videoID(for: candidate.url) {
             return try await downloadRedditVideo(candidate.url, id: id, directory: directory,
                                                  progress: progress, configuration: configuration, diagnostic: diagnostic)
@@ -178,6 +182,46 @@ enum HLSVideoDownload {
                 try Task.checkCancellation()
                 return output
             }, onCancel: { for worker in workers { worker.cancel() } })
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+            throw error
+        }
+    }
+
+    private static func downloadInstagramPhoto(_ candidate: MediaCandidate, directory: URL,
+                                               progress: @escaping @Sendable (Int64, Int64) -> Void,
+                                               configuration: URLSessionConfiguration,
+                                               diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void) async throws -> URL {
+        guard let music = candidate.instagramPostMusic,
+              InstagramPostDiscovery.acceptsMusic(music, for: candidate.url, on: candidate.sourcePageURL) else {
+            throw InstagramMusicExport.Failure.unavailable
+        }
+        try Task.checkCancellation()
+        let workspace = directory.appendingPathComponent("Instagram-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let worker = HLSHTTPClient(configuration: configuration.copy() as! URLSessionConfiguration, source: .instagram)
+        let output = directory.appendingPathComponent(DownloadDiskStore.assembledVideoFilename(for: candidate))
+        defer {
+            worker.close()
+            try? FileManager.default.removeItem(at: workspace)
+        }
+        do {
+            return try await withTaskCancellationHandler {
+                diagnostic(.step("Downloading the Instagram photo"))
+                let photo = workspace.appendingPathComponent("photo")
+                let image = try await worker.fetch(HLSResource(url: candidate.url, byteRange: nil),
+                    to: photo, maximumBytes: 32 * 1_024 * 1_024) { progress($0, -1) }
+                diagnostic(.step("Downloading the Instagram soundtrack"))
+                let audio = workspace.appendingPathComponent("soundtrack")
+                    .appendingPathExtension(music.url.pathExtension.lowercased() == "mp4" ? "mp4" : "m4a")
+                _ = try await worker.fetch(HLSResource(url: music.url, byteRange: nil),
+                    to: audio, maximumBytes: 64 * 1_024 * 1_024) { progress(image.byteCount + $0, -1) }
+                diagnostic(.step("Creating a video with the post’s music"))
+                try await InstagramMusicExport.render(photo: photo, audio: audio, music: music,
+                    stillMovie: workspace.appendingPathComponent("still.mp4"), output: output)
+                try Task.checkCancellation()
+                return output
+            } onCancel: { worker.cancel() }
         } catch {
             try? FileManager.default.removeItem(at: output)
             throw error
@@ -837,18 +881,7 @@ enum HLSVideoDownload {
         }
         try Task.checkCancellation()
         try requireStorage(at: output.deletingLastPathComponent(), additionalBytes: fileSize(video) + (audio.map(fileSize) ?? 0) + 1_048_576)
-        guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough),
-              export.supportedFileTypes.contains(.mp4) else { throw HLSVideoDownloadError.exportUnavailable }
-        export.outputURL = output
-        export.outputFileType = .mp4
-        export.shouldOptimizeForNetworkUse = true
-        let operation = HLSExportOperation(export)
-        try await withTaskCancellationHandler(operation: {
-            try Task.checkCancellation()
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                operation.start(continuation)
-            }
-        }, onCancel: { operation.cancel() })
+        try await exportMP4(composition, to: output)
         try Task.checkCancellation()
         #if DEBUG
         debugMovieStructure(at: output, stage: "saved movie")
@@ -870,6 +903,21 @@ enum HLSVideoDownload {
               abs(finalDuration - expectedDuration) <= durationTolerance(expectedDuration) else {
             throw HLSVideoDownloadError.incompleteMediaAtStage("saved movie duration or tracks")
         }
+    }
+
+    static func exportMP4(_ composition: AVComposition, to output: URL) async throws {
+        guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough),
+              export.supportedFileTypes.contains(.mp4) else { throw HLSVideoDownloadError.exportUnavailable }
+        export.outputURL = output
+        export.outputFileType = .mp4
+        export.shouldOptimizeForNetworkUse = true
+        let operation = HLSExportOperation(export)
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                operation.start(continuation)
+            }
+        } onCancel: { operation.cancel() }
     }
 
     private static func fileSize(_ url: URL) -> Int64 {
@@ -1268,6 +1316,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
         case hls(HLSDownloadPolicy.Source)
         case youTube(String, checkedURL: URL?, usesMobileHeaders: Bool)
         case reddit(String)
+        case instagram
 
         var referrer: String {
             switch self {
@@ -1275,6 +1324,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
             case .youTube(_, _, let usesMobileHeaders):
                 return usesMobileHeaders ? YouTubeDiscovery.mobileReferer : YouTubeDiscovery.watchReferer
             case .reddit: return "https://www.reddit.com/"
+            case .instagram: return "https://www.instagram.com/"
             }
         }
 
@@ -1350,6 +1400,7 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
         case .reddit(let id):
             return RedditPostDiscovery.videoID(for: url) == id
                 && (RedditPostDiscovery.isManifestURL(url) || RedditPostDiscovery.isTrackURL(url))
+        case .instagram: return InstagramPostDiscovery.completeMediaURL(url.absoluteString) == url
         }
     }
 
@@ -1439,7 +1490,12 @@ private final class HLSHTTPClient: NSObject, URLSessionDataDelegate, @unchecked 
                 throw HLSVideoDownloadError.invalidResponse
             }
             let mime = DownloadPolicy.mime(response.mimeType)
-            guard mime != "text/html", mime != "application/xhtml+xml", !mime.hasPrefix("image/") else {
+            if case .instagram = source {
+                guard mime.isEmpty || mime.hasPrefix("image/") ||
+                      ["audio/mp4", "audio/x-m4a", "video/mp4", "application/octet-stream"].contains(mime) else {
+                    throw HLSVideoDownloadError.invalidResponse
+                }
+            } else if mime == "text/html" || mime == "application/xhtml+xml" || mime.hasPrefix("image/") {
                 throw HLSVideoDownloadError.invalidResponse
             }
             if source.fullFile, response.value(forHTTPHeaderField: "Content-Range") != nil {

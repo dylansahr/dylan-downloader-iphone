@@ -988,6 +988,104 @@ final class PhotoLibrarySaveTests: XCTestCase {
     }
 
     @MainActor
+    func testInstagramPhotoSavesTheSelectedSoundtrackClipAsAVideo() async throws {
+        try await requireFixtureLibraryAccess()
+        let directory = try fixtureDirectory()
+        let tag = UUID().uuidString
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            HLSFixtureURLProtocol.remove(identifier: tag)
+        }
+        let page = URL(string: "https://www.instagram.com/fixture_user/p/MusicFixture/")!
+        let image = URL(string: "https://scontent-fixture.cdninstagram.com/\(tag).png")!
+        let audio = URL(string: "https://scontent-fixture.fbcdn.net/\(tag).m4a?sig=unchanged%2Bvalue")!
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 96), format: format)
+        let photoBytes = renderer.pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 96))
+        }
+        let source = directory.appendingPathComponent("source.m4a")
+        do {
+            let file = try AVAudioFile(forWriting: source, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1
+            ])
+            let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 132_300))
+            let samples = try XCTUnwrap(pcm.floatChannelData?[0])
+            pcm.frameLength = 132_300
+            for index in 0..<Int(pcm.frameLength) {
+                let seconds = Double(index) / 44_100
+                samples[index] = seconds < 1 ? 0 : Float(0.6 * sin(seconds * 440 * 2 * .pi))
+            }
+            try file.write(from: pcm)
+        }
+        HLSFixtureURLProtocol.register(.data(photoBytes, status: 200, headers: ["Content-Type": "image/png"]), for: image)
+        HLSFixtureURLProtocol.register(.data(try Data(contentsOf: source), status: 200, headers: ["Content-Type": "audio/mp4"]), for: audio)
+
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: page as NSURL, typeIdentifier: UTType.url.identifier)]
+        let controller = ActionViewController()
+        let ending = ShareRequestEndingContext()
+        controller.fixtureEndingContext = ending
+        controller.fixtureSharedItems = [item]
+        controller.fixturePreviewLoader = { _ in nil }
+        controller.fixtureChoiceThumbnailLoader = { _ in nil }
+        controller.fixtureSizeLookup = { _ in nil }
+        controller.fixtureTemporaryDirectory = directory
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HLSFixtureURLProtocol.self]
+        controller.fixtureSessionConfiguration = config
+        controller.fixtureSharedLinkLookup = { url in
+            let post: [String: Any] = ["code": "MusicFixture", "media_type": 1, "display_resources": [["url": image.absoluteString]],
+                "music_info": ["music_asset_info": ["progressive_download_url": audio.absoluteString],
+                    "music_consumption_info": ["audio_asset_start_time_in_ms": 1_000, "overlap_duration_in_ms": 1_250]]]
+            let candidates = InstagramPostDiscovery.candidates(in: [post], for: url)
+            return try SharedLinkDiscovery.result(from: candidates, requestedURL: url)
+        }
+        controller.loadViewIfNeeded()
+        let music = try shareButton("SafariSaveWithMusic", in: controller.view)
+        let choiceDeadline = Date().addingTimeInterval(10)
+        while (music.isHidden || !music.isEnabled), Date() < choiceDeadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertFalse(music.isHidden)
+        XCTAssertTrue(music.isEnabled)
+        XCTAssertTrue(try shareButton("SafariDownloadPrimary", in: controller.view).isEnabled)
+        music.sendActions(for: .touchUpInside)
+        let saveDeadline = Date().addingTimeInterval(30)
+        while ending.completions == 0, Date() < saveDeadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(ending.completions, 1)
+        let id = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
+        let (asset, _, bytes) = try await readOriginal(id, type: .video, directory: directory)
+        XCTAssertEqual(asset.pixelWidth, 64)
+        XCTAssertEqual(asset.pixelHeight, 96)
+        XCTAssertEqual(asset.duration, 1.25, accuracy: 0.1)
+        let exported = directory.appendingPathComponent("saved-with-music.mp4")
+        try bytes.write(to: exported)
+        let movie = AVURLAsset(url: exported)
+        let tracks = try await movie.loadTracks(withMediaType: .audio)
+        let sound = try XCTUnwrap(tracks.first)
+        let reader = try AVAssetReader(asset: movie)
+        reader.timeRange = CMTimeRange(start: CMTime(value: 1, timescale: 5), duration: CMTime(value: 1, timescale: 5))
+        let decoder = AVAssetReaderTrackOutput(track: sound, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false
+        ])
+        reader.add(decoder)
+        XCTAssertTrue(reader.startReading())
+        let sample = try XCTUnwrap(decoder.copyNextSampleBuffer())
+        let buffer = try XCTUnwrap(CMSampleBufferGetDataBuffer(sample))
+        var pcm = Data(count: CMBlockBufferGetDataLength(buffer))
+        let status = pcm.withUnsafeMutableBytes { bytes in
+            CMBlockBufferCopyDataBytes(buffer, atOffset: 0, dataLength: bytes.count, destination: bytes.baseAddress!)
+        }
+        XCTAssertEqual(status, kCMBlockBufferNoErr)
+        let peak = pcm.withUnsafeBytes { samples in samples.bindMemory(to: Int16.self).map { abs(Int($0)) }.max() ?? 0 }
+        XCTAssertGreaterThan(peak, 500, "The exported clip should begin after the source’s silent opening.")
+        let requests = HLSFixtureURLProtocol.requests(for: tag)
+        XCTAssertEqual(requests.compactMap(\.url), [image, audio])
+        XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil })
+    }
+
+    @MainActor
     func testSelectedVideoBatchConvertsEachGIFAndIgnoresUnselectedVideosAndCovers() async throws {
         try await requireFixtureLibraryAccess()
         let fixture = try HLSNativeFixture()

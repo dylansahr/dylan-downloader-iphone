@@ -234,7 +234,7 @@ final class DownloadStore: ObservableObject {
             return
         }
         guard disk != nil else { notice = DownloaderError.storageUnavailable.localizedDescription; return }
-        var activeURLs = Set(items.lazy.filter { $0.status == .queued || $0.status == .downloading }.map { $0.candidate.url })
+        var activeSources = Set(items.lazy.filter { $0.status == .queued || $0.status == .downloading }.map { $0.candidate.id })
         var queued: [DownloadItem] = []
         var cookiesToStore: [HTTPCookie] = []
         for candidate in candidates {
@@ -253,7 +253,7 @@ final class DownloadStore: ObservableObject {
                 notice = "Clear some finished queue records before adding more. Clearing history keeps your downloaded files."
                 break
             }
-            guard activeURLs.insert(url).inserted else {
+            guard activeSources.insert(candidate.id).inserted else {
                 notice = "This link is already in the download queue."
                 continue
             }
@@ -262,8 +262,10 @@ final class DownloadStore: ObservableObject {
                                             quality: candidate.quality, animated: candidate.animated, previewURL: candidate.previewURL,
                                             isCover: candidate.isCover, byteCount: candidate.byteCount,
                                             pixivAnimation: candidate.pixivAnimation, youTubeTracks: candidate.youTubeTracks,
-                                            hlsVariantURL: candidate.hlsVariantURL, xPostDetails: candidate.xPostDetails)
-            let selectedCookies = candidate.pixivAnimation == nil && candidate.youTubeTracks == nil && !YouTubeDiscovery.isMobileFile(candidate)
+                                            hlsVariantURL: candidate.hlsVariantURL, xPostDetails: candidate.xPostDetails,
+                                            instagramPostMusic: candidate.isInstagramMusicVideo ? candidate.instagramPostMusic : nil)
+            let selectedCookies = candidate.pixivAnimation == nil && candidate.youTubeTracks == nil
+                && !candidate.isInstagramMusicVideo && !YouTubeDiscovery.isMobileFile(candidate)
                 ? DownloadPolicy.eligibleCookies(cookies, for: url) : []
             var item = DownloadItem(candidate: normalized, requiresBrowserSession: !selectedCookies.isEmpty)
             item.diagnostics = DownloadDiagnostics.Timeline()

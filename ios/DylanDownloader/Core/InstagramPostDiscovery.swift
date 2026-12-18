@@ -1,6 +1,13 @@
 import Foundation
 import CoreFoundation
 
+struct InstagramPostMusic: Codable, Hashable, Sendable {
+    let postID: String
+    let url: URL
+    let startMilliseconds: Int
+    let durationMilliseconds: Int?
+}
+
 /// Read exact Instagram attachment metadata. Generic sharing previews are excluded.
 /// URLs are selected as supplied: signed crop/resize parameters are not edited.
 enum InstagramPostDiscovery {
@@ -52,9 +59,12 @@ enum InstagramPostDiscovery {
     static func postID(for url: URL) -> String? {
         guard let p = pageParts(url) else { return nil }
         let parts = p.path.split(separator: "/")
-        guard parts.count == 2, parts[0] == "p", parts[1].count <= 100,
-              String(parts[1]).range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil else { return nil }
-        return String(parts[1])
+        if parts.count == 3,
+           parts[0].range(of: #"^[A-Za-z0-9._]{1,30}$"#, options: .regularExpression) == nil { return nil }
+        guard parts.count == 2 || parts.count == 3, parts[parts.count - 2] == "p",
+              let code = parts.last, code.count <= 100,
+              code.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil else { return nil }
+        return String(code)
     }
 
     static func mediaID(for url: URL) -> String? {
@@ -108,6 +118,15 @@ enum InstagramPostDiscovery {
     }
 
     static func candidates(in html: String, for pageURL: URL) -> [MediaCandidate] {
+        candidates(in: mediaNodes(inHTML: html, for: pageURL), for: pageURL)
+    }
+
+    static func music(in html: String, for pageURL: URL) -> InstagramPostMusic? {
+        guard let id = postID(for: pageURL) else { return nil }
+        return mediaNodes(inHTML: html, for: pageURL).lazy.compactMap { music(in: $0, postID: id) }.first
+    }
+
+    private static func mediaNodes(inHTML html: String, for pageURL: URL) -> [[String: Any]] {
         guard html.utf8.count <= DownloadPolicy.maximumHTMLBytes, AttachmentIdentity(url: pageURL) != nil,
               let regex = try? NSRegularExpression(pattern: #"(?is)<script\b[^>]*\btype\s*=\s*["']application/(?:ld\+)?json["'][^>]*>(.*?)</script\s*>"#) else { return [] }
         var nodes: [[String: Any]] = []
@@ -118,20 +137,24 @@ enum InstagramPostDiscovery {
                   let root = try? JSONSerialization.jsonObject(with: data) else { continue }
             nodes.append(contentsOf: mediaNodes(in: root, for: pageURL))
         }
-        return candidates(in: nodes, for: pageURL)
+        return nodes
     }
 
     static func mediaNodes(in root: Any, for pageURL: URL) -> [[String: Any]] {
         guard let identity = AttachmentIdentity(url: pageURL) else { return [] }
+        let photoPostID = postID(for: pageURL)
         var remaining = 50_000
         var nodes: [[String: Any]] = []
         func walk(_ value: Any, _ depth: Int) {
             guard remaining > 0, depth <= 60, nodes.count < 40 else { return }
             remaining -= 1
             if let node = value as? [String: Any] {
-                if identity.matches(node), containsMedia(node, identity: identity) {
-                    nodes.append(node)
-                    return
+                if identity.matches(node) {
+                    if containsMedia(node, identity: identity) {
+                        nodes.append(node)
+                        return
+                    }
+                    if let photoPostID, music(in: node, postID: photoPostID) != nil { nodes.append(node) }
                 }
                 for child in node.values { walk(child, depth + 1) }
             } else if let values = value as? [Any] {
@@ -146,6 +169,7 @@ enum InstagramPostDiscovery {
         guard let identity = AttachmentIdentity(url: pageURL) else { return [] }
         let isStory = story(for: pageURL) != nil
         let owned = nodes.prefix(40).filter(identity.matches)
+        let postMusic = postID(for: pageURL).flatMap { id in owned.lazy.compactMap { music(in: $0, postID: id) }.first }
         let storyHasVideo = isStory && owned.contains(where: declaresVideo)
         var output: [MediaCandidate] = [], seen = Set<String>()
         for node in owned {
@@ -193,7 +217,7 @@ enum InstagramPostDiscovery {
                     ? MediaQuality(width: best.width, height: best.height, frameRate: nil, bitrate: nil, origin: .reported) : nil
                 output.append(MediaCandidate(url: best.url, title: title, kind: video ? .video : .image,
                     sourcePageURL: pageURL, mimeType: video ? "video/mp4" : nil, quality: quality,
-                    previewURL: video ? nil : best.url))
+                    previewURL: video ? nil : best.url, instagramPostMusic: video ? nil : postMusic))
             }
         }
         return Array(output.prefix(20))
@@ -202,6 +226,56 @@ enum InstagramPostDiscovery {
     static func isCropped(_ url: URL) -> Bool {
         let stp = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "stp" }?.value ?? ""
         return url.path.range(of: #"/(?:c[0-9]|s[0-9]+x[0-9]+)"#, options: .regularExpression) != nil || stp.range(of: #"(?:^|_)c[0-9]|(?:^|_)s[0-9]+x[0-9]+"#, options: .regularExpression) != nil
+    }
+
+    private static func music(in node: [String: Any], postID: String) -> InstagramPostMusic? {
+        let containers = [node["music_metadata"] as? [String: Any], node, node["clips_metadata"] as? [String: Any]].compactMap { $0 }
+        // The post's start and overlap refer to the full progressive audio
+        // asset. Instagram's separate web preview can play a different excerpt.
+        if let info = containers.lazy.compactMap({ $0["music_info"] as? [String: Any] }).first {
+            let asset = info["music_asset_info"] as? [String: Any]
+            guard let timing = info["music_consumption_info"] as? [String: Any],
+                  timing["should_mute_audio"] as? Bool != true,
+                  let start = milliseconds(timing["audio_asset_start_time_in_ms"], in: 0...maximumMusicStart),
+                  let url = musicURL(asset?["progressive_download_url"]) else { return nil }
+            let duration = milliseconds(timing["overlap_duration_in_ms"], in: 1...maximumMusicDuration)
+            if timing["overlap_duration_in_ms"] is NSNumber, duration == nil { return nil }
+            return InstagramPostMusic(postID: postID, url: url, startMilliseconds: start, durationMilliseconds: duration)
+        }
+        if let original = containers.lazy.compactMap({ $0["original_sound_info"] as? [String: Any] }).first,
+           original["should_mute_audio"] as? Bool != true, let url = musicURL(original["progressive_download_url"]) {
+            return InstagramPostMusic(postID: postID, url: url, startMilliseconds: 0, durationMilliseconds: nil)
+        }
+        return nil
+    }
+
+    static let maximumMusicDuration = 90_000
+    private static let maximumMusicStart = 86_400_000
+
+    static func acceptsMusic(_ music: InstagramPostMusic, for photo: URL, on page: URL?) -> Bool {
+        page.flatMap(postID(for:)) == music.postID && musicURL(music.url.absoluteString) == music.url &&
+            completeMediaURL(photo.absoluteString) == photo && photo != music.url && !isCropped(photo) &&
+            (0...maximumMusicStart).contains(music.startMilliseconds) &&
+            (music.durationMilliseconds.map { (1...maximumMusicDuration).contains($0) } ?? true)
+    }
+
+    private static func milliseconds(_ raw: Any?, in range: ClosedRange<Int>) -> Int? {
+        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let value = Int(exactly: number.doubleValue), range.contains(value) else { return nil }
+        return value
+    }
+
+    private static func musicURL(_ raw: Any?) -> URL? {
+        guard let raw = raw as? String, let url = completeMediaURL(raw),
+              ["", "m4a", "mp4"].contains(url.pathExtension.lowercased()) else { return nil }
+        return url
+    }
+
+    static func completeMediaURL(_ raw: String) -> URL? {
+        guard let url = trustedURL(raw), url.fragment == nil,
+              !(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [])
+                .contains(where: { ["bytestart", "byteend", "range"].contains($0.name.lowercased()) }) else { return nil }
+        return url
     }
 
     private static func trustedURL(_ raw: String) -> URL? {

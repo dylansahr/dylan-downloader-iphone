@@ -21,7 +21,22 @@ extension MediaCandidate {
         return http.url == original
     }
     var canAssembleVideo: Bool { HLSDownloadPolicy.canDownload(self) || RedditPostDiscovery.canDownloadVideo(self) }
-    var needsMediaAssembly: Bool { pixivAnimation != nil || youTubeTracks != nil || canAssembleVideo }
+    var needsMediaAssembly: Bool { pixivAnimation != nil || youTubeTracks != nil || canAssembleVideo || isInstagramMusicVideo }
+    var isInstagramMusicVideo: Bool { kind == .video && instagramPostMusic != nil }
+    var canSaveWithInstagramMusic: Bool {
+        kind == .image && !isAnimation && isCover != true && instagramPostMusic.map {
+            InstagramPostDiscovery.acceptsMusic($0, for: url, on: sourcePageURL)
+        } == true
+    }
+    var instagramMusicVideo: MediaCandidate? {
+        guard canSaveWithInstagramMusic else { return nil }
+        var video = self
+        video.kind = .video
+        video.mimeType = "video/mp4"
+        video.title += " with music"
+        video.byteCount = nil
+        return video
+    }
     var isDownloadable: Bool { kind != .stream || canAssembleVideo }
     var isAnimation: Bool {
         animated == true || XPostDiscovery.isGIFVideoURL(url) ||

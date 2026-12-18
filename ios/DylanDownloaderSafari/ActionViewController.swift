@@ -20,7 +20,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private var savedCandidateIndices: Set<Int> = []
     private var batchIndices: [Int] = []
     private var batchActive = false
-    private enum BatchFormat: Equatable { case automatic, original, gif, both, postDetails }
+    private enum BatchFormat: Equatable { case automatic, original, gif, both, postDetails, instagramMusic }
     private var batchFormat: BatchFormat = .automatic
     private struct PrefetchedDownload: Sendable {
         let id: UUID
@@ -126,6 +126,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let gifButton = UIButton(type: .system)
     private let bothButton = UIButton(type: .system)
     private let postDetailsButton = UIButton(type: .system)
+    private let instagramMusicButton = UIButton(type: .system)
     private let gifSlot = UIView()
     private let bothSlot = UIView()
     private let batchButton = UIButton(type: .system)
@@ -227,7 +228,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 button.trailingAnchor.constraint(equalTo: slot.trailingAnchor)
             ])
         }
-        let mainRow = UIStackView(arrangedSubviews: [primary, postDetailsButton, gifSlot, bothSlot])
+        let mainRow = UIStackView(arrangedSubviews: [primary, postDetailsButton, instagramMusicButton, gifSlot, bothSlot])
         mainRow.axis = .vertical
         mainRow.distribution = .fill
         mainRow.spacing = 8
@@ -317,6 +318,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         postDetailsButton.accessibilityIdentifier = "SafariSaveWithPostDetails"
         postDetailsButton.accessibilityHint = "Saves a photo or video with its X post details. Keep this screen open while Kimiko creates it."
         postDetailsButton.addTarget(self, action: #selector(postDetailsTapped), for: .touchUpInside)
+        instagramMusicButton.configuration = gifConfiguration
+        instagramMusicButton.configuration?.title = "Save with Music"
+        instagramMusicButton.configuration?.image = UIImage(systemName: "music.note")
+        instagramMusicButton.accessibilityIdentifier = "SafariSaveWithMusic"
+        instagramMusicButton.accessibilityHint = "Creates a video from each selected photo and the Instagram soundtrack."
+        instagramMusicButton.addTarget(self, action: #selector(instagramMusicTapped), for: .touchUpInside)
         batchButton.configuration = gifConfiguration
         batchButton.configuration?.titleLineBreakMode = .byWordWrapping
         batchButton.configuration?.image = UIImage(systemName: "square.and.arrow.down.on.square")
@@ -902,7 +909,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         case .savingPhotos: messageLabel.text = "Saving to Photos" + batchProgress + "…"
         case .savedPhotos: messageLabel.text = savedCandidateIndices.count > 1
             ? "Saved \(savedCandidateIndices.count) items to Photos."
-            : batchFormat == .postDetails ? "Saved with post details to Photos." : "Saved to Photos."
+            : batchFormat == .postDetails ? "Saved with post details to Photos."
+            : batchFormat == .instagramMusic ? "Saved video with music to Photos." : "Saved to Photos."
         case .failed: messageLabel.text = "Couldn’t finish saving. Your original has not been replaced."
         case .empty where usesSiteSpecificLookup: messageLabel.text = message
         case .empty: messageLabel.text = sharedPostURL != nil
@@ -929,6 +937,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             gifButton.isEnabled = false
             bothButton.isEnabled = false
             postDetailsButton.isEnabled = false
+            instagramMusicButton.isEnabled = false
             closeButton.isEnabled = false
             isModalInPresentation = false
             return
@@ -966,6 +975,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         postDetailsButton.isHidden = !(choosing && !selected.isEmpty && selected.allSatisfy(\.canSaveWithXPostDetails)
             || stage == .ready && file != nil && selectedCandidate?.canSaveWithXPostDetails == true)
         postDetailsButton.isEnabled = !working
+        instagramMusicButton.isHidden = !(choosing && !selected.isEmpty && selected.allSatisfy(\.canSaveWithInstagramMusic))
+        instagramMusicButton.isEnabled = !working && !instagramMusicButton.isHidden
         let backgroundAvailable = choosing && usesSharedDownloadQueue
             && remaining.contains { index in
                 result.map { ShareDownloadInbox.supports($0.candidates[index]) } == true
@@ -998,7 +1009,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         extraActions.isHidden = readyGIF && lastSaveError == nil
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
             stage == .empty ? (sharedPostURL != nil ? "Open X in Kimiko" : sharedArtworkURL != nil ? "Open page in Kimiko" : "Check shared link again") : stage == .failed ? "Try download again" :
-            stage == .ready ? "Save original to Photos" : selected.count > 1 ? "Save selected to Photos" : (selected.first?.defaultSaveTitle ?? "Save to Photos")
+            stage == .ready ? (batchFormat == .instagramMusic ? "Save video to Photos" : "Save original to Photos")
+            : selected.count > 1 ? "Save selected to Photos" : (selected.first?.defaultSaveTitle ?? "Save to Photos")
         if stage == .choices && automaticGIFs {
             primary.configuration?.title = selected.count == 1 ? "Save GIF" : "Save GIFs"
         } else if stage == .ready && receivedLocalFileDirectory != nil && selectedCandidate?.kind == .image {
@@ -1136,7 +1148,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         if stage == .ready {
             if !originalVideoSavedForGIF {
                 if offersOriginalInsteadOfGIF { saveAsGIFToPhotos() }
-                else { batchFormat = .original; saveToPhotos() }
+                else {
+                    if batchFormat != .instagramMusic { batchFormat = .original }
+                    saveToPhotos()
+                }
             }
             return
         }
@@ -1181,6 +1196,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         } else {
             beginSelectedSave(.postDetails)
         }
+    }
+
+    @objc private func instagramMusicTapped() {
+        beginSelectedSave(.instagramMusic)
     }
 
     @objc private func toggleDetails() { showDetails.toggle(); updateControls() }
@@ -1273,7 +1292,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         if format == .gif, !candidates.allSatisfy({ $0.canSaveAsGIF }) { return }
         if format == .both, !candidates.allSatisfy({ $0.canConvertToGIF }) { return }
         if format == .postDetails, !candidates.allSatisfy(\.canSaveWithXPostDetails) { return }
-        discardPrefetchedDownloads(keeping: Set(indices))
+        if format == .instagramMusic, !candidates.allSatisfy(\.canSaveWithInstagramMusic) { return }
+        discardPrefetchedDownloads(keeping: format == .instagramMusic ? [] : Set(indices))
         batchIndices = indices
         batchActive = indices.count > 1
         batchFormat = format
@@ -1332,7 +1352,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         progressView.progress = 0
         progressLabel.text = "Starting…"
         let assemblesVideo = page.candidates[index].canAssembleVideo || page.candidates[index].youTubeTracks != nil
-        show(.downloading, message: page.candidates[index].pixivAnimation != nil
+        show(.downloading, message: batchFormat == .instagramMusic
+             ? "Downloading the Instagram photo and music. Keep this screen open until the video is saved."
+             : page.candidates[index].pixivAnimation != nil
              ? "Downloading the animation frames and creating a GIF. Keep this screen open until it is ready to save."
              : assemblesVideo
              ? "Downloading and assembling the video without reducing its quality. Keep this screen open until it is ready to save."
@@ -1342,7 +1364,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             if let result = photo.result { completed(result, operationID: operationID) }
         } else {
             do {
-                let download = try makeDownload(page.candidates[index], at: index, id: operationID)
+                var candidate = page.candidates[index]
+                if batchFormat == .instagramMusic {
+                    guard let video = candidate.instagramMusicVideo else { throw InstagramMusicExport.Failure.unavailable }
+                    candidate = video
+                }
+                let download = try makeDownload(candidate, at: index, id: operationID)
                 transfer = download
                 download.start()
             } catch {
@@ -1394,7 +1421,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             return kind == .image && !candidate.isAnimation && candidate.pixivAnimation == nil
                 || kind == .video && MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream
         }
-        guard batchActive, canPrefetch(page.candidates[index]) else { return }
+        guard batchActive, batchFormat != .instagramMusic, canPrefetch(page.candidates[index]) else { return }
         // Video-only batches can fill the transfer slots. Keep just one
         // ahead while the ordered save pipeline runs the GIF encoder.
         let needsConversion = batchFormat == .gif || batchFormat == .both || (batchFormat == .automatic
@@ -1441,7 +1468,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             progressLabel.text = saved.url.lastPathComponent + " · " + ByteCountFormatter.string(fromByteCount: saved.byteCount, countStyle: .file)
             let supportsPhotos = PhotoLibrarySaver.canSave(saved.url)
             show(.ready, message: supportsPhotos
-                 ? (selectedCandidate?.pixivAnimation != nil ? "Animated GIF created and ready for Photos." : "Ready for Photos. Videos can be saved as video or converted to animated GIF.")
+                 ? (batchFormat == .instagramMusic ? "Video with music ready for Photos." :
+                    selectedCandidate?.pixivAnimation != nil ? "Animated GIF created and ready for Photos." : "Ready for Photos. Videos can be saved as video or converted to animated GIF.")
                  : "Photos cannot import this format. No copy was written to Files.",
                  error: supportsPhotos ? nil : PhotoLibrarySaveError.unsupportedFormat.localizedDescription)
             var shouldSave = saveToPhotosWhenReady && supportsPhotos
@@ -1469,7 +1497,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         guard stage == .ready, !hasSavedToPhotos, photoSave == nil,
               let file, FileManager.default.fileExists(atPath: file.url.path) else { return }
         lastSaveError = nil
-        show(.savingPhotos, message: selectedCandidate?.pixivAnimation != nil ? "Saving the animated GIF to Photos…" : "Saving the original file to Photos…")
+        show(.savingPhotos, message: batchFormat == .instagramMusic ? "Saving the video with music to Photos…" :
+             selectedCandidate?.pixivAnimation != nil ? "Saving the animated GIF to Photos…" : "Saving the original file to Photos…")
         photoSave = Task { @MainActor [weak self] in
             do {
                 if self?.selectedCandidate?.pixivAnimation != nil || (self?.batchFormat == .gif && self?.selectedCandidate?.isOriginalGIF == true) {

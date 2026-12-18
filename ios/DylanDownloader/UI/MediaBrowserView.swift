@@ -345,6 +345,12 @@ private struct BrowserMediaResults: View {
                                 .disabled(isAdding)
                                 .accessibilityHint("Creates a photo or video with the X post details when Kimiko is open.")
                         }
+                        if !selected.isEmpty, selected.allSatisfy(\.canSaveWithInstagramMusic) {
+                            Button("Save with Music") { addSelected(includeInstagramMusic: true) }
+                                .buttonStyle(DDSecondaryButtonStyle())
+                                .disabled(isAdding)
+                                .accessibilityHint("Creates a video from each selected photo and the Instagram soundtrack.")
+                        }
                         if selected.count == 1, selected.first?.canConvertToGIF == true {
                             Button("Save as animated GIF") { addSelected(asGIF: true) }
                                 .buttonStyle(DDSecondaryButtonStyle())
@@ -396,13 +402,14 @@ private struct BrowserMediaResults: View {
         if let first = model.candidates.first(where: { $0.isDownloadable }) { selectedIDs = [first.id] }
     }
 
-    private func addSelected(asGIF: Bool = false, includeXPostDetails: Bool = false) {
+    private func addSelected(asGIF: Bool = false, includeXPostDetails: Bool = false, includeInstagramMusic: Bool = false) {
         guard !isAdding else { return }
-        let chosen = selected
+        let chosen = includeInstagramMusic ? selected.compactMap(\.instagramMusicVideo) : selected
+        guard !chosen.isEmpty else { return }
         isAdding = true
         Task { @MainActor in
             for candidate in chosen {
-                let cookies = await model.cookies(for: candidate.url)
+                let cookies = candidate.isInstagramMusicVideo ? [] : await model.cookies(for: candidate.url)
                 downloads.enqueue(candidate, cookies: cookies, asGIF: asGIF, includeXPostDetails: includeXPostDetails)
             }
             isAdding = false
