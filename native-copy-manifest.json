@@ -126,7 +126,7 @@
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "4f6648de8edd3f5973c3c821c40a65e6bc34193bf3ed27eef2f590986fbb4dd1",
     "RuntimeTests/XPageScannerTests.swift": "7fa36b21a7680059fc563a852adf6a85e814c948aa705c6dc9aba299a30788b1",
-    "SOURCE-SHA256SUMS.txt": "1b41e7405b34bb61e2d337c9bffb15c29cd9e84b00ba1bc4fa560a7237e4a079",
+    "SOURCE-SHA256SUMS.txt": "6510e3943be40ac07bca2cfd394fa908937de5ef87c45437e87a55edb86f3984",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "7e61ae278976db1175415877132ca8c98fdd4319c86c239580a10ffd4ce039d4",
     "Tests/ExperienceTests.swift": "0972fd5baa4b03f102248959ac0c08daba3fc97bb04362ee2c8b8bc7c33ac2ed",
@@ -155,12 +155,12 @@
     "scripts/inspect_ipa.py": "3db945c2b925d3df7dcfb74d41cc7ed213b90631350d5750207958ff2016ca85",
     "scripts/prepare-audio-codecs.sh": "43ddc6565a23a65d3d672b2357429b9e1768828780faf39e8bfc600586190b45",
     "scripts/render_icon_previews.py": "8be5e046c3b215ffc92bf9eedab0c2b745b3f9c5f5aa3bc8a56f7bd3572234d3",
-    "scripts/source_manifest.py": "ff5a224829f0fd11046c07165611a0555485df00c1d4004413659a00345f9e6d",
+    "scripts/source_manifest.py": "4e7add546e01f2df89c424f12b3898e325c75348ce13b380dc57a846c0952e0e",
     "scripts/test-browser-runtime.sh": "6cb1b183a101e2150eb31b56bc5f0ca355ef0f1e48d6c48a86cd31434f8d711d",
     "scripts/validate_project.py": "52389c3879cd5c1f7441bc4c62a64f43adc9dc31a9f91f038945457349b3a92c",
     "scripts/verify.sh": "1a7fe0937ae144dcc33a2db4ee682c05c89904cdcccaf6294b3a33091aa611a3",
     "scripts/verify_photos_permission.py": "8244663f3f5c4860041a16c821a089820b7d8b85ffbb3911a5c60916c5e753f7",
     "scripts/write_build_record.py": "0db2514ff34d6b341d87db10a73d764c8f1fefb2b39b3e67d17b06970adb71d8"
   },
-  "sourceTreeSHA256": "05a2a21dc2d3bdc1fd61471142513c9239b577c30ed8efda417fec02ff57e6a9"
+  "sourceTreeSHA256": "9609aa557699ac234ab5ef930e8f686d043b4375ddae5cc9a98a339b1cb0ed2b"
 }
