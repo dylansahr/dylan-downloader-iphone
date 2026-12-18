@@ -16,7 +16,7 @@ CAPTURE_PREFIX = APP_PREFIX + "PlugIns/KimikoCapture.appex/"
 CODEC_PREFIX = APP_PREFIX + "Frameworks/KimikoAudioCodecs.framework/"
 SHARE_GROUP = {"com.apple.security.application-groups": ["group.app.dylan.downloader.share-downloads"]}
 VERSION = "0.1.51"
-BUILD = "67"
+BUILD = "68"
 
 
 def require(condition, message):

@@ -75,13 +75,20 @@ enum XPostExport {
         guard bounds.width.isFinite, bounds.height.isFinite, bounds.minX.isFinite, bounds.minY.isFinite,
               bounds.width > 0, bounds.height > 0, duration.isNumeric, duration > .zero else { throw Failure.invalidVideo }
         let card = Card(details: details, mediaSize: bounds.size, avatar: avatar, quotedPreview: quotedPreview)
-        guard let overlay = card.image(photo: nil).cgImage else { throw Failure.encode }
-        let scale = min(card.media.width / bounds.width, card.media.height / bounds.height)
+        // A smaller canvas saves encoding work when the selected video still fits at its source resolution.
+        let compactScale: CGFloat = 720 / Card.width
+        let canUseCompactCanvas = card.media.width * compactScale >= bounds.width
+            && card.media.height * compactScale >= bounds.height
+        let layoutScale = canUseCompactCanvas ? compactScale : 1
+        let renderSize = card.canvasSize(at: layoutScale)
+        let media = card.media.applying(CGAffineTransform(scaleX: layoutScale, y: layoutScale))
+        guard let overlay = card.image(photo: nil, layoutScale: layoutScale).cgImage else { throw Failure.encode }
+        let scale = min(media.width / bounds.width, media.height / bounds.height)
         let placement = transform
             .concatenating(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-            .concatenating(CGAffineTransform(translationX: card.media.midX - bounds.width * scale / 2,
-                                             y: card.media.midY - bounds.height * scale / 2))
+            .concatenating(CGAffineTransform(translationX: media.midX - bounds.width * scale / 2,
+                                             y: media.midY - bounds.height * scale / 2))
         let videoInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
         videoInstruction.setTransform(placement, at: .zero)
         let cardTrackID = try await asset.findUnusedTrackID()
@@ -92,12 +99,12 @@ enum XPostExport {
         instruction.layerInstructions = [cardInstruction, videoInstruction]
 
         let cardLayer = CALayer()
-        cardLayer.frame = CGRect(origin: .zero, size: card.size)
+        cardLayer.frame = CGRect(origin: .zero, size: renderSize)
         cardLayer.contents = overlay
         let composition = AVMutableVideoComposition()
         // Composite the card as an input track to avoid the simulator crash in post-processing.
         composition.animationTool = AVVideoCompositionCoreAnimationTool(additionalLayer: cardLayer, asTrackID: cardTrackID)
-        composition.renderSize = card.size
+        composition.renderSize = renderSize
         let nominalRate = try await video.load(.nominalFrameRate)
         let rate = nominalRate.isFinite && nominalRate > 0 ? min(max(nominalRate, 1), 60) : 30
         composition.frameDuration = CMTime(seconds: 1 / Double(rate), preferredTimescale: 60_000)
@@ -109,7 +116,7 @@ enum XPostExport {
         session.outputURL = output
         session.outputFileType = .mp4
         session.videoComposition = composition
-        await diagnostic("Encoding the video with post details")
+        await diagnostic("Encoding the video with post details (\(Int(renderSize.width))×\(Int(renderSize.height)))")
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -121,7 +128,7 @@ enum XPostExport {
         await diagnostic("Verifying the exported video and audio")
         let written = AVURLAsset(url: output)
         guard let writtenVideo = try await written.loadTracks(withMediaType: .video).first,
-              try await writtenVideo.load(.naturalSize) == card.size else { throw Failure.encode }
+              try await writtenVideo.load(.naturalSize) == renderSize else { throw Failure.encode }
         let sourceAudio = try await asset.loadTracks(withMediaType: .audio)
         if !sourceAudio.isEmpty, try await written.loadTracks(withMediaType: .audio).isEmpty { throw Failure.encode }
     }
@@ -215,16 +222,22 @@ enum XPostExport {
             size = CGSize(width: Self.width, height: ceil((media.maxY + quoteSpace + Self.footerHeight) / 2) * 2)
         }
 
-        func image(photo: CGImage?) -> UIImage {
+        func canvasSize(at scale: CGFloat) -> CGSize {
+            CGSize(width: (size.width * scale).rounded(), height: ceil(size.height * scale / 2) * 2)
+        }
+
+        func image(photo: CGImage?, layoutScale: CGFloat = 1) -> UIImage {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.opaque = photo != nil
             format.preferredRange = .standard
             let inset = Self.inset
-            return UIGraphicsImageRenderer(size: size, format: format).image { drawing in
+            let canvas = canvasSize(at: layoutScale)
+            return UIGraphicsImageRenderer(size: canvas, format: format).image { drawing in
                 let ctx = drawing.cgContext
                 paper.setFill()
-                ctx.fill(CGRect(origin: .zero, size: size))
+                ctx.fill(CGRect(origin: .zero, size: canvas))
+                ctx.scaleBy(x: layoutScale, y: layoutScale)
                 accent.setFill()
                 ctx.fill(CGRect(x: inset, y: 34, width: 49, height: 6))
                 label("From X", at: CGRect(x: 110, y: 24, width: 260, height: 33), size: 26, weight: .semibold, color: accent)

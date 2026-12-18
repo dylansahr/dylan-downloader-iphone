@@ -375,14 +375,15 @@ enum XPostDiscovery {
     }
 
     private static func fxEmbedMedia(_ media: [String: Any]) throws -> [[String: Any]] {
-        if let combined = media["all"] {
-            guard let items = combined as? [[String: Any]] else { throw FxEmbedLookupError.unavailable }
+        func list(_ key: String) throws -> [[String: Any]] {
+            guard let value = media[key], !(value is NSNull) else { return [] }
+            guard let items = value as? [[String: Any]] else { throw FxEmbedLookupError.unavailable }
             return items
         }
-        guard let photos = (media["photos"] ?? [] as [[String: Any]]) as? [[String: Any]],
-              let videos = (media["videos"] ?? [] as [[String: Any]]) as? [[String: Any]] else {
-            throw FxEmbedLookupError.unavailable
-        }
+        let combined = try list("all")
+        if !combined.isEmpty { return combined }
+        let photos = try list("photos")
+        let videos = try list("videos")
         return photos + videos
     }
 

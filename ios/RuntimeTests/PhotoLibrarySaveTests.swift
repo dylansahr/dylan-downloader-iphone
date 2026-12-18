@@ -195,8 +195,8 @@ final class PhotoLibrarySaveTests: XCTestCase {
             let (asset, resource, bytes) = try await readOriginal(id, type: input.kind == .image ? .photo : .video, directory: fixture.directory)
             XCTAssertTrue(resource.originalFilename.hasPrefix("Kimiko-X-123456789"))
             XCTAssertNotEqual(bytes, input.bytes)
-            XCTAssertEqual(asset.pixelWidth, 1_080)
-            XCTAssertGreaterThan(asset.pixelHeight, 750)
+            XCTAssertEqual(asset.pixelWidth, input.kind == .image ? 1_080 : 720)
+            XCTAssertGreaterThan(asset.pixelHeight, input.kind == .image ? 750 : 540)
             XCTAssertGreaterThanOrEqual(try XCTUnwrap(asset.creationDate), started.addingTimeInterval(-1))
             if input.kind == .image {
                 XCTAssertTrue(bytes.starts(with: [0x89, 0x50, 0x4e, 0x47]))
@@ -209,7 +209,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
                 XCTAssertEqual(asset.duration, 2, accuracy: 0.14)
                 let generator = AVAssetImageGenerator(asset: exported)
                 let frame = try await generator.image(at: CMTime(value: 1, timescale: 2)).image
-                XCTAssertEqual(frame.width, 1_080)
+                XCTAssertEqual(frame.width, 720)
                 XCTAssertEqual(frame.height, asset.pixelHeight)
             }
         }

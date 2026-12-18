@@ -32,6 +32,20 @@ final class ExperienceTests: XCTestCase {
         XCTAssertTrue(report.contains("1250 ms spent in this step"))
         XCTAssertFalse(report.contains("PRIVATE"))
         XCTAssertFalse(report.contains("Finished Share"))
+
+        let next = UUID()
+        writer.append(.init(date: start.addingTimeInterval(3), source: .share, kind: .openedShare,
+                            message: "Share request opened", operation: nil, shareRequest: next, elapsedMilliseconds: nil))
+        writer.append(.init(date: start.addingTimeInterval(4), source: .share, kind: .stage,
+                            message: "savedPhotos", operation: nil, shareRequest: next, elapsedMilliseconds: nil))
+        writer.append(.init(date: start.addingTimeInterval(5), source: .share, kind: .finishedShare,
+                            message: "Requested a normal return to the sharing app", operation: nil, shareRequest: next, elapsedMilliseconds: nil))
+        let updatedReport = reader.report()
+        XCTAssertTrue(updatedReport.contains("Latest Share request: Saved to Photos"))
+        XCTAssertTrue(updatedReport.contains("Earlier error: NSURLErrorDomain -1001"))
+        XCTAssertTrue(updatedReport.split(separator: "\n").contains { line in
+            line.hasPrefix("Earlier error:") && line.contains("Share \(request.uuidString.prefix(8))")
+        })
     }
 
     func testClearingDiagnosticsRemovesAppAndShareHistoryAndAllowsNewEvents() throws {

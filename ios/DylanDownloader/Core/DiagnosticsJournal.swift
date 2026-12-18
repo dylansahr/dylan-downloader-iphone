@@ -165,13 +165,19 @@ final class DiagnosticsJournal: @unchecked Sendable {
             includesShare ? "Recording app and Share activity" : "Recording app activity in local storage",
             "Recent events: \(entries.count)"
         ]
-        if let latestShare = entries.last(where: { $0.kind == .openedShare }),
-           let request = latestShare.shareRequest,
-           let last = entries.last(where: { $0.shareRequest == request }) {
-            lines.append("Latest Share request: \(last.message)")
+        let latestShare = entries.last(where: { $0.kind == .openedShare })
+        if let request = latestShare?.shareRequest {
+            let shareEvents = entries.filter { $0.shareRequest == request }
+            if let last = shareEvents.last {
+                let outcome = shareEvents.last { $0.kind == .stage && ($0.message == "savedPhotos" || $0.message.hasSuffix(" failed")) }
+                let saved = last.kind == .finishedShare && outcome?.message == "savedPhotos"
+                lines.append("Latest Share request: " + (saved ? "Saved to Photos" : last.message))
+            }
         }
         if let failure = entries.last(where: { $0.kind == .failure }) {
-            lines.append("Latest error: \(failure.message)")
+            let label = latestShare.map { failure.date < $0.date } == true ? "Earlier error" : "Latest error"
+            let request = failure.shareRequest.map { " · Share \($0.uuidString.prefix(8))" } ?? ""
+            lines.append("\(label): \(failure.message) · \(formatter.string(from: failure.date))\(request)")
         }
         if let systemEvent = entries.last(where: { $0.kind == .system }) {
             lines.append("Latest iOS event: \(systemEvent.message)")

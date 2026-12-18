@@ -606,6 +606,15 @@ final class PublicFallbackAndFacebookTests: XCTestCase {
         XCTAssertEqual(found.map { $0.url.absoluteString }, [photo, mp4])
         XCTAssertTrue(found.allSatisfy { $0.sourcePageURL == post })
 
+        var media = try XCTUnwrap(status["media"] as? [String: Any])
+        let emptyLists: [Any] = [[] as [[String: Any]], NSNull()]
+        for empty in emptyLists {
+            media["all"] = empty
+            status["media"] = media
+            root["status"] = status
+            XCTAssertEqual(try XPostDiscovery.fxEmbedCandidates(in: data(root), for: post), found)
+        }
+
         root["code"] = 403
         XCTAssertThrowsError(try XPostDiscovery.fxEmbedCandidates(in: data(root), for: post)) { error in
             let response = error as NSError
