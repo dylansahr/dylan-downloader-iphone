@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kimiko Video Helper",
-  "version": "0.1.52",
+  "version": "0.1.71",
   "description": "Finds X playback streams for Save with Kimiko. Enable on X, reload the post, play its video and share the page to Kimiko.",
   "host_permissions": [
     "https://x.com/*",
