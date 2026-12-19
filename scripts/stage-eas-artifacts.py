@@ -13,8 +13,6 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 NATIVE = ROOT / "ios"
-IPA_NAME = "KimikosDownloader-0.1.51-unsigned.ipa"
-EVIDENCE_NAME = "KimikosDownloader-0.1.51-verification.zip"
 EXCLUDED = {".git", ".github", ".build", "build", "dist", "node_modules",
             "__pycache__", ".cache", ".swiftpm", ".DS_Store"}
 
@@ -35,9 +33,7 @@ def regular_file(path):
 
 def check_native_copy():
     manifest = json.loads(regular_file(ROOT / "native-copy-manifest.json").read_text())
-    if (manifest.get("schemaVersion") != 1 or manifest.get("nativeVersion") != "0.1.51"
-            or manifest.get("nativeBuild") != "69"
-            or set(manifest.get("excludedNames", [])) != EXCLUDED):
+    if manifest.get("schemaVersion") != 1 or set(manifest.get("excludedNames", [])) != EXCLUDED:
         raise ValueError("Invalid native copy manifest.")
     if NATIVE.is_symlink() or not NATIVE.is_dir():
         raise ValueError("The native project directory is missing or symbolic.")
@@ -56,6 +52,10 @@ def check_native_copy():
     if (current != manifest.get("filesSHA256") or len(current) != manifest.get("copiedFileCount")
             or tree_digest != manifest.get("sourceTreeSHA256")):
         raise ValueError("The native files differ from the reviewed prepared-input hashes.")
+    sys.path.insert(0, str(NATIVE / "scripts"))
+    from generate_project import BUILD, VERSION
+    if (manifest.get("nativeVersion"), manifest.get("nativeBuild")) != (VERSION, BUILD):
+        raise ValueError("The native copy manifest version does not match the project.")
     return manifest
 
 
@@ -83,28 +83,30 @@ def add_zip_file(archive, path, name):
 
 def stage():
     copy_manifest = check_native_copy()
+    version, build = copy_manifest["nativeVersion"], copy_manifest["nativeBuild"]
+    ipa_name = f"KimikosDownloader-{version}-unsigned.ipa"
+    evidence_name = f"KimikosDownloader-{version}-verification.zip"
     destination = ROOT / "eas-artifacts"
     if destination.exists() or destination.is_symlink():
         raise ValueError("Artifact staging already exists; refusing to replace it.")
-    releases = sorted((NATIVE / "dist").glob("KimikosDownloader-0.1.51-local-*"))
+    releases = sorted((NATIVE / "dist").glob(f"KimikosDownloader-{version}-local-*"))
     if len(releases) != 1 or releases[0].is_symlink() or not releases[0].is_dir():
         raise ValueError("Exactly one completed native release from this fresh build is required.")
     release = releases[0]
-    ipa = regular_file(release / IPA_NAME)
+    ipa = regular_file(release / ipa_name)
     record = json.loads(regular_file(release / "build-record.json").read_text())
     manifest_path = regular_file(release / "source-manifest.json")
     checksums = regular_file(release / "SHA256SUMS")
     ipa_digest = digest(ipa)
-    if (record.get("version") != "0.1.51" or record.get("build") != "69"
+    if (record.get("version") != version or record.get("build") != build
             or record.get("signed") is not False or record.get("signing") != "ad-hoc-app-group"
-            or record.get("artifact") != IPA_NAME
+            or record.get("artifact") != ipa_name
             or record.get("sha256") != ipa_digest
-            or checksums.read_text() != ipa_digest + "  " + IPA_NAME + "\n"):
+            or checksums.read_text() != ipa_digest + "  " + ipa_name + "\n"):
         raise ValueError("The completed IPA does not match its unsigned native release record.")
 
     # Reuse the native gate's strict evidence parser. No external success flag
     # or merely present JSON file substitutes for executed tests and reports.
-    sys.path.insert(0, str(NATIVE / "scripts"))
     import source_manifest
     import write_build_record
     native_manifest = source_manifest.verify_manifest(manifest_path, NATIVE)
@@ -132,10 +134,10 @@ def stage():
 
     staged = Path(tempfile.mkdtemp(prefix=".eas-stage-", dir=ROOT))
     try:
-        shutil.copyfile(ipa, staged / IPA_NAME)
-        if digest(staged / IPA_NAME) != ipa_digest:
+        shutil.copyfile(ipa, staged / ipa_name)
+        if digest(staged / ipa_name) != ipa_digest:
             raise ValueError("IPA changed during artifact staging.")
-        with zipfile.ZipFile(staged / EVIDENCE_NAME, "w", compression=zipfile.ZIP_DEFLATED,
+        with zipfile.ZipFile(staged / evidence_name, "w", compression=zipfile.ZIP_DEFLATED,
                              compresslevel=6, allowZip64=True) as archive:
             for name in ("build-record.json", "source-manifest.json", "SHA256SUMS"):
                 add_zip_file(archive, release / name, name)
@@ -152,10 +154,11 @@ def stage():
                 for name in sorted(filenames):
                     path = directory / name
                     add_zip_file(archive, path, "run/" + path.relative_to(run).as_posix())
-        with zipfile.ZipFile(staged / EVIDENCE_NAME) as archive:
+        with zipfile.ZipFile(staged / evidence_name) as archive:
             if archive.testzip() is not None:
                 raise ValueError("Verification archive failed its CRC check.")
-        check_native_copy()
+        if check_native_copy() != copy_manifest:
+            raise ValueError("The native copy manifest changed during artifact staging.")
         if destination.exists() or destination.is_symlink():
             raise ValueError("Artifact staging appeared during this run; refusing to replace it.")
         os.rename(staged, destination)
@@ -165,7 +168,7 @@ def stage():
     print(json.dumps({"status": "staged-after-full-native-gate", "ipaSHA256": ipa_digest,
                       "nativeFilesVerified": copy_manifest["copiedFileCount"],
                       "portableTests": portable_tests["executed"], "nativeTests": native_tests["executed"],
-                      "artifacts": [IPA_NAME, EVIDENCE_NAME]}, sort_keys=True))
+                      "artifacts": [ipa_name, evidence_name]}, sort_keys=True))
 
 
 def main():

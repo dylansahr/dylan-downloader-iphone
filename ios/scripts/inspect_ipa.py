@@ -9,14 +9,14 @@ import struct
 import sys
 import zipfile
 
+from generate_project import BUILD, VERSION
+
 ROOT = Path(__file__).resolve().parent.parent
 APP_PREFIX = "Payload/DylanDownloader.app/"
 EXTENSION_PREFIX = APP_PREFIX + "PlugIns/DylanDownloaderSafari.appex/"
 CAPTURE_PREFIX = APP_PREFIX + "PlugIns/KimikoCapture.appex/"
 CODEC_PREFIX = APP_PREFIX + "Frameworks/KimikoAudioCodecs.framework/"
 SHARE_GROUP = {"com.apple.security.application-groups": ["group.app.dylan.downloader.share-downloads"]}
-VERSION = "0.1.51"
-BUILD = "69"
 
 
 def require(condition, message):

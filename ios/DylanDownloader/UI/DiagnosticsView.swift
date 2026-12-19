@@ -27,7 +27,13 @@ struct DiagnosticsView: View {
     @State private var clearFailed = false
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Diagnostics")
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal)
+                .padding(.top, 8)
+
             Button(role: .destructive) {
                 Task { await refresh(clearingHistory: true) }
             } label: {
@@ -35,6 +41,7 @@ struct DiagnosticsView: View {
             }
             .buttonStyle(.bordered)
             .disabled(isUpdating || report.isEmpty)
+            .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
 
             ScrollView {
@@ -46,7 +53,7 @@ struct DiagnosticsView: View {
                     .accessibilityIdentifier("KimikoDiagnosticsReport")
             }
         }
-        .navigationTitle("Diagnostics")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }

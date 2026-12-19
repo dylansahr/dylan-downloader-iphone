@@ -20,12 +20,13 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "DylanDownloader"
 EXTENSION = ROOT / "DylanDownloaderSafari"
 PROJECT = ROOT / "DylanDownloader.xcodeproj"
-VERSION = "0.1.51"
-BUILD = "69"
+VERSION = "0.1.52"
+BUILD = "70"
 SHARED_SCRIPT = "DylanDownloader/Resources/SafariMedia.js"
 CAPTURE_SCRIPT = "KimikoCapture/Resources/KimikoCapture.js"
+CAPTURE_MANIFEST = "KimikoCapture/Resources/manifest.json"
 CAPTURE_SOURCES = ["KimikoCapture/SafariWebExtensionHandler.swift"]
-CAPTURE_RESOURCES = [CAPTURE_SCRIPT, "KimikoCapture/Resources/manifest.json", "KimikoCapture/Resources/popup.html", "DylanDownloader/PrivacyInfo.xcprivacy"]
+CAPTURE_RESOURCES = [CAPTURE_SCRIPT, CAPTURE_MANIFEST, "KimikoCapture/Resources/popup.html", "DylanDownloader/PrivacyInfo.xcprivacy"]
 RUNTIME_SUPPORT_SOURCES = ["RuntimeSupport/PhotosPermissionFixture.swift"]
 PERMISSION_UI_SOURCES = ["PermissionUITests/PhotosPermissionUITests.swift"]
 AUDIO_FRAMEWORK = "build/audio-codecs/KimikoAudioCodecs.xcframework"
@@ -482,10 +483,15 @@ def permission_ui_scheme_contents(target):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Fail if generated files are missing or stale; write nothing.")
+    parser.add_argument("--version", action="version", version=VERSION, help="Print the app release version.")
     args = parser.parse_args()
     try:
         contents, sources, target = project_contents()
+        capture_path = ROOT / CAPTURE_MANIFEST
+        capture = json.loads(capture_path.read_text(encoding="utf-8"))
+        capture["version"] = VERSION
         files = {
+            capture_path: json.dumps(capture, indent=2, ensure_ascii=False) + "\n",
             PROJECT / "project.pbxproj": contents,
             PROJECT / "xcshareddata/xcschemes/DylanDownloader.xcscheme": scheme_contents(target),
             PROJECT / "xcshareddata/xcschemes/BrowserRuntimeTests.xcscheme": runtime_scheme_contents(target),

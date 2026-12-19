@@ -13,6 +13,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 command -v python3 >/dev/null || { printf '%s\n' 'Python 3 is required.' >&2; exit 1; }
+version="$(python3 scripts/generate_project.py --version)"
 xcrun --find swift >/dev/null
 xcrun --sdk iphoneos --show-sdk-path >/dev/null
 xcrun --sdk iphonesimulator --show-sdk-path >/dev/null
@@ -90,7 +91,7 @@ entitlements="$project_root/DylanDownloader/ShareDownloads.entitlements"
   --entitlements "$entitlements" "$payload"
 /usr/bin/codesign --verify --deep --strict "$payload"
 
-ipa_name='KimikosDownloader-0.1.51-unsigned.ipa'
+ipa_name="KimikosDownloader-$version-unsigned.ipa"
 COPYFILE_DISABLE=1 /usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$run_dir/Payload" "$package_dir/$ipa_name"
 python3 scripts/inspect_ipa.py "$package_dir/$ipa_name"
 python3 scripts/write_build_record.py "$package_dir/$ipa_name" --run-directory "$run_dir"
@@ -99,7 +100,7 @@ python3 scripts/source_manifest.py check "$manifest"
 # Rename a complete directory on the same filesystem. A failed record or
 # checksum check leaves its staged files in the diagnostic directory, not dist.
 run_token="${run_dir##*.}"
-release_dir="$project_root/dist/KimikosDownloader-0.1.51-local-$(date -u +%Y%m%dT%H%M%SZ)-$run_token"
+release_dir="$project_root/dist/KimikosDownloader-$version-local-$(date -u +%Y%m%dT%H%M%SZ)-$run_token"
 python3 - "$package_dir" "$release_dir" <<'PY'
 import os
 from pathlib import Path

@@ -59,9 +59,12 @@ jobs:
           if not phones:
               raise SystemExit('The installed runtime has no compatible iPhone device type.')
           phone = next((item for item in phones if item['name'] == 'iPhone 16'), phones[-1])
+          app_version = subprocess.check_output(
+              ['python3', 'ios/scripts/generate_project.py', '--version'], text=True).strip()
           with Path(os.environ['GITHUB_ENV']).open('a') as environment:
               environment.write('DYLAN_SIMULATOR_RUNTIME_VERSION=' + runtime['version'] + '\n')
               environment.write('DYLAN_SIMULATOR_DEVICE_NAME=' + phone['name'] + '\n')
+              environment.write('KIMIKO_VERSION=' + app_version + '\n')
           print('Selected simulator:', runtime['version'], phone['name'])
           PY
       - name: Compile app and extensions and run the complete native gate
@@ -70,10 +73,10 @@ jobs:
       - name: Upload verified unsigned IPA and build evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: KimikosDownloader-0.1.51-verified-unsigned
+          name: KimikosDownloader-${{ env.KIMIKO_VERSION }}-verified-unsigned
           path: |
-            eas-artifacts/KimikosDownloader-0.1.51-unsigned.ipa
-            eas-artifacts/KimikosDownloader-0.1.51-verification.zip
+            eas-artifacts/KimikosDownloader-${{ env.KIMIKO_VERSION }}-unsigned.ipa
+            eas-artifacts/KimikosDownloader-${{ env.KIMIKO_VERSION }}-verification.zip
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -81,7 +84,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: KimikosDownloader-0.1.51-build-log
+          name: KimikosDownloader-build-log
           path: eas-build.log
           if-no-files-found: ignore
           retention-days: 3

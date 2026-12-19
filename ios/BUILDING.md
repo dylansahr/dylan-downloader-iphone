@@ -1,4 +1,4 @@
-# Building Kimiko’s Downloader 0.1.51
+# Building Kimiko’s Downloader
 
 ## Requirements
 
@@ -20,8 +20,8 @@ All required tests must execute with no failures or skips. Native report fields,
 
 Successful outputs:
 
-- `eas-artifacts/KimikosDownloader-0.1.51-unsigned.ipa`
-- `eas-artifacts/KimikosDownloader-0.1.51-verification.zip`
+- `eas-artifacts/KimikosDownloader-<version>-unsigned.ipa`
+- `eas-artifacts/KimikosDownloader-<version>-verification.zip`
 
 The IPA has an ad-hoc signature that declares the shared download container for the app and the Share extension. Install or update through AltStore to provision that container and sign for the device. Retain both embedded extensions. Verify the Share sheet’s background transfer and Photos import on a physical phone after installation.
 
@@ -34,4 +34,4 @@ python3 scripts/stage-eas-artifacts.py --check-source
 node --check ios/DylanDownloader/Resources/SafariMedia.js
 ```
 
-These checks can run without Xcode and do not establish that the IPA builds or that native runtime tests pass. After editing source, regenerate the project and refresh both the native checksum list and wrapper copy manifest before building.
+These checks can run without Xcode and do not establish that the IPA builds or that native runtime tests pass. Set the app version and build number in `ios/scripts/generate_project.py` for each release. Regenerate the project and refresh both the native checksum list and wrapper copy manifest before building. Match the version and build in `app.json` and update the artifact paths in `.eas/build/native-ios.yml` when using the EAS wrapper.
