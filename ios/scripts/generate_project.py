@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "DylanDownloader"
 EXTENSION = ROOT / "DylanDownloaderSafari"
 PROJECT = ROOT / "DylanDownloader.xcodeproj"
-VERSION = "0.1.71"
-BUILD = "71"
+VERSION = "0.1.72"
+BUILD = "72"
 SHARED_SCRIPT = "DylanDownloader/Resources/SafariMedia.js"
 CAPTURE_SCRIPT = "KimikoCapture/Resources/KimikoCapture.js"
 CAPTURE_MANIFEST = "KimikoCapture/Resources/manifest.json"
@@ -286,12 +286,16 @@ def project_contents():
             "GCC_C_LANGUAGE_STANDARD": "gnu17", "GCC_NO_COMMON_BLOCKS": "YES",
             "IPHONEOS_DEPLOYMENT_TARGET": "17.0", "SDKROOT": "iphoneos",
             "SWIFT_VERSION": "5.0", "SWIFT_STRICT_CONCURRENCY": "targeted",
-            "SWIFT_OPTIMIZATION_LEVEL": "-Onone" if debug else "-O",
+            "SWIFT_OPTIMIZATION_LEVEL": "-Onone" if debug else "-Osize",
         }
         if debug:
             project_settings["ONLY_ACTIVE_ARCH"] = "YES"
             project_settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "DEBUG $(inherited)"
         else:
+            # Keep the dSYM for diagnostics and strip local symbols from the shipped binaries.
+            project_settings["DEPLOYMENT_POSTPROCESSING[sdk=iphoneos*]"] = "YES"
+            project_settings["STRIP_INSTALLED_PRODUCT[sdk=iphoneos*]"] = "YES"
+            project_settings["STRIP_STYLE[sdk=iphoneos*]"] = "non-global"
             project_settings["SWIFT_COMPILATION_MODE"] = "wholemodule"
             project_settings["VALIDATE_PRODUCT"] = "YES"
         target_settings = {
@@ -308,6 +312,8 @@ def project_contents():
             "SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD": "NO", "SWIFT_EMIT_LOC_STRINGS": "NO",
             "TARGETED_DEVICE_FAMILY": "1",
         }
+        if not debug:
+            target_settings["ASSETCATALOG_COMPILER_OPTIMIZATION"] = "space"
         project_configs.append(add("configuration:project:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": project_settings, "name": configuration}))
         target_configs.append(add("configuration:target:" + configuration, {"isa": "XCBuildConfiguration", "buildSettings": target_settings, "name": configuration}))
         extension_settings = {
