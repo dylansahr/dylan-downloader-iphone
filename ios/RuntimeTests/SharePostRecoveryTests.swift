@@ -261,7 +261,7 @@ final class SharePostRecoveryTests: XCTestCase {
         let instructions = try XCTUnwrap(label("DylanSafariPageInstructions", in: controller.view)?.text)
         XCTAssertTrue(instructions.contains("Sign in if needed"))
         XCTAssertTrue(instructions.contains("Find media"))
-        XCTAssertTrue(instructions.contains("Open the post in Kimiko"))
+        XCTAssertTrue(instructions.contains("Browse X in this Share sheet"))
         XCTAssertNil(try? button("SafariMediaChoice0", in: controller.view))
         report("share-post-lookup-recovery", ["explicitButtonRequired": true,
             "ownedXBrowserPresented": true,
