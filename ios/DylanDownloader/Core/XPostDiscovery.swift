@@ -596,6 +596,13 @@ enum XPostDiscovery {
     }
 }
 
+struct XPostLookupFailure: LocalizedError {
+    let pageURL: URL
+    let underlying: Error
+
+    var errorDescription: String? { underlying.localizedDescription }
+}
+
 enum XPostDiscoveryError: LocalizedError, Equatable {
     case unavailable, noAttachments, noDirectVideo, responseTooLarge, rateLimited, tokenUnavailable, choosePost
 
@@ -743,13 +750,13 @@ enum FxEmbedLookupError: LocalizedError, CustomNSError {
     var errorDescription: String? {
         switch self {
         case .unavailable:
-            return "FxEmbed did not return a usable public response. Tap Open X in Kimiko to try the post with your X session."
+            return "FxEmbed did not return a usable public response."
         case .noSupportedMedia:
-            return "FxEmbed found the post but did not return a supported file. Tap Open X in Kimiko to check the loaded post."
+            return "FxEmbed found the post but did not return a supported file."
         case .httpStatus(429):
             return "FxEmbed is limiting requests. Wait before retrying the public lookup."
         case .httpStatus(let code):
-            return "FxEmbed returned HTTP \(code) for this post. Tap Open X in Kimiko to try the post with your X session."
+            return "FxEmbed returned HTTP \(code) for this post."
         }
     }
 }

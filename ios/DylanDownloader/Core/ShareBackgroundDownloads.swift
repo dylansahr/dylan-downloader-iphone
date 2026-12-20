@@ -36,6 +36,34 @@ struct ShareDownloadInbox {
         return PhotoLibrarySaver.canSave(candidate.url) || MediaDiscovery.kind(for: candidate.url) == .file
     }
 
+    private var pendingPostFile: URL { directory.appendingPathComponent("pending-post-link") }
+
+    func savePostLink(_ url: URL) throws {
+        guard let post = DiagnosticsJournal.postLink(url), XPostDiscovery.isPostURL(post) else {
+            throw DownloaderError.invalidURL
+        }
+        try Data(post.absoluteString.utf8).write(to: pendingPostFile,
+            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    func takePostLink() throws -> URL? {
+        let fileManager = FileManager.default
+        let claimed = directory.appendingPathComponent("claimed-post-link-" + UUID().uuidString)
+        do { try fileManager.moveItem(at: pendingPostFile, to: claimed) }
+        catch let issue as CocoaError where issue.code == .fileNoSuchFile || issue.code == .fileReadNoSuchFile {
+            return nil
+        }
+        defer { try? fileManager.removeItem(at: claimed) }
+        let values = try claimed.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true,
+              let size = values.fileSize, size > 0, size <= 1_024,
+              let text = String(data: try Data(contentsOf: claimed), encoding: .utf8),
+              let url = URL(string: text), let post = DiagnosticsJournal.postLink(url), XPostDiscovery.isPostURL(post) else {
+            return nil
+        }
+        return post
+    }
+
     struct Batch {
         let identifier: String
         let directory: URL
@@ -82,6 +110,7 @@ struct ShareDownloadInbox {
                 var item = DownloadItem(candidate: candidate)
                 item.autoSaveToPhotos = true
                 item.diagnostics = DownloadDiagnostics.Timeline(shareRequest: shareRequest)
+                item.diagnostics?.identifyPost(candidate.sourcePageURL)
                 item.diagnostics?.record("Queued in the Share sheet")
                 return item
             }

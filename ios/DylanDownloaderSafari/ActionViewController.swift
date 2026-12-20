@@ -84,6 +84,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     var fixturePreviewLoader: ((URL) async -> UIImage?)?
     var fixtureChoiceThumbnailLoader: ((URL) async -> UIImage?)?
     var fixtureCopyBackgroundLink: ((URL) -> Void)?
+    var fixturePostLinkInbox: ShareDownloadInbox?
     var fixtureQueueBackground: (([MediaCandidate]) throws -> Void)?
     var fixtureSizeLookup: (@MainActor (MediaCandidate) async -> Int64?)?
 
@@ -131,6 +132,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let bothSlot = UIView()
     private let batchButton = UIButton(type: .system)
     private let copyBackgroundLinkButton = UIButton(type: .system)
+    private let sendPostLinkButton = UIButton(type: .system)
     private let backgroundDownloadButton = UIButton(type: .system)
     private lazy var shareDownloadInbox = ShareDownloadInbox.installed()
     private var requestingBackgroundPhotoAccess = false
@@ -213,7 +215,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         scroll.addSubview(stack)
         extraActions.axis = .vertical
         extraActions.spacing = 4
-        for button in [backgroundDownloadButton, batchButton, copyBackgroundLinkButton, detailsButton, diagnosticsButton, closeButton] {
+        for button in [backgroundDownloadButton, batchButton, sendPostLinkButton, copyBackgroundLinkButton, detailsButton, diagnosticsButton, closeButton] {
             extraActions.addArrangedSubview(button)
         }
         extraActions.isHidden = true
@@ -277,7 +279,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         recoveryLabel.numberOfLines = 0
         recoveryLabel.adjustsFontForContentSizeCategory = true
         recoveryLabel.accessibilityIdentifier = "DylanSafariPageInstructions"
-        recoveryLabel.text = "For X videos that have no shared stream address:\n\n1. In Settings → Apps → Safari → Extensions, enable Kimiko Video Helper and allow X (iOS 18 or newer).\n2. Open the link in the Safari app itself, reload the individual post and play its video.\n3. Share the current page with Safari’s Share button → Kimiko’s Downloader.\n\nThe helper observes stream addresses as the page loads. Apps such as Chrome share a link without their signed-in session. For X links, Open X in Kimiko offers a separate sign-in view; Safari with Kimiko Video Helper remains another option."
+        recoveryLabel.text = "For X videos that have no shared stream address:\n\n1. In Settings → Apps → Safari → Extensions, enable Kimiko Video Helper and allow X (iOS 18 or newer).\n2. Open the link in the Safari app itself, reload the individual post and play its video.\n3. Share the current page with Safari’s Share button → Kimiko’s Downloader.\n\nThe helper observes stream addresses as the page loads. Apps such as Chrome share a link without their signed-in session. For X links, Browse X Here offers a separate sign-in view; Safari with Kimiko Video Helper remains another option."
         progressLabel.font = .preferredFont(forTextStyle: .subheadline)
         progressLabel.textColor = muted
         progressLabel.numberOfLines = 0
@@ -340,6 +342,13 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         copyBackgroundLinkButton.accessibilityIdentifier = "SafariCopyBackgroundLink"
         copyBackgroundLinkButton.accessibilityHint = "Copies the link to continue in the Kimiko’s Downloader app."
         copyBackgroundLinkButton.addTarget(self, action: #selector(copyBackgroundLinkTapped), for: .touchUpInside)
+        var postLinkConfiguration = backgroundLinkConfiguration
+        postLinkConfiguration.title = "Send Link to Kimiko"
+        postLinkConfiguration.image = UIImage(systemName: "arrow.up.right.square")
+        sendPostLinkButton.configuration = postLinkConfiguration
+        sendPostLinkButton.accessibilityIdentifier = "SafariSendPostLink"
+        sendPostLinkButton.accessibilityHint = "Prepares this post in Add link for the next time you open Kimiko’s Downloader."
+        sendPostLinkButton.addTarget(self, action: #selector(sendPostLinkTapped), for: .touchUpInside)
         backgroundLinkConfiguration.title = "Download in Background"
         backgroundLinkConfiguration.subtitle = "Save original files to Photos"
         backgroundDownloadButton.configuration = backgroundLinkConfiguration
@@ -443,6 +452,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     self?.needsSafariFinalization = true
                     self?.timeline.record("Read Safari page snapshot")
                     self?.inputURL = page.pageURL
+                    self?.timeline.identifyPost(page.pageURL)
                     if SoundCloudTrack.accepts(page.pageURL) { self?.openAudioTrack(page.pageURL); return }
                     self?.sharedPostURL = XPostDiscovery.isPostURL(page.pageURL) ? page.pageURL : nil
                     self?.sharedArtworkURL = ShareArtworkBrowserViewController.recognizedPost(page.pageURL) ? page.pageURL : nil
@@ -481,6 +491,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 case .link(let url):
                     self?.timeline.record("Read shared link")
                     self?.inputURL = url
+                    self?.timeline.identifyPost(url)
                     if SoundCloudTrack.accepts(url) { self?.openAudioTrack(url); return }
                     self?.receivedLink = true
                     self?.sharedPostURL = XPostDiscovery.isPostURL(url) ? url : nil
@@ -502,6 +513,11 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 }
             } catch {
                 guard self?.hasFinished == false, self?.lookupID == operationID, !Task.isCancelled else { return }
+                if let failure = error as? XPostLookupFailure,
+                   let post = DiagnosticsJournal.postLink(failure.pageURL), XPostDiscovery.isPostURL(post) {
+                    self?.sharedPostURL = post
+                    self?.sourceLabel.text = "From " + (post.host ?? "X")
+                }
                 self?.timeline.recordFailure(error)
                 if let failure = error as? ArtworkLookupFailure, let original = self?.inputURL,
                    let observed = try? SharedLinkDiscovery.sharedURL(from: failure.pageURL.absoluteString),
@@ -688,6 +704,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                                    mode: original.mode, explanation: original.explanation, capped: original.capped,
                                    xVideoState: original.xVideoState, xVideoCount: original.xVideoCount, xDiscovery: original.xDiscovery)
         result = page
+        timeline.identifyPost(page.pageURL)
         if sharedPostURL == nil, XPostDiscovery.isPostURL(page.pageURL) {
             sharedPostURL = page.pageURL
         }
@@ -705,7 +722,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let explanation = hasStream
             ? "Found this post’s video stream. Download will check its format and assemble the exposed video and audio into an MP4. Keep this screen open."
             : page.explanation
-        show(downloadable.isEmpty ? .empty : .choices, message: explanation)
+        if downloadable.isEmpty, timeline.postURL != nil {
+            timeline.recordFailureCode("No downloadable media found on this post")
+            show(.empty, message: explanation, error: explanation)
+        } else {
+            show(downloadable.isEmpty ? .empty : .choices, message: explanation)
+        }
         loadPreview()
         checkVisibleSizes()
     }
@@ -914,13 +936,13 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         case .failed: messageLabel.text = "Couldn’t finish saving. Your original has not been replaced."
         case .empty where usesSiteSpecificLookup: messageLabel.text = message
         case .empty: messageLabel.text = sharedPostURL != nil
-            ? "Kimiko found no downloadable file for this X post. Tap Open X in Kimiko. Play the video if there is one, then tap Find media."
+            ? "Kimiko found no downloadable file for this X post. Tap Browse X Here. Play the video if there is one, then tap Find media."
             : sharedArtworkURL != nil
             ? "This post needs another lookup. Open page in Kimiko, then tap Find media."
             : (result?.xVideoCount ?? 0) > 0
             ? "Video player found; no downloadable source was available."
             : "No downloadable source was available for this shared link."
-        case .browsing: messageLabel.text = "Open the post in Kimiko and tap Find media."
+        case .browsing: messageLabel.text = "Open the post and tap Find media."
         }
         updateControls()
     }
@@ -931,6 +953,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             primary.isEnabled = false
             batchButton.isEnabled = false
             copyBackgroundLinkButton.isEnabled = false
+            sendPostLinkButton.isEnabled = false
             backgroundDownloadButton.isEnabled = false
             detailsButton.isEnabled = false
             diagnosticsButton.isEnabled = false
@@ -955,7 +978,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         recoveryLabel.isHidden = usesSiteSpecificLookup || (stage != .empty && stage != .failed)
             || (!receivedLink && sharedPostURL == nil && sharedArtworkURL == nil)
         if sharedPostURL != nil {
-            recoveryLabel.text = "Open the post in Kimiko. Sign in if needed, play the video, then tap Find media."
+            recoveryLabel.text = "Browse X in this Share sheet. Sign in if needed, play the video, then tap Find media."
         } else if sharedArtworkURL != nil {
             recoveryLabel.text = "Open the page in Kimiko. Sign in or complete the website’s check if needed, return to the shared page, then tap Find media. This view keeps its own sign-in; Google and Chrome do not share theirs."
         } else {
@@ -984,7 +1007,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         backgroundDownloadButton.isHidden = !backgroundAvailable
         backgroundDownloadButton.isEnabled = backgroundAvailable && !requestingBackgroundPhotoAccess
             && !selected.isEmpty && selected.allSatisfy(ShareDownloadInbox.supports)
-        copyBackgroundLinkButton.isHidden = backgroundDownloadLink == nil || backgroundDownloadButton.isEnabled
+        let offersPostHandoff = stage == .empty && sharedPostURL != nil
+        sendPostLinkButton.isHidden = !offersPostHandoff
+        sendPostLinkButton.isEnabled = offersPostHandoff
+        copyBackgroundLinkButton.isHidden = offersPostHandoff || backgroundDownloadLink == nil || backgroundDownloadButton.isEnabled
         let automaticGIFs = !selected.isEmpty && selected.allSatisfy(\.savesAsGIFByDefault)
         let originalAlternative = offersOriginalInsteadOfGIF
         primary.isEnabled = stage == .empty || (stage == .ready && !originalVideoSavedForGIF) || (stage == .savedPhotos && !remaining.isEmpty) ||
@@ -1008,7 +1034,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         bothSlot.isHidden = bothButton.isHidden && !(choosing && availableChoices.contains(where: \.canConvertToGIF))
         extraActions.isHidden = readyGIF && lastSaveError == nil
         primary.configuration?.title = stage == .savedPhotos ? "Choose another item from this post" :
-            stage == .empty ? (sharedPostURL != nil ? "Open X in Kimiko" : sharedArtworkURL != nil ? "Open page in Kimiko" : "Check shared link again") : stage == .failed ? "Try download again" :
+            stage == .empty ? (sharedPostURL != nil ? "Browse X Here" : sharedArtworkURL != nil ? "Open page in Kimiko" : "Check shared link again") : stage == .failed ? "Try download again" :
             stage == .ready ? (batchFormat == .instagramMusic ? "Save video to Photos" : "Save original to Photos")
             : selected.count > 1 ? "Save selected to Photos" : (selected.first?.defaultSaveTitle ?? "Save to Photos")
         if stage == .choices && automaticGIFs {
@@ -1120,6 +1146,30 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             preferredStyle: .alert)
         if isTransferring {
             instructions.addAction(UIAlertAction(title: "Keep Downloading Here", style: .cancel))
+        }
+        instructions.addAction(UIAlertAction(title: "Close Share", style: .default) { [weak self] _ in self?.finishExtension() })
+        present(instructions, animated: true)
+    }
+
+    @objc private func sendPostLinkTapped() {
+        guard !hasFinished, stage == .empty, presentedViewController == nil,
+              let post = DiagnosticsJournal.postLink(sharedPostURL), XPostDiscovery.isPostURL(post) else { return }
+        let inbox: ShareDownloadInbox?
+        #if DYLAN_SHARE_RUNTIME_TESTS
+        inbox = fixturePostLinkInbox ?? ShareDownloadInbox.installed()
+        #else
+        inbox = ShareDownloadInbox.installed()
+        #endif
+        let instructions: UIAlertController
+        do {
+            guard let inbox else { throw DownloaderError.storageUnavailable }
+            try inbox.savePostLink(post)
+            instructions = UIAlertController(title: "Link sent to Kimiko",
+                message: "Open Kimiko’s Downloader when you’re ready. The post will be in Add link.", preferredStyle: .alert)
+        } catch {
+            UIPasteboard.general.setItems([[UTType.url.identifier: post as NSURL]], options: [.localOnly: true])
+            instructions = UIAlertController(title: "Link copied",
+                message: "Open Kimiko’s Downloader and tap Paste in Add link.", preferredStyle: .alert)
         }
         instructions.addAction(UIAlertAction(title: "Close Share", style: .default) { [weak self] _ in self?.finishExtension() })
         present(instructions, animated: true)

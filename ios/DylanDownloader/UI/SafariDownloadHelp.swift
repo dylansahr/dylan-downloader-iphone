@@ -79,7 +79,7 @@ struct SafariDownloadHelp: View {
                             Button("Check this installation again") { installation = SafariShareInstallation.status() }
                             Text("If Kimiko is missing from Share, scroll across the row of app icons → More → Edit, then enable Kimiko’s Downloader and add it to Favorites.")
                             Text("Still WebP, AVIF and other readable picture formats that need conversion are saved as PNG. Supported original photos, videos and GIFs keep their format. Converting video to GIF removes audio and changes colors and timing.")
-                            Text("A shared link does not include your other app’s sign-in. Private posts, unavailable sources and some YouTube players cannot be downloaded. For X, Open X in Kimiko on the Share screen can use its separate sign-in.")
+                            Text("A shared link does not include your other app’s sign-in. Private posts, unavailable sources and some YouTube players cannot be downloaded. For X, Browse X Here on the Share screen can use its own sign-in.")
                             if let pageURL {
                                 Button(copied ? "Link copied" : "Copy link") {
                                     UIPasteboard.general.url = pageURL

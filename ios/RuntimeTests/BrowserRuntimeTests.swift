@@ -1228,6 +1228,32 @@ final class XStreamDiscoveryRuntimeTests: XCTestCase {
     }
 
     @MainActor
+    func testPlayerRecoversOnlyItsCompleteLoadedMP4() async throws {
+        let browser = try await RuntimeBrowser.make(mode: .fixture)
+        defer { browser.close() }
+        let prefix = "https://video.twimg.com/ext_tw_video/987654321/pu/vid"
+        let complete = "\(prefix)/avc1/720x1280/complete.mp4?sig=fixture%2Btoken"
+        let resources: [[String: Any]] = [
+            ["name": complete, "responseStatus": 200],
+            ["name": "\(prefix)/1080x1920/init.mp4"],
+            ["name": "\(prefix)/1080x1920/partial.mp4", "responseStatus": 206],
+            ["name": "\(prefix)/1080x1920/ranged.mp4?range=0-8192"],
+            ["name": "https://video.twimg.com/ext_tw_video/111/pu/vid/1080x1920/other.mp4"],
+        ]
+        let encoded = String(decoding: try JSONSerialization.data(withJSONObject: resources), as: UTF8.self)
+        let head = "<script>Object.defineProperty(performance,'getEntriesByType',{value:()=>\(encoded)});</script>"
+        let poster = "https://pbs.twimg.com/ext_tw_video_thumb/987654321/pu/img/poster.jpg"
+        for player in ["<video preload='none' src='blob:https://x.com/player' poster='\(poster)'></video>",
+                       "<div data-testid='videoPlayer'><img src='\(poster)'></div>"] {
+            await load(browser, player: player, head: head)
+            let result = try PageMediaDiscovery.parse(await snapshot(browser))
+            XCTAssertEqual(result.xVideoState, .sourceAvailable)
+            XCTAssertEqual(result.candidates.map(\.url.absoluteString), [complete])
+        }
+        report("x-poster-bound-mp4", ["completeMP4Recovered": true, "partialAndForeignRejected": true, "shellCovered": true])
+    }
+
+    @MainActor
     func testDirectPlayerSourceDoesNotReadResourceTimeline() async throws {
         let browser = try await RuntimeBrowser.make(mode: .fixture)
         defer { browser.close() }

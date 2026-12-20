@@ -27,6 +27,7 @@ final class DiagnosticsJournal: @unchecked Sendable {
         let operation: UUID?
         let shareRequest: UUID?
         let elapsedMilliseconds: Int?
+        var postURL: URL? = nil
     }
 
     static let maximumEntries = 320
@@ -70,15 +71,56 @@ final class DiagnosticsJournal: @unchecked Sendable {
     }()
 
     /// Messages are app-defined stage labels, timing summaries and error codes.
-    /// Do not pass source URLs, post text, headers or error userInfo here.
     static func record(_ kind: Kind, _ message: String, operation: UUID? = nil,
-                       shareRequest: UUID? = nil, elapsedMilliseconds: Int? = nil) {
+                       shareRequest: UUID? = nil, elapsedMilliseconds: Int? = nil, postURL: URL? = nil) {
         installed?.append(Entry(date: Date(), source: source, kind: kind, message: message,
                                 operation: operation, shareRequest: shareRequest,
-                                elapsedMilliseconds: elapsedMilliseconds))
+                                elapsedMilliseconds: elapsedMilliseconds, postURL: postURL))
+    }
+
+    static func postLink(_ url: URL?) -> URL? {
+        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443, parts.percentEncodedPath == parts.path,
+              parts.path.utf8.count <= 512, let host = parts.host?.lowercased() else { return nil }
+        if let id = YouTubeDiscovery.videoID(for: url) {
+            return URL(string: "https://www.youtube.com/watch?v=" + id)
+        }
+        if let id = Rule34PostDiscovery.postID(for: url) {
+            return URL(string: "https://rule34.xxx/index.php?page=post&s=view&id=" + id)
+        }
+        if let id = MediaDiscovery.facebookVideoID(for: url) {
+            return URL(string: "https://www.facebook.com/watch/?v=" + id)
+        }
+        if let id = FacebookPostDiscovery.photoID(for: url) {
+            return URL(string: "https://www.facebook.com/photo/?fbid=" + id)
+        }
+        if let id = FacebookPostDiscovery.postID(for: url), ["/permalink.php", "/story.php"].contains(parts.path) {
+            var identity = [URLQueryItem(name: "story_fbid", value: id)]
+            let authors = parts.queryItems?.filter { $0.name == "id" } ?? []
+            if authors.count == 1, let author = authors.first?.value,
+               author.range(of: #"^[1-9][0-9]{0,19}$"#, options: .regularExpression) != nil {
+                identity.append(URLQueryItem(name: "id", value: author))
+            }
+            parts.queryItems = identity
+        } else {
+            guard XPostDiscovery.isPostURL(url) || InstagramPostDiscovery.mediaID(for: url) != nil
+                    || MediaDiscovery.isInstagramReelURL(url) || InstagramPostDiscovery.story(for: url) != nil
+                    || FacebookPostDiscovery.isMediaPostURL(url) || MediaDiscovery.isFacebookVideoURL(url)
+                    || TikTokVideoDiscovery.accepts(url) || RedditPostDiscovery.isPostLink(url)
+                    || PixivPostDiscovery.postID(for: url) != nil || JoyReactorPostDiscovery.postID(for: url) != nil
+                    || MediaDiscovery.xVideosID(for: url) != nil || MediaDiscovery.isSnapchatVideoURL(url) else { return nil }
+            parts.query = nil
+        }
+        parts.fragment = nil
+        parts.host = host
+        parts.port = nil
+        return parts.url
     }
 
     func append(_ entry: Entry) {
+        var entry = entry
+        entry.postURL = entry.kind == .failure ? Self.postLink(entry.postURL) : nil
         let microseconds = Int64(entry.date.timeIntervalSince1970 * 1_000_000)
         let name = String(format: "%020lld", microseconds) + "-" + UUID().uuidString + ".json"
         let file = directory.appendingPathComponent(name)
@@ -178,6 +220,7 @@ final class DiagnosticsJournal: @unchecked Sendable {
             let label = latestShare.map { failure.date < $0.date } == true ? "Earlier error" : "Latest error"
             let request = failure.shareRequest.map { " · Share \($0.uuidString.prefix(8))" } ?? ""
             lines.append("\(label): \(failure.message) · \(formatter.string(from: failure.date))\(request)")
+            if let post = Self.postLink(failure.postURL) { lines.append("Failed post: " + post.absoluteString) }
         }
         if let systemEvent = entries.last(where: { $0.kind == .system }) {
             lines.append("Latest iOS event: \(systemEvent.message)")
@@ -199,6 +242,9 @@ final class DiagnosticsJournal: @unchecked Sendable {
             let duration = stageDurations[index].map { " · \($0) ms spent in this step" } ?? ""
             lines.append("\(formatter.string(from: entry.date)) · \(entry.source.rawValue)\(request)\(operation)\(elapsed)")
             lines.append("  \(entry.kind.rawValue) · \(entry.message)\(duration)")
+            if entry.kind == .failure, let post = Self.postLink(entry.postURL) {
+                lines.append("  Post: " + post.absoluteString)
+            }
         }
         return lines.joined(separator: "\n")
     }

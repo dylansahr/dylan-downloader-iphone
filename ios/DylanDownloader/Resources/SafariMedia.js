@@ -245,6 +245,7 @@ var ExtensionPreprocessingJS = new (function () {
       // Read bounded metadata only when the selected player lacks a direct source.
       // Export counts, never unrelated resource names or numeric asset identifiers.
       let loadedMasters;
+      const loadedVideos = [];
       const resourceMasters = () => {
         if (loadedMasters !== undefined) return loadedMasters;
         loadedMasters = [];
@@ -261,11 +262,20 @@ var ExtensionPreprocessingJS = new (function () {
             if (url.protocol !== 'https:' || url.port || url.username || url.password ||
                 !['video.twimg.com', 'video-s.twimg.com'].includes(url.hostname.toLowerCase())) continue;
             const match = url.pathname.match(/^\/(ext_tw_video|amplify_video)\/([1-9][0-9]{0,19})\/(pu\/)?pl\/[A-Za-z0-9_-]+\.m3u8$/i);
-            if (!match || (match[1] === 'ext_tw_video') !== Boolean(match[3])) continue;
-            loadedMasters.push({key: match[1] + ':' + match[2], url: raw});
+            if (match && (match[1] === 'ext_tw_video') === Boolean(match[3])) {
+              loadedMasters.push({key: match[1] + ':' + match[2], url: raw});
+              continue;
+            }
+            const video = url.pathname.match(/^\/(ext_tw_video|amplify_video)\/([1-9][0-9]{0,19})\/(pu\/)?vid\/(?:avc1\/)?([1-9][0-9]{0,4})x([1-9][0-9]{0,4})\/([A-Za-z0-9_-]{1,100})\.mp4$/i);
+            const status = entries[i].responseStatus;
+            if (!video || (video[1] === 'ext_tw_video') !== Boolean(video[3]) || url.href !== raw || url.hash ||
+                (status && status !== 200) || /^(?:init|segment|chunk|fragment|audio)(?:$|[_-]|[0-9])/i.test(video[6]) ||
+                Array.from(url.searchParams.keys()).some(key => /^(?:range|bytes?|start|end|offset|length|segment|chunk)$/i.test(key))) continue;
+            loadedVideos.push({key: video[1] + ':' + video[2], url: raw, area: Number(video[4]) * Number(video[5])});
           }
           xDiscovery.resourceMasters = loadedMasters.length;
-        } catch (_) { xDiscovery.resourceAPI = 'failed'; loadedMasters = []; xDiscovery.resourceMasters = 0; }
+          loadedVideos.sort((first, second) => second.area - first.area);
+        } catch (_) { xDiscovery.resourceAPI = 'failed'; loadedMasters = []; loadedVideos.length = 0; xDiscovery.resourceMasters = 0; }
         return loadedMasters;
       };
       let capturedMasters;
@@ -305,10 +315,12 @@ var ExtensionPreprocessingJS = new (function () {
         } catch (_) { capturedMasters = []; xDiscovery.captureMasters = 0; }
         return capturedMasters;
       };
-      const loadedMasterForPoster = poster => {
+      const loadedSourceForPoster = poster => {
         const key = posterIdentity(poster);
-        return key && !key.startsWith('gif:') ? (resourceMasters().find(entry => entry.key === key)?.url ||
-          captureMasters().find(entry => entry.key === key)?.url || '') : '';
+        if (!key || key.startsWith('gif:')) return '';
+        const masters = resourceMasters();
+        return loadedVideos.find(entry => entry.key === key)?.url || masters.find(entry => entry.key === key)?.url ||
+          captureMasters().find(entry => entry.key === key)?.url || '';
       };
       const containerPoster = container => {
         const posters = new Map();
@@ -348,7 +360,7 @@ var ExtensionPreprocessingJS = new (function () {
           .map(absolute).filter(Boolean);
         if (!sources.some(source => sourceRank(source) >= 3)) {
           if (!gifPoster(poster)) resourceMasters();
-          const loaded = loadedMasterForPoster(poster);
+          const loaded = loadedSourceForPoster(poster);
           if (loaded) sources.push(loaded);
         }
         // A blob currentSrc must not hide a usable source explicitly attached
@@ -363,8 +375,7 @@ var ExtensionPreprocessingJS = new (function () {
       }
       // X may render its player shell before mounting a video element. An
       // observed shell is evidence of a player, not proof that no video exists.
-      // Only its strict GIF thumbnail mapping can supply a source; ordinary
-      // video posters and unrelated page images are never guessed as movies.
+      // A source requires a poster match to an observed address or the strict GIF mapping.
       for (const player of Array.from(article.querySelectorAll(playerSelector)).slice(0, 200)) {
         if (xVideoCount >= 20) break;
         if (!ownedBy(player, article) || ownedVideos.some(video => player.contains(video))) continue;
@@ -375,8 +386,8 @@ var ExtensionPreprocessingJS = new (function () {
         if (gifPoster(poster)) { hasVideoSource = true; add('', 'video', poster); }
         else {
           resourceMasters();
-          const master = loadedMasterForPoster(poster);
-          if (master) { hasVideoSource = true; add(master, 'video', poster); }
+          const source = loadedSourceForPoster(poster);
+          if (source) { hasVideoSource = true; add(source, 'video', poster); }
         }
       }
       for (const link of Array.from(article.querySelectorAll('a[href]')).slice(0, 300)) {

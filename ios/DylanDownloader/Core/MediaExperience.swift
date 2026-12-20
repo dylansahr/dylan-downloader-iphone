@@ -134,6 +134,7 @@ enum DownloadDiagnostics {
         let id: UUID
         private let shareRequest: UUID?
         var networkTaskID: Int?
+        private(set) var postURL: URL?
         private var events: [Event] = []
         private var networkStart: Int?
         private var lastByteTime: Int?
@@ -210,7 +211,13 @@ enum DownloadDiagnostics {
         }
 
         mutating func recordFailure(_ error: Error) {
+            if let error = error as? XPostLookupFailure { identifyPost(error.pageURL) }
+            if let error = error as? ArtworkLookupFailure { identifyPost(error.pageURL) }
             recordFailureCode(DownloadDiagnostics.errorCode(error))
+        }
+
+        mutating func identifyPost(_ url: URL?) {
+            if let link = DiagnosticsJournal.postLink(url) { postURL = link }
         }
 
         mutating func recordFailureCode(_ code: String) {
@@ -230,7 +237,7 @@ enum DownloadDiagnostics {
 
         private func log(_ kind: DiagnosticsJournal.Kind, _ message: String, elapsed: Int) {
             DiagnosticsJournal.record(kind, message, operation: id, shareRequest: shareRequest,
-                                      elapsedMilliseconds: elapsed)
+                                      elapsedMilliseconds: elapsed, postURL: kind == .failure ? postURL : nil)
         }
 
         var activeSummary: String {
@@ -281,6 +288,7 @@ enum DownloadDiagnostics {
     }
 
     static func errorCode(_ error: Error) -> String {
+        if let error = error as? XPostLookupFailure { return errorCode(error.underlying) }
         let value = error as NSError
         let domain = value.domain.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) }
             ? String(value.domain.prefix(120)) : "System error"
@@ -314,6 +322,8 @@ enum DownloadDiagnostics {
         let statusLine = status.map { "Status: \(summary($0))\n" } ?? ""
         let byteLine = expectedBytes.flatMap { $0 > 0 ? " of \($0)" : nil } ?? ""
         let pageHost = (sourceURL?.host ?? candidate?.sourcePageURL?.host).map { "Page host: \($0)\n" } ?? ""
+        let post = DiagnosticsJournal.postLink(timeline?.postURL ?? page?.pageURL ?? candidate?.sourcePageURL ?? sourceURL)
+        let postLine = (error != nil ? post : nil).map { "Failed post: \($0.absoluteString)\n" } ?? ""
         let observed = page.map { value in
             let blobs = value.candidates.filter { $0.url.scheme == "blob" }.count
             let hls = value.candidates.filter { HLSDownloadPolicy.canDownload($0) }.count
@@ -334,14 +344,14 @@ enum DownloadDiagnostics {
         else if let candidate, HLSDownloadPolicy.canDownload(candidate) { transfer = "Assemble HLS" }
         else { transfer = candidate == nil ? "Lookup" : "Download source file" }
         return "Kimiko’s Downloader \(version) (\(build))\nStage: \(stage)\n" +
-            statusLine + pageHost +
+            statusLine + pageHost + postLine +
             "Source host: \(candidate?.url.host ?? sourceURL?.host ?? "not available")\n" +
             "Default save format: \(saveFormat)\nSource file format: \(candidate?.formatLabel ?? "unknown")\n" +
             "Animation: \(candidate.map { $0.isAnimation ? "yes" : "no" } ?? "unknown")\n" +
             "Transfer: \(operation.map(summary) ?? transfer)\n" + observed + "Bytes received: \(max(0, bytes))\(byteLine)\n" +
             "Error: \(error.map(summary) ?? "None")\n" + (timeline?.summary ?? "") +
             (isActive ? (timeline?.activeSummary ?? "") : "") +
-            "Full URLs, cookies, credentials and page content are not included."
+            "Failed post links omit tracking parameters. Reports exclude media URLs, cookies, credentials and page content."
     }
 }
 

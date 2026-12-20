@@ -8,6 +8,7 @@ struct ContentView: View {
     @EnvironmentObject private var downloads: DownloadStore
     @Environment(\.openURL) private var openURL
     @State private var selectedTab = MainTab.add
+    @State private var sharedPostLink: URL?
     @ObservedObject private var diagnosticsShortcut = DiagnosticsShortcut.shared
 
     private enum MainTab: Hashable { case add, downloads, diagnostics }
@@ -19,7 +20,8 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $selectedTab) {
             NavigationStack {
-                AddLinkView(openBrowser: openInBrowser, openDownloads: { selectedTab = .downloads })
+                AddLinkView(openBrowser: openInBrowser, openDownloads: { selectedTab = .downloads },
+                            sharedPostLink: $sharedPostLink)
             }
             .tabItem { Label("Add link", systemImage: "plus.circle") }
             .tag(MainTab.add)
@@ -37,12 +39,16 @@ struct ContentView: View {
                 .tabItem { Label("Diagnostics", systemImage: "waveform.path.ecg") }
                 .tag(MainTab.diagnostics)
         }
-        .onAppear { downloads.resumePendingWork() }
+        .onAppear {
+            downloads.resumePendingWork()
+            takeSharedPostLink()
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
                 DiagnosticsJournal.record(.activity, "App became active")
                 downloads.resumePendingWork()
+                takeSharedPostLink()
             case .background: DiagnosticsJournal.record(.activity, "App entered the background")
             case .inactive: DiagnosticsJournal.record(.activity, "App became inactive")
             @unknown default: break
@@ -67,6 +73,13 @@ struct ContentView: View {
             Text(downloads.notice ?? "")
         }
     }
+
+    private func takeSharedPostLink() {
+        guard let inbox = ShareDownloadInbox.installed(), let post = try? inbox.takePostLink() else { return }
+        sharedPostLink = post
+        selectedTab = .add
+    }
+
     private func openInBrowser(_ url: URL?) {
         if let url, let safe = try? MediaDiscovery.validatedURL(url.absoluteString), safe.scheme == "https" {
             openURL(safe)
@@ -118,6 +131,7 @@ private struct AddLinkView: View {
     @EnvironmentObject private var downloads: DownloadStore
     let openBrowser: (URL?) -> Void
     let openDownloads: () -> Void
+    @Binding var sharedPostLink: URL?
 
     @State private var link = ""
     @State private var candidates: [MediaCandidate] = []
@@ -276,6 +290,14 @@ private struct AddLinkView: View {
             SafariDownloadHelp(pageURL: inspectedURL ?? (try? MediaDiscovery.inputURL(link)))
         }
         .sheet(item: $audioSheet) { request in AudioExportSheet(track: request.track) }
+        .onChange(of: sharedPostLink, initial: true) { _, post in
+            guard let post else { return }
+            cancelInspection()
+            pasteTask?.cancel()
+            resetResults()
+            link = post.absoluteString
+            sharedPostLink = nil
+        }
         .onChange(of: link) { oldValue, newValue in
             guard oldValue != newValue, !isInspecting else { return }
             resetResults()
@@ -408,6 +430,7 @@ private struct AddLinkView: View {
         inspectedURL = url
         didInspect = false
         isInspecting = true
+        lookupTimeline.identifyPost(url)
         let generation = UUID()
         let submittedLink = link
         inspectionGeneration = generation
@@ -433,6 +456,7 @@ private struct AddLinkView: View {
             } catch {
                 guard !Task.isCancelled, inspectionGeneration == generation,
                       inspectedURL == url, link == submittedLink else { return }
+                if let failure = error as? XPostLookupFailure { inspectedURL = failure.pageURL }
                 errorMessage = error.localizedDescription
                 lookupTimeline.recordFailure(error)
             }

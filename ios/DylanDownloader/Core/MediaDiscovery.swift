@@ -444,7 +444,11 @@ enum MediaDiscovery {
             guard requestedSnapchatURL == nil else { throw DownloaderError.noMedia }
             guard requestedReelURL == nil else { throw InstagramReelDiscoveryError.noVideo }
             guard XPostDiscovery.isPostURL(finalURL) else { throw XPostDiscoveryError.choosePost }
-            return try await XPostDiscovery.inspect(finalURL)
+            do { return try await XPostDiscovery.inspect(finalURL) }
+            catch {
+                try Task.checkCancellation()
+                throw XPostLookupFailure(pageURL: finalURL, underlying: error)
+            }
         }
         if YouTubeDiscovery.isWebsiteURL(finalURL) {
             guard requestedFacebookURL == nil else { throw FacebookVideoDiscoveryError.noVideo }

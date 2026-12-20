@@ -35,13 +35,20 @@ struct DiagnosticsView: View {
                 .padding(.horizontal)
                 .padding(.top, 8)
 
-            Button(role: .destructive) {
-                Task { await clearHistory() }
+            Button {
+                UIPasteboard.general.string = report
+                copyFeedbackID = UUID()
+                UIAccessibility.post(notification: .announcement, argument: "Report copied")
             } label: {
-                Label("Clear Diagnostics", systemImage: "trash")
+                Label("Copy Report", systemImage: "doc.on.doc")
+                    .hidden()
+                    .overlay {
+                        Label(copyFeedbackID == nil ? "Copy Report" : "Copied", systemImage: "doc.on.doc")
+                    }
             }
             .buttonStyle(.bordered)
-            .disabled(isClearing || report.isEmpty)
+            .accessibilityLabel("Copy Report")
+            .disabled(report.isEmpty)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
 
@@ -62,19 +69,12 @@ struct DiagnosticsView: View {
                     .accessibilityHint("Reloads recent activity in this report.")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    UIPasteboard.general.string = report
-                    copyFeedbackID = UUID()
-                    UIAccessibility.post(notification: .announcement, argument: "Report copied")
+                Button(role: .destructive) {
+                    Task { await clearHistory() }
                 } label: {
-                    Text("Copy Report")
-                        .hidden()
-                        .overlay {
-                            Text(copyFeedbackID == nil ? "Copy Report" : "Copied")
-                        }
+                    Label("Clear Diagnostics", systemImage: "trash")
                 }
-                .accessibilityLabel("Copy Report")
-                .disabled(report.isEmpty)
+                .disabled(isClearing || report.isEmpty)
             }
         }
         .alert("Couldn’t Clear Diagnostics", isPresented: $clearFailed) {

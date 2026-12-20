@@ -81,6 +81,35 @@ final class ExperienceTests: XCTestCase {
         XCTAssertEqual(reopened.recentEntries().map(\.message), ["New Share activity", "New app activity"])
     }
 
+    func testFailedPostDiagnosticsKeepOnlyTheRecognizedPostLink() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let journal = try DiagnosticsJournal(directory: directory, includesShare: true)
+        let post = URL(string: "https://x.com/fixture/status/123456789?a=PRIVATE&s=46#PRIVATE")!
+        let cleanPost = "https://x.com/fixture/status/123456789"
+        let failure = XPostLookupFailure(pageURL: post, underlying: FxEmbedLookupError.httpStatus(404))
+        var timeline = DownloadDiagnostics.Timeline()
+        timeline.record("Looking for media")
+        timeline.recordFailure(failure)
+        let code = DownloadDiagnostics.errorCode(failure)
+        XCTAssertEqual(code, "FxEmbedLookupError 404")
+        XCTAssertEqual(timeline.postURL?.absoluteString, cleanPost)
+        journal.append(.init(date: Date(), source: .share, kind: .failure, message: code,
+                             operation: timeline.id, shareRequest: UUID(), elapsedMilliseconds: 100, postURL: post))
+        XCTAssertEqual(journal.recentEntries().first?.postURL?.absoluteString, cleanPost)
+        let report = journal.report()
+        XCTAssertTrue(report.contains("Failed post: " + cleanPost))
+        XCTAssertFalse(report.contains("PRIVATE"))
+        let copied = DownloadDiagnostics.report(candidate: nil, stage: "Lookup", error: code, timeline: timeline)
+        XCTAssertTrue(copied.contains("Failed post: " + cleanPost))
+        XCTAssertFalse(copied.contains("PRIVATE"))
+        XCTAssertNil(DiagnosticsJournal.postLink(URL(string: "https://video.twimg.com/video.mp4?token=PRIVATE")))
+        XCTAssertEqual(DiagnosticsJournal.postLink(URL(string: "https://www.instagram.com/reels/Fixture/?s=46"))?.absoluteString,
+                       "https://www.instagram.com/reels/Fixture/")
+        XCTAssertEqual(DiagnosticsJournal.postLink(URL(string: "https://www.youtube.com/watch?v=AbCdEfGh123&token=PRIVATE"))?.absoluteString,
+                       "https://www.youtube.com/watch?v=AbCdEfGh123")
+    }
+
     func testGIFSelectionAcceptsVideosAndRealGIFsWithoutTreatingCoversAsAnimations() {
         let video = MediaCandidate(url: URL(string: "https://media.example.test/animation.mp4")!, title: "Video", kind: .video)
         let gif = MediaCandidate(url: URL(string: "https://media.example.test/animation.gif")!, title: "GIF", kind: .image, mimeType: "image/gif")
@@ -111,7 +140,7 @@ final class ExperienceTests: XCTestCase {
                                                error: "Public lookup did not expose media", page: page)
         XCTAssertTrue(text.contains("Source host: x.com"))
         XCTAssertTrue(text.contains("Animation: unknown"))
-        XCTAssertFalse(text.contains("123456789"))
+        XCTAssertTrue(text.contains("Failed post: https://x.com/fixture/status/123456789\n"))
         XCTAssertFalse(text.contains("PRIVATE"))
         XCTAssertTrue(text.contains("Players detected: 1"))
         XCTAssertTrue(text.contains("Player source state: sourcePending"))

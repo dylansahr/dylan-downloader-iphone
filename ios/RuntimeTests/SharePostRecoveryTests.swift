@@ -118,7 +118,40 @@ final class SharePostRecoveryTests: XCTestCase {
 
     private let postURL = URL(string: "https://x.com/fixture/status/2116279269261500626?s=20")!
     private let mediaURL = URL(string: "https://video.twimg.com/ext_tw_video/12345/pu/vid/avc1/640x360/fixture.mp4?tag=12")!
-    private let recoveryTitle = "Open X in Kimiko"
+    private let recoveryTitle = "Browse X Here"
+
+    @MainActor
+    func testFailedRedirectedXPostCanBeCopiedAndSentToKimiko() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inbox = try ShareDownloadInbox(group: ShareDownloadInbox.groupIdentifier, container: directory)
+        let item = NSExtensionItem()
+        let shortLink = URL(string: "https://t.co/fixture")!
+        item.attachments = [NSItemProvider(item: shortLink as NSURL, typeIdentifier: UTType.url.identifier)]
+        let controller = ActionViewController()
+        controller.fixtureSharedItems = [item]
+        controller.fixturePostLinkInbox = inbox
+        controller.fixtureSharedLinkLookup = { url in
+            XCTAssertEqual(url, shortLink)
+            throw XPostLookupFailure(pageURL: self.postURL, underlying: FxEmbedLookupError.httpStatus(404))
+        }
+        let host = try await SharePostRecoveryWindow.make(controller)
+        defer { host.close() }
+        let send = try button("SafariSendPostLink", in: controller.view)
+        try await waitUntil { !send.isHidden && send.isEnabled }
+        let expected = "https://x.com/fixture/status/2116279269261500626"
+        let browse = try button("SafariDownloadPrimary", in: controller.view)
+        XCTAssertEqual(browse.configuration?.title, recoveryTitle)
+        XCTAssertEqual(send.configuration?.title, "Send Link to Kimiko")
+        try button("SafariCopyDiagnostics", in: controller.view).sendActions(for: .touchUpInside)
+        let report = try XCTUnwrap(UIPasteboard.general.string)
+        XCTAssertTrue(report.contains("Failed post: " + expected))
+        XCTAssertTrue(report.contains("FxEmbedLookupError 404"))
+        XCTAssertFalse(report.contains("?s=20"))
+        send.sendActions(for: .touchUpInside)
+        XCTAssertEqual(try inbox.takePostLink()?.absoluteString, expected)
+        XCTAssertNil(try inbox.takePostLink())
+    }
 
     @MainActor
     func testCopyForBackgroundDownloadOffersTheOriginalLinkForAllMedia() async throws {

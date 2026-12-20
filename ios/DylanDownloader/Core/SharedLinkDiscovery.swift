@@ -220,6 +220,7 @@ enum SharedLinkDiscovery {
     }
 
     static func message(for error: Error) -> String {
+        if let error = error as? XPostLookupFailure { return message(for: error.underlying) }
         if let error = error as? ArtworkLookupFailure { return message(for: error.underlying) }
         if let error = error as? PixivPostDiscovery.LookupError { return error.localizedDescription }
         if let error = error as? SharedLinkDiscoveryError { return error.localizedDescription }

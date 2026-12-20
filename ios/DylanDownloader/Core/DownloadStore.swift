@@ -269,6 +269,7 @@ final class DownloadStore: ObservableObject {
                 ? DownloadPolicy.eligibleCookies(cookies, for: url) : []
             var item = DownloadItem(candidate: normalized, requiresBrowserSession: !selectedCookies.isEmpty)
             item.diagnostics = DownloadDiagnostics.Timeline()
+            item.diagnostics?.identifyPost(normalized.sourcePageURL)
             item.diagnostics?.record("Waiting for a transfer slot")
             item.autoSaveToPhotos = true
             item.includeXPostDetails = includeXPostDetails ? true : nil
@@ -335,7 +336,9 @@ final class DownloadStore: ObservableObject {
         items[index].error = nil
         items[index].taskIdentifier = nil
         items[index].useListedXPhoto = nil
+        let postURL = items[index].candidate.sourcePageURL
         items[index].diagnostics = DownloadDiagnostics.Timeline()
+        items[index].diagnostics?.identifyPost(postURL)
         items[index].diagnostics?.record("Retry queued")
         guard persist() else {
             items[index].status = .failed
@@ -383,7 +386,9 @@ final class DownloadStore: ObservableObject {
 
     func recordPhotoFailure(_ error: Error, message: String, for id: UUID) {
         guard let index = index(id) else { return }
+        let postURL = items[index].candidate.sourcePageURL
         if items[index].diagnostics == nil { items[index].diagnostics = DownloadDiagnostics.Timeline() }
+        items[index].diagnostics?.identifyPost(postURL)
         items[index].diagnostics?.recordFailure(error)
         items[index].error = message
         _ = persist()
