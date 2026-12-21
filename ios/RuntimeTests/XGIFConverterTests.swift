@@ -124,9 +124,12 @@ final class XGIFConverterTests: XCTestCase {
             [kCGImageSourceShouldCache: false] as CFDictionary))
         XCTAssertEqual(CGImageSourceGetCount(source), 4)
         for index in 0..<4 {
-            let metadata = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any])
-            XCTAssertEqual((metadata[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, 3400)
-            XCTAssertEqual((metadata[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, 2160)
+            try autoreleasepool {
+                let frame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, index,
+                    [kCGImageSourceShouldCache: false] as CFDictionary))
+                XCTAssertEqual(frame.width, 3400)
+                XCTAssertEqual(frame.height, 2160)
+            }
         }
         XCTAssertEqual(try Data(contentsOf: movie), original)
         report("x-gif-full-size-video", ["width": 3400, "height": 2160, "frames": 4,

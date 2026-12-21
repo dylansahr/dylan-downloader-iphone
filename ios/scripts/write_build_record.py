@@ -59,13 +59,25 @@ def share_browser_live_evidence(directory):
     commits = report.get("commits")
     if type(commits) is not int or commits < 1:
         raise ValueError("The Share browser live probe did not commit a document.")
-    readiness = (report.get("exactPostRendered"), report.get("exactPostSignInViewRendered"))
-    if not all(type(value) is bool for value in readiness) or not any(readiness):
-        raise ValueError("The Share browser did not render the requested post or its own sign-in view.")
     dom = report.get("dom")
     if (not isinstance(dom, dict) or dom.get("visibleBody") is not True
             or type(dom.get("bodyCharacters")) is not int or dom["bodyCharacters"] < 20):
         raise ValueError("The Share browser live document has no visible substantive body.")
+    readiness = (report.get("exactPostRendered"), report.get("exactPostSignInViewRendered"),
+                 report.get("signInRequiredAtRequestedPost"))
+    if not all(type(value) is bool for value in readiness) or not any(readiness):
+        raise ValueError("The Share browser did not show the requested post or a sign-in view for it.")
+    if readiness[2]:
+        url = report.get("committedURL")
+        if (not isinstance(url, dict) or url.get("scheme") != "https"
+                or url.get("host") not in {"x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}
+                or url.get("credentialsPresent") is not False or url.get("port") not in (None, 443)
+                or re.fullmatch(r"/(?:[A-Za-z0-9_]{1,30}/status|i/web/status|statuses)/2116279269261500626"
+                                r"(?:/(?:photo|video)/[1-9][0-9]?)?/?", url.get("path") or "") is None):
+            raise ValueError("The X sign-in requirement must be shown at the requested post URL.")
+        require_fields(dom, {"hasRenderedMain": True, "hasVisibleXLoginLink": True,
+                             "mentionsSignIn": True, "mentionsRateLimit": False, "mentionsUnavailable": False},
+                       "X sign-in requirement")
     return report
 
 

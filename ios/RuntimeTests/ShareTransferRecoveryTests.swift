@@ -590,6 +590,7 @@ final class ShareTransferRecoveryTests: XCTestCase {
         try await waitUntil { !all.isHidden && all.isEnabled }
         all.sendActions(for: .touchUpInside)
         await fulfillment(of: [started], timeout: 5)
+        try await waitUntil { saves == 1 }
         let close = try button("SafariDownloadClose", in: controller.view)
         close.sendActions(for: .touchUpInside)
         close.sendActions(for: .touchUpInside)

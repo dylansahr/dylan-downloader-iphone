@@ -418,14 +418,16 @@ final class BrowserLiveProbeTests: XCTestCase {
     }
 
     @MainActor
-    func test02ProductionBrowserCommitsAndRendersTheReportedXPost() async throws {
+    func test02ProductionBrowserShowsTheReportedXPostOrSignInAtItsURL() async throws {
         let browser = try await RuntimeBrowser.make(mode: .production)
         defer { browser.close() }
         RuntimeReport.stage("production-reported-x-post", "requesting-navigation")
         browser.model?.navigate(to: xPost)
         let dom = await browser.waitForDocument(timeout: 40, minimumWait: 8, minimumCharacters: 20)
-        RuntimeReport.attach(browser.report(label: "production-reported-x-post", dom: dom),
-                             name: "production-reported-x-post", to: self)
+        let signInRequired = signInRequiredAtRequestedPost(browser.model?.committedURL, dom: dom)
+        var evidence = browser.report(label: "production-reported-x-post", dom: dom)
+        evidence["signInRequiredAtRequestedPost"] = signInRequired
+        RuntimeReport.attach(evidence, name: "production-reported-x-post", to: self)
         assertVisibleCommittedDocument(browser, dom: dom)
         XCTAssertTrue(browser.webView.url.map { XPostDiscovery.isWebsiteURL($0) } ?? false,
                       "The committed live page must remain on a recognized HTTPS X/Twitter origin.")
@@ -433,8 +435,8 @@ final class BrowserLiveProbeTests: XCTestCase {
                       "A proxy, rate-limit or server HTTP error is not a successful X page load.")
         let ownPostReady = dom["hasExpectedXArticle"] as? Bool == true
         let restrictedPostReady = dom["hasExpectedXSSRSignInPage"] as? Bool == true
-        XCTAssertTrue(ownPostReady || restrictedPostReady,
-                      "The page must render the exact X post or that post's own X sign-in/restricted view.")
+        XCTAssertTrue(ownPostReady || restrictedPostReady || signInRequired,
+                      "X must render the post, its own restricted view, or a visible sign-in requirement at the exact post URL.")
         XCTAssertGreaterThanOrEqual(dom["bodyCharacters"] as? Int ?? 0, 20,
                                     "A one-character/loading-only page is not sufficient readiness evidence.")
         // A visible sign-in or unavailable-post page is distinct from the app's
@@ -443,7 +445,7 @@ final class BrowserLiveProbeTests: XCTestCase {
     }
 
     @MainActor
-    func test03ShareBrowserCommitsTheReportedXPostWithoutLeavingItsScreen() async throws {
+    func test03ShareBrowserShowsTheReportedXPostOrSignInWithoutLeavingItsScreen() async throws {
         let controller = try SharePostBrowserViewController(postURL: xPost, onResult: { _ in
             XCTFail("The live readiness probe must not trigger a download.")
         }, onCancel: {})
@@ -473,10 +475,11 @@ final class BrowserLiveProbeTests: XCTestCase {
         }
         let exactPost = dom["hasExpectedXArticle"] as? Bool == true
         let exactSignIn = dom["hasExpectedXSSRSignInPage"] as? Bool == true
+        let signInRequired = signInRequiredAtRequestedPost(controller.fixtureCommittedURL, dom: dom)
         XCTAssertGreaterThan(controller.fixtureCommitCount, 0)
         XCTAssertEqual(controller.fixtureMainResponseStatus, 200)
         XCTAssertTrue(controller.fixtureCommittedURL.map(XPostDiscovery.isWebsiteURL) ?? false)
-        XCTAssertTrue(exactPost || exactSignIn, "The shared post or its own X sign-in view must actually render.")
+        XCTAssertTrue(exactPost || exactSignIn || signInRequired, "X must show the shared post or a visible sign-in requirement for it.")
         XCTAssertEqual(dom["visibleBody"] as? Bool, true)
         XCTAssertGreaterThanOrEqual(dom["bodyCharacters"] as? Int ?? 0, 20)
         XCTAssertGreaterThan(browser.bounds.width, 100)
@@ -488,10 +491,23 @@ final class BrowserLiveProbeTests: XCTestCase {
             "lastMainResponseStatus": controller.fixtureMainResponseStatus as Any? ?? NSNull(),
             "committedURL": RuntimeReport.url(controller.fixtureCommittedURL),
             "exactPostRendered": exactPost, "exactPostSignInViewRendered": exactSignIn,
+            "signInRequiredAtRequestedPost": signInRequired,
             "liveDownloadVerified": false, "accountSignInAttempted": false,
             "webViewAttached": browser.window != nil, "dom": dom,
             "privacy": "Only structural readiness flags; no account credentials, cookies or user page content recorded."
         ], name: "share-browser-live-x", to: self)
+    }
+
+    private func signInRequiredAtRequestedPost(_ committedURL: URL?, dom: [String: Any]) -> Bool {
+        guard let committedURL, let requestedID = XPostDiscovery.postID(for: xPost),
+              XPostDiscovery.isWebsiteURL(committedURL), XPostDiscovery.postID(for: committedURL) == requestedID else {
+            return false
+        }
+        // X can return a signed-out page on the original URL without exposing
+        // post metadata. Record the sign-in requirement separately.
+        return dom["hasRenderedMain"] as? Bool == true && dom["hasVisibleXLoginLink"] as? Bool == true
+            && dom["mentionsSignIn"] as? Bool == true && dom["mentionsRateLimit"] as? Bool == false
+            && dom["mentionsUnavailable"] as? Bool == false
     }
 
     @MainActor
