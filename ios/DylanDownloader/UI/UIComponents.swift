@@ -78,14 +78,15 @@ struct DownloadSelectionButton: View {
     }
 
     var body: some View {
+        let showsGIFTitle = savesAsGIF && !selection.isEmpty && !isSubmitting
         Button(action: action) {
             HStack(spacing: 10) {
                 if isSubmitting { ProgressView().tint(DDTheme.background) }
                 else { Image(systemName: "arrow.down.to.line") }
                 VStack(spacing: 3) {
-                    Text(title)
-                    if !selection.isEmpty && savesAsGIF {
-                        Text("Save to Photos as GIF").font(.caption)
+                    Text(showsGIFTitle ? "GIF" : title)
+                    if showsGIFTitle {
+                        Text(title).font(.caption)
                     }
                 }
             }
@@ -93,6 +94,8 @@ struct DownloadSelectionButton: View {
         }
         .buttonStyle(DDPrimaryButtonStyle())
         .disabled(selection.isEmpty || isSubmitting)
+        .accessibilityLabel(Text(showsGIFTitle ? "GIF" : title))
+        .accessibilityHint(Text(showsGIFTitle ? title : ""))
         .accessibilityIdentifier("DownloadSelection")
     }
 }

@@ -73,7 +73,9 @@ final class XPostDiscoveryTests: XCTestCase {
             "https://x.com/i/web/status/\(postID)",
             "https://x.com/i/status/\(postID)",
             "https://x.com/example/status/\(postID)/video/1",
-            "https://x.com/example/status/\(postID)/photo/1"
+            "https://x.com/example/status/\(postID)/photo/1",
+            "https://vxtwitter.com/example/status/\(postID)?a=fixture%2Bvalue&s=19",
+            "https://www.vxtwitter.com/example/status/\(postID)/video/1?tracking=fixture#player"
         ]
         for value in accepted {
             XCTAssertEqual(XPostDiscovery.postID(for: URL(string: value)!), postID, value)
@@ -83,6 +85,11 @@ final class XPostDiscoveryTests: XCTestCase {
             XCTAssertEqual(XPostDiscovery.browserPostURL(for: viewer), URL(string: accepted[0] + "?s=46#viewer"))
         }
         XCTAssertEqual(XPostDiscovery.browserPostURL(for: post), post)
+        for value in accepted.suffix(2) {
+            let mirror = URL(string: value)!
+            XCTAssertEqual(XPostDiscovery.browserPostURL(for: mirror), URL(string: accepted[0]))
+            XCTAssertFalse(XPostDiscovery.isWebsiteURL(mirror))
+        }
     }
 
     func testOnlyRecognizedSecurePostLinksAreResolved() {
@@ -99,6 +106,11 @@ final class XPostDiscoveryTests: XCTestCase {
             "https://x.com/example/status/\(postID)extra",
             "https://x.com/example/status/２１１４１５２１６１０３４６００８０４",
             "https://x.com/example/status/\(postID)/likes",
+            "http://vxtwitter.com/example/status/\(postID)",
+            "https://vxtwitter.com.evil.example/example/status/\(postID)",
+            "https://user:secret@vxtwitter.com/example/status/\(postID)",
+            "https://vxtwitter.com:8443/example/status/\(postID)",
+            "https://vxtwitter.com/example/status/\(postID)/likes",
             "https://video.twimg.com/tweet_video/animation.mp4"
         ]
         for value in rejected {
@@ -686,6 +698,10 @@ final class PublicFallbackAndFacebookTests: XCTestCase {
         let viewer = try XCTUnwrap(URL(string: "https://mobile.twitter.com/fixture/status/123456789/video/1?tracking=private"))
         XCTAssertEqual(try XPostDiscovery.vxTwitterURL(for: viewer).absoluteString,
                        "https://api.vxtwitter.com/fixture/status/123456789")
+        let mirror = try XCTUnwrap(URL(string: "https://vxtwitter.com/fixture/status/123456789?a=fixture%2Bvalue&s=19"))
+        XCTAssertEqual(try XPostDiscovery.vxTwitterURL(for: mirror).absoluteString,
+                       "https://api.vxtwitter.com/fixture/status/123456789")
+        XCTAssertEqual(try XPostDiscovery.fxEmbedURL(for: mirror), try XPostDiscovery.fxEmbedURL(for: post))
         for path in ["i/web/status/123456789", "statuses/123456789", "i/status/123456789"] {
             let link = try XCTUnwrap(URL(string: "https://x.com/" + path))
             XCTAssertEqual(try XPostDiscovery.vxTwitterURL(for: link).absoluteString,
@@ -742,17 +758,22 @@ final class PublicFallbackAndFacebookTests: XCTestCase {
 
     func testVxTwitterRecoversFxEmbedErrorsWithTheSamePost() async throws {
         let payload = try data(vxPayload([["type": "gif", "url": "https://video.twimg.com/tweet_video/Fixture.mp4"]]))
-        for error in [FxEmbedLookupError.httpStatus(404), .httpStatus(503), .noSupportedMedia] {
-            var calls: [URL] = []
-            let found = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in throw XPostDiscoveryError.unavailable },
-                fallback: { _ in throw error }, backup: { url in
-                    calls.append(url)
-                    return try XPostDiscovery.vxTwitterCandidates(in: payload, for: url)
-                })
-            XCTAssertEqual(calls, [post])
-            XCTAssertEqual(found.count, 1)
-            XCTAssertEqual(found.first?.sourcePageURL, post)
-            XCTAssertTrue(found.first?.savesAsGIFByDefault == true)
+        let mirror = try XCTUnwrap(URL(string: "https://vxtwitter.com/fixture/status/123456789?a=fixture%2Bvalue&s=19"))
+        for requested in [post, mirror] {
+            for error in [FxEmbedLookupError.httpStatus(404), .httpStatus(503), .noSupportedMedia] {
+                var calls: [URL] = []
+                let found = try await XPostDiscovery.resolvePublicPost(requested, primary: { _ in throw XPostDiscoveryError.unavailable },
+                    fallback: { _ in throw error }, backup: { url in
+                        calls.append(url)
+                        return try XPostDiscovery.vxTwitterCandidates(in: payload, for: url)
+                    })
+                XCTAssertEqual(calls, [requested])
+                XCTAssertEqual(found.first?.sourcePageURL, requested)
+                XCTAssertTrue(found.first?.savesAsGIFByDefault == true)
+                let result = try SharedLinkDiscovery.result(from: found, requestedURL: requested)
+                XCTAssertEqual(result.candidates.map(\.url.absoluteString), ["https://video.twimg.com/tweet_video/Fixture.mp4"])
+                XCTAssertEqual(result.mode, .xPost)
+            }
         }
     }
 

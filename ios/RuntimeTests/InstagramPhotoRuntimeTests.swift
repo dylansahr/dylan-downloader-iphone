@@ -14,6 +14,14 @@ final class InstagramPhotoRuntimeTests: XCTestCase {
             let pasted = try await SharedBrowserInput.pastedLink(from: [provider])
             XCTAssertEqual(pasted.absoluteString, source)
         }
+        let mirror = "https://vxtwitter.com/fixture/status/123?a=fixture%2Bvalue&s=19"
+        let sharedMirror = "Post link: " + mirror
+        XCTAssertEqual(try SharedBrowserInput.link(inSharedText: sharedMirror)?.absoluteString, mirror)
+        let mirrorPaste = try await SharedBrowserInput.pastedLink(from: [
+            NSItemProvider(item: sharedMirror as NSString, typeIdentifier: UTType.plainText.identifier)
+        ])
+        XCTAssertEqual(mirrorPaste.absoluteString, mirror)
+        XCTAssertEqual(XPostDiscovery.postID(for: mirrorPaste), "123")
         let generic = "https://media.example.test/picture.avif?sig=unchanged%2Bvalue"
         let pasted = try await SharedBrowserInput.pastedLink(from: [NSItemProvider(item: generic as NSString, typeIdentifier: UTType.plainText.identifier)])
         XCTAssertEqual(pasted.absoluteString, generic)

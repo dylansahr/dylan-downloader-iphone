@@ -107,11 +107,13 @@ struct XPostDetails: Codable, Hashable, Sendable {
 /// substitutes the author's avatar, a quoted post, or a recommended post.
 enum XPostDiscovery {
     private static let postHosts: Set<String> = ["x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"]
+    private static let vxTwitterHosts: Set<String> = ["vxtwitter.com", "www.vxtwitter.com"]
     private static let videoHosts: Set<String> = ["video.twimg.com", "video-s.twimg.com"]
     static let maximumResponseBytes = DownloadPolicy.maximumHTMLBytes
 
     static func postID(for url: URL) -> String? {
-        guard let parts = secureParts(url), let host = parts.host?.lowercased(), postHosts.contains(host),
+        guard let parts = secureParts(url), let host = parts.host?.lowercased(),
+              postHosts.contains(host) || vxTwitterHosts.contains(host),
               parts.percentEncodedPath == parts.path else { return nil }
         let pattern = #"^/(?:[A-Za-z0-9_]{1,30}/status|i/web/status|statuses)/([1-9][0-9]{0,19})(?:/(?:video|photo)/[1-9][0-9]?)?/?$"#
         return firstCapture(pattern, in: parts.path)
@@ -119,11 +121,18 @@ enum XPostDiscovery {
 
     static func isPostURL(_ url: URL) -> Bool { postID(for: url) != nil }
 
-    /// Open the post itself when the X app shared its photo or video viewer.
+    /// Open the original X post when the link points to a viewer or embed mirror.
     static func browserPostURL(for url: URL) -> URL? {
         guard isPostURL(url), var parts = secureParts(url) else { return nil }
-        guard let viewer = parts.path.range(of: #"/(?:video|photo)/[1-9][0-9]?/?$"#, options: .regularExpression) else { return url }
-        parts.path = String(parts.path[..<viewer.lowerBound])
+        if let viewer = parts.path.range(of: #"/(?:video|photo)/[1-9][0-9]?/?$"#, options: .regularExpression) {
+            parts.path = String(parts.path[..<viewer.lowerBound])
+        }
+        if vxTwitterHosts.contains(parts.host?.lowercased() ?? "") {
+            parts.host = "x.com"
+            parts.port = nil
+            parts.query = nil
+            parts.fragment = nil
+        }
         return parts.url
     }
 

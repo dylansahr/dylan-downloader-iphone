@@ -5,6 +5,25 @@ import Foundation
 final class SafariPageRecoveryTests: XCTestCase {
     private let post = URL(string: "https://x.com/example/status/2114152161034600804")!
 
+    func testVxTwitterPageLooksUpTheOriginalPostInsteadOfSavingItsPreview() async throws {
+        let mirror = try XCTUnwrap(URL(string: "https://vxtwitter.com/example/status/2114152161034600804?a=fixture&s=19"))
+        let preview = MediaCandidate(url: URL(string: "https://pbs.twimg.com/media/preview.jpg")!,
+                                     title: "Embed preview", kind: .image, sourcePageURL: mirror)
+        let snapshot = PageMediaResult(pageURL: mirror, candidates: [preview], mode: .generic,
+                                      explanation: "Preview", capped: false)
+        let photo = MediaCandidate(url: URL(string: "https://pbs.twimg.com/media/attachment.jpg?name=orig")!,
+                                   title: "Post photo", kind: .image, sourcePageURL: post)
+        let publicPost = page(candidates: [photo])
+        XCTAssertTrue(SafariPageRecovery.needsPublicVideoLookup(snapshot))
+        let result = try await SafariPageRecovery.resolve(snapshot) { shared in
+            XCTAssertEqual(shared, mirror)
+            return publicPost
+        }
+        XCTAssertEqual(result.pageURL, post)
+        XCTAssertEqual(result.mode, .xPost)
+        XCTAssertEqual(result.candidates.map(\.url), [photo.url])
+    }
+
     func testYouTubeShareRequiresExactVideoInsteadOfSafariThumbnail() async throws {
         let watch = URL(string: "https://www.youtube.com/watch?v=AbCdEfGh123")!
         let poster = MediaCandidate(url: URL(string: "https://i.ytimg.com/vi/AbCdEfGh123/default.jpg")!,

@@ -41,7 +41,7 @@ final class PhotosPermissionUITests: XCTestCase {
             throw PermissionFixtureError("The app did not report authorized read/write and add-only access after preparation.")
         }
         attachJSON(final, name: "Final Photos fixture authorization")
-        try verifyBackgroundButtonInMainApp(app)
+        try verifyDownloadButtonsInMainApp(app)
         let report: [String: Any] = [
             "fixtureOnly": true, "success": true, "identityVerified": true,
             "bundleIdentifier": "app.dylan.downloader", "simulatorUDID": expectedUUID.uuidString,
@@ -51,6 +51,7 @@ final class PhotosPermissionUITests: XCTestCase {
             "initialAddOnlyStatus": initial["addOnlyStatus"] as? Int ?? -1,
             "readWritePromptAccepted": readPromptAccepted, "addOnlyPromptAccepted": addPromptAccepted,
             "backgroundDownloadButtonVisible": true,
+            "gifDownloadButtonVisible": true,
             "authorizationMethod": "public-PhotoKit-system-permission-ui"
         ]
         let data = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
@@ -59,10 +60,29 @@ final class PhotosPermissionUITests: XCTestCase {
     }
 
     @MainActor
-    private func verifyBackgroundButtonInMainApp(_ app: XCUIApplication) throws {
+    private func verifyDownloadButtonsInMainApp(_ app: XCUIApplication) throws {
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
+        try findMedia(in: app, url: "https://example.test/fixture.mp4")
+        let download = app.buttons["DownloadSelection"]
+        guard download.waitForExistence(timeout: 12), download.isEnabled, download.isHittable,
+              download.label.contains("Download in Background") else {
+            throw PermissionFixtureError("The main app did not present a visible Download in Background button.")
+        }
+
+        app.terminate()
+        app.launch()
+        try findMedia(in: app, url: "https://video.twimg.com/tweet_video/Fixture.mp4")
+        let gif = app.buttons["DownloadSelection"]
+        guard gif.waitForExistence(timeout: 12), gif.label == "GIF", gif.isEnabled, gif.isHittable,
+              app.buttons["Video"].isHittable, app.buttons["Video + GIF"].isHittable else {
+            throw PermissionFixtureError("The main app did not present GIF, Video, and Video + GIF choices for an X animation.")
+        }
+    }
+
+    @MainActor
+    private func findMedia(in app: XCUIApplication, url: String) throws {
         let findMedia = app.buttons["MainFindMedia"]
         guard findMedia.waitForExistence(timeout: 12) else {
             throw PermissionFixtureError("The main app did not show Find Media.")
@@ -73,13 +93,8 @@ final class PhotosPermissionUITests: XCTestCase {
             throw PermissionFixtureError("The main app link field was unavailable.")
         }
         link.tap()
-        link.typeText("https://example.test/fixture.mp4")
+        link.typeText(url)
         findMedia.tap()
-        let download = app.buttons["DownloadSelection"]
-        guard download.waitForExistence(timeout: 12), download.isEnabled, download.isHittable,
-              download.label.contains("Download in Background") else {
-            throw PermissionFixtureError("The main app did not present a visible Download in Background button.")
-        }
     }
 
     @MainActor

@@ -439,7 +439,7 @@ enum MediaDiscovery {
             throw DownloaderError.authenticationRequired
         }
         // Apply the same rule after a short link redirects onto X.
-        if XPostDiscovery.isWebsiteURL(finalURL) {
+        if XPostDiscovery.isWebsiteURL(finalURL) || XPostDiscovery.isPostURL(finalURL) {
             guard requestedFacebookURL == nil else { throw FacebookVideoDiscoveryError.noVideo }
             guard requestedSnapchatURL == nil else { throw DownloaderError.noMedia }
             guard requestedReelURL == nil else { throw InstagramReelDiscoveryError.noVideo }

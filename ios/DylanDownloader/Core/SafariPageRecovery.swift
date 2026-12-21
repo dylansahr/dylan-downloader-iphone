@@ -8,7 +8,9 @@ enum SafariPageRecovery {
         if YouTubeDiscovery.isWebsiteURL(page.pageURL) { return true }
         if TikTokVideoDiscovery.isWebsiteURL(page.pageURL) { return true }
         if MediaDiscovery.xVideosID(for: page.pageURL) != nil { return true }
-        guard page.mode == .xPost, XPostDiscovery.isPostURL(page.pageURL),
+        guard XPostDiscovery.isPostURL(page.pageURL) else { return false }
+        if page.mode == .generic { return true }
+        guard page.mode == .xPost,
               !page.candidates.contains(where: isDownloadableVideo) else { return false }
         return page.candidates.isEmpty || page.xVideoCount > 0
             || page.candidates.contains(where: { $0.kind == .stream })
@@ -37,6 +39,12 @@ enum SafariPageRecovery {
         if RedditPostDiscovery.isWebsiteURL(page.pageURL) { return try await lookup(page.pageURL) }
         if MediaDiscovery.xVideosID(for: page.pageURL) != nil { return try await MediaDiscovery.resolveBrowserPageQuality(page) }
         guard needsPublicVideoLookup(page), let postID = XPostDiscovery.postID(for: page.pageURL) else { return page }
+        if page.mode == .generic {
+            // An embed mirror's page can show a preview of the post.
+            let found = try await lookup(page.pageURL)
+            try Task.checkCancellation()
+            return try SharedLinkDiscovery.result(from: found.candidates, requestedURL: page.pageURL)
+        }
         do {
             let found = try await lookup(page.pageURL)
             try Task.checkCancellation()
