@@ -289,6 +289,7 @@ enum DownloadDiagnostics {
 
     static func errorCode(_ error: Error) -> String {
         if let error = error as? XPostLookupFailure { return errorCode(error.underlying) }
+        if let error = error as? XEmbedLookupFailure { return errorCode(error.fxEmbed) + " · " + errorCode(error.vxTwitter) }
         let value = error as NSError
         let domain = value.domain.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) }
             ? String(value.domain.prefix(120)) : "System error"

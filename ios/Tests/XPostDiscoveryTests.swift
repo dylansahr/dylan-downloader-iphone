@@ -627,10 +627,13 @@ final class PublicFallbackAndFacebookTests: XCTestCase {
     func testFallbackRunsOnlyAfterUnavailablePublicLookup() async throws {
         let expected = try XPostDiscovery.fxEmbedCandidates(in: data(payload([["type": "video", "url": mp4]])), for: post)
         var calls = 0
-        _ = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in expected }, fallback: { _ in calls += 1; return [] })
+        let skipped: (URL) async throws -> [MediaCandidate] = { _ in XCTFail("Backup should be skipped"); return [] }
+        _ = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in expected },
+            fallback: { _ in calls += 1; return [] }, backup: skipped)
         XCTAssertEqual(calls, 0)
         for error in [XPostDiscoveryError.unavailable, .noAttachments, .noDirectVideo] {
-            let found = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in throw error }, fallback: { _ in calls += 1; return expected })
+            let found = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in throw error },
+                fallback: { _ in calls += 1; return expected }, backup: skipped)
             XCTAssertEqual(found, expected)
         }
         XCTAssertEqual(calls, 3)
@@ -638,22 +641,142 @@ final class PublicFallbackAndFacebookTests: XCTestCase {
 
     func testFallbackDoesNotRetryRateLimitsCancellationOrInvalidURLs() async {
         var calls = 0
+        let counted: (URL) async throws -> [MediaCandidate] = { _ in calls += 1; return [] }
+        let unavailable: (URL) async throws -> [MediaCandidate] = { _ in throw XPostDiscoveryError.unavailable }
         for error in [XPostDiscoveryError.rateLimited, .responseTooLarge, .tokenUnavailable] {
             do {
-                _ = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in throw error }, fallback: { _ in calls += 1; return [] })
+                _ = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in throw error }, fallback: counted, backup: counted)
                 XCTFail("Must retain primary error")
             } catch let actual as XPostDiscoveryError { XCTAssertEqual(actual, error) }
             catch { XCTFail("Unexpected error: \(error)") }
         }
         do {
-            _ = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in throw CancellationError() }, fallback: { _ in calls += 1; return [] })
+            _ = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in throw CancellationError() }, fallback: counted, backup: counted)
             XCTFail("Must retain cancellation")
         } catch is CancellationError {} catch { XCTFail("Unexpected cancellation: \(error)") }
         do {
-            _ = try await XPostDiscovery.resolvePublicPost(URL(string: "https://example.test/not-x")!, primary: { _ in calls += 1; return [] }, fallback: { _ in calls += 1; return [] })
+            _ = try await XPostDiscovery.resolvePublicPost(URL(string: "https://example.test/not-x")!,
+                primary: counted, fallback: counted, backup: counted)
             XCTFail("Must reject invalid input")
         } catch {}
+        for code in [400, 401, 403, 410, 429, 451] {
+            do {
+                _ = try await XPostDiscovery.resolvePublicPost(post, primary: unavailable,
+                    fallback: { _ in throw FxEmbedLookupError.httpStatus(code) }, backup: counted)
+                XCTFail("Backup must respect HTTP \(code)")
+            } catch { XCTAssertEqual((error as NSError).code, code) }
+        }
+        do {
+            _ = try await XPostDiscovery.resolvePublicPost(post, primary: unavailable,
+                fallback: { _ in throw FxEmbedLookupError.unavailable }, backup: counted)
+            XCTFail("Backup must respect an invalid or private FxEmbed response")
+        } catch { XCTAssertEqual((error as NSError).code, 0) }
         XCTAssertEqual(calls, 0)
+    }
+
+    private func vxPayload(_ media: [[String: Any]]) -> [String: Any] {
+        ["tweetID": "123456789", "tweetURL": "https://twitter.com/fixture/status/123456789",
+         "user_screen_name": "fixture", "user_name": "Fixture Author", "likes": 24,
+         "retweet": NSNull(), "retweetURL": NSNull(), "media_extended": media]
+    }
+
+    func testVxTwitterSendsOnlyThePostPathIncludingIDOnlyLinks() throws {
+        XCTAssertEqual(try XPostDiscovery.vxTwitterURL(for: post).absoluteString,
+                       "https://api.vxtwitter.com/fixture/status/123456789")
+        let viewer = try XCTUnwrap(URL(string: "https://mobile.twitter.com/fixture/status/123456789/video/1?tracking=private"))
+        XCTAssertEqual(try XPostDiscovery.vxTwitterURL(for: viewer).absoluteString,
+                       "https://api.vxtwitter.com/fixture/status/123456789")
+        for path in ["i/web/status/123456789", "statuses/123456789", "i/status/123456789"] {
+            let link = try XCTUnwrap(URL(string: "https://x.com/" + path))
+            XCTAssertEqual(try XPostDiscovery.vxTwitterURL(for: link).absoluteString,
+                           "https://api.vxtwitter.com/i/status/123456789")
+        }
+        XCTAssertThrowsError(try XPostDiscovery.vxTwitterURL(for: XCTUnwrap(URL(string: "https://example.test/fixture/status/123456789"))))
+    }
+
+    func testVxTwitterRetainsOriginalVideoGIFPhotoAndStreamThroughShareSelection() throws {
+        let animation = "https://video.twimg.com/tweet_video/Fixture.mp4"
+        let thumbnail = "https://pbs.twimg.com/tweet_video_thumb/Fixture.jpg"
+        let photo = "https://pbs.twimg.com/media/Fixture.jpg?name=large"
+        let playlist = "https://video.twimg.com/ext_tw_video/987/pu/pl/master.m3u8"
+        let found = try XPostDiscovery.vxTwitterCandidates(in: data(vxPayload([
+            ["type": "gif", "url": animation, "thumbnail_url": thumbnail],
+            ["type": "video", "url": mp4, "size": ["width": 720, "height": 1080]],
+            ["type": "image", "url": photo, "thumbnail_url": photo],
+            ["type": "video", "url": playlist]
+        ])), for: post)
+        XCTAssertEqual(found.map(\.kind), [.video, .video, .image, .stream])
+        XCTAssertEqual(found.map(\.url.absoluteString), [animation, mp4, photo, playlist])
+        XCTAssertEqual(found[0].previewURL?.absoluteString, thumbnail)
+        XCTAssertTrue(found[0].savesAsGIFByDefault)
+        XCTAssertEqual(found[1].quality?.height, 1080)
+        XCTAssertEqual(found[2].xOriginalPhotoURL?.absoluteString, "https://pbs.twimg.com/media/Fixture?format=jpg&name=orig")
+        XCTAssertTrue(found.allSatisfy { $0.sourcePageURL == post && $0.xPostDetails?.handle == "fixture" })
+        let shared = try SharedLinkDiscovery.result(from: found, requestedURL: post)
+        XCTAssertEqual(shared.mode, .xPost)
+        XCTAssertEqual(shared.candidates.map(\.url), found.map(\.url))
+    }
+
+    func testVxTwitterRejectsMismatchesRetweetsAndUntrustedAttachments() throws {
+        let valid = vxPayload([["type": "video", "url": mp4]])
+        let replacements: [(String, Any)] = [
+            ("tweetID", "456"), ("tweetURL", "https://x.com/other/status/456"),
+            ("protected", true), ("user_protected", true), ("retweetURL", "https://x.com/other/status/456"),
+            ("retweet", ["tweetID": "456"]), ("media_extended", [])
+        ]
+        for (key, value) in replacements {
+            var bad = valid
+            bad[key] = value
+            bad["qrt"] = vxPayload([["type": "video", "url": mp4]])
+            bad["mediaURLs"] = [mp4]
+            XCTAssertThrowsError(try XPostDiscovery.vxTwitterCandidates(in: data(bad), for: post), key)
+        }
+        for source in ["https://example.test/clip.mp4", "https://video.twimg.com.example.test/clip.mp4",
+                       "https://user:pass@video.twimg.com/clip.mp4", "https://video.twimg.com/clip.jpg"] {
+            var fixture = valid
+            fixture["media_extended"] = [["type": "image", "url": "https://pbs.twimg.com/media/Preview.jpg"],
+                                         ["type": "video", "url": source]]
+            XCTAssertThrowsError(try XPostDiscovery.vxTwitterCandidates(in: data(fixture), for: post))
+        }
+    }
+
+    func testVxTwitterRecoversFxEmbedErrorsWithTheSamePost() async throws {
+        let payload = try data(vxPayload([["type": "gif", "url": "https://video.twimg.com/tweet_video/Fixture.mp4"]]))
+        for error in [FxEmbedLookupError.httpStatus(404), .httpStatus(503), .noSupportedMedia] {
+            var calls: [URL] = []
+            let found = try await XPostDiscovery.resolvePublicPost(post, primary: { _ in throw XPostDiscoveryError.unavailable },
+                fallback: { _ in throw error }, backup: { url in
+                    calls.append(url)
+                    return try XPostDiscovery.vxTwitterCandidates(in: payload, for: url)
+                })
+            XCTAssertEqual(calls, [post])
+            XCTAssertEqual(found.count, 1)
+            XCTAssertEqual(found.first?.sourcePageURL, post)
+            XCTAssertTrue(found.first?.savesAsGIFByDefault == true)
+        }
+    }
+
+    func testVxTwitterFailureKeepsBothProviderErrorsAndHonorsCancellation() async throws {
+        let primary: (URL) async throws -> [MediaCandidate] = { _ in throw XPostDiscoveryError.unavailable }
+        let fallback: (URL) async throws -> [MediaCandidate] = { _ in throw FxEmbedLookupError.httpStatus(404) }
+        do {
+            _ = try await XPostDiscovery.resolvePublicPost(post, primary: primary, fallback: fallback,
+                backup: { _ in throw VxTwitterLookupError.httpStatus(404) })
+            XCTFail("No attachment should be returned")
+        } catch {
+            var timeline = DownloadDiagnostics.Timeline()
+            timeline.identifyPost(post)
+            timeline.recordFailure(error)
+            XCTAssertEqual(DownloadDiagnostics.errorCode(error), "FxEmbedLookupError 404 · VxTwitterLookupError 404")
+            XCTAssertTrue(SharedLinkDiscovery.message(for: error).contains("vxTwitter returned HTTP 404"))
+            XCTAssertTrue(timeline.summary.contains("FxEmbedLookupError 404 · VxTwitterLookupError 404"))
+            XCTAssertEqual(timeline.postURL?.absoluteString, "https://x.com/fixture/status/123456789")
+        }
+        do {
+            _ = try await XPostDiscovery.resolvePublicPost(post, primary: primary, fallback: fallback,
+                backup: { _ in throw CancellationError() })
+            XCTFail("Cancellation should be preserved")
+        } catch { XCTAssertTrue(error is CancellationError) }
     }
 
     func testFacebookVideoRoutesAreStrictAndOrdinaryPhotosRemainPhotos() {

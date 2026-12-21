@@ -99,6 +99,7 @@ def release_fixture_evidence(directory):
         'pixiv-ugoira-cancellation': {'cancelledBeforeDecode': True, 'cancelledAfterOneEncodedFrame': True, 'partialOutputAbsent': True, 'originalBytesPreserved': True},
         "facebook-public-embed-photos": {"exactPostOnly": True, "HDSelected": True, "originalBytesPreserved": True, "audioTrackPreserved": True, "photosAssetVerified": True, "hostLoginImported": False, "physicalFacebookAppShareTested": False},
         "x-fxembed-share-photos": {"fallbackUsed": True, "exactPostPreserved": True, "originalBytesPreserved": True, "photosAssetVerified": True, "noHostLoginImported": True, "physicalXShareInvocationTested": False},
+        "x-vxtwitter-share-photos": {"fallbackUsed": True, "exactPostPreserved": True, "originalBytesPreserved": True, "photosAssetVerified": True, "noHostLoginImported": True, "physicalXShareInvocationTested": False},
         "facebook-reel-cover-policy": {"coverRejected": True, "exposedVideoRetained": True, "sourceQueryPreserved": True, "optionalCoverPreserved": True, "physicalFacebookDownloadTested": False},
         "share-video-and-cover": {"bothAssetsVerified": True, "originalBytesPreserved": True, "coverBytesPreserved": True, "coverRetryDoesNotDuplicateVideo": True, "singleInvocation": True, "videoOnlyVerified": True, "coverOnlyVerified": True, "independentSelections": True},
         "share-action-configuration": {

@@ -199,21 +199,31 @@ enum XPostDiscovery {
     }
 
     static func inspect(_ url: URL) async throws -> [MediaCandidate] {
-        try await resolvePublicPost(url, primary: inspectXEmbed, fallback: inspectFxEmbed)
+        try await resolvePublicPost(url, primary: inspectXEmbed, fallback: inspectFxEmbed, backup: inspectVxTwitter)
     }
 
     /// Only an unavailable public embed can use the secondary public service.
     /// Cancellation, rate limits and invalid inputs never launch another request.
     static func resolvePublicPost(_ url: URL,
         primary: (URL) async throws -> [MediaCandidate],
-        fallback: (URL) async throws -> [MediaCandidate]) async throws -> [MediaCandidate] {
+        fallback: (URL) async throws -> [MediaCandidate],
+        backup: (URL) async throws -> [MediaCandidate]) async throws -> [MediaCandidate] {
         guard postID(for: url) != nil else { throw DownloaderError.invalidURL }
         try Task.checkCancellation()
         do { return try await primary(url) }
         catch let error as XPostDiscoveryError {
             guard [.unavailable, .noAttachments, .noDirectVideo].contains(error) else { throw error }
+        }
+        try Task.checkCancellation()
+        do { return try await fallback(url) }
+        catch let first as FxEmbedLookupError where first.permitsBackupLookup {
             try Task.checkCancellation()
-            return try await fallback(url)
+            do { return try await backup(url) }
+            catch {
+                try Task.checkCancellation()
+                if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
+                throw XEmbedLookupFailure(fxEmbed: first, vxTwitter: error)
+            }
         }
     }
 
@@ -224,7 +234,20 @@ enum XPostDiscovery {
         return endpoint
     }
 
+    static func vxTwitterURL(for url: URL) throws -> URL {
+        guard let id = postID(for: url), let page = browserPostURL(for: url) else {
+            throw DownloaderError.invalidURL
+        }
+        let path = page.path.split(separator: "/")
+        let handle = path.count == 3 && path[1] == "status" ? String(path[0]) : "i"
+        guard let endpoint = URL(string: "https://api.vxtwitter.com/\(handle)/status/\(id)") else {
+            throw DownloaderError.invalidURL
+        }
+        return endpoint
+    }
+
     private static let fxEmbedCache = XPostResponseCache()
+    private static let vxTwitterCache = XPostResponseCache()
 
     private static func inspectFxEmbed(_ url: URL) async throws -> [MediaCandidate] {
         let endpoint = try fxEmbedURL(for: url)
@@ -238,6 +261,21 @@ enum XPostDiscovery {
         try Task.checkCancellation()
         let candidates = try fxEmbedCandidates(in: data, for: url)
         await fxEmbedCache.insert(data, for: id)
+        return candidates
+    }
+
+    private static func inspectVxTwitter(_ url: URL) async throws -> [MediaCandidate] {
+        let endpoint = try vxTwitterURL(for: url)
+        guard let id = postID(for: url) else { throw DownloaderError.invalidURL }
+        try Task.checkCancellation()
+        if let cached = await vxTwitterCache.value(for: id) {
+            try Task.checkCancellation()
+            return try vxTwitterCandidates(in: cached, for: url)
+        }
+        let data = try await XPostJSONLoader.fetch(endpoint, timeout: 9)
+        try Task.checkCancellation()
+        let candidates = try vxTwitterCandidates(in: data, for: url)
+        await vxTwitterCache.insert(data, for: id)
         return candidates
     }
 
@@ -369,6 +407,64 @@ enum XPostDiscovery {
         return found.map { candidate in
             var result = candidate
             result.title += " · FxEmbed lookup"
+            result.xPostDetails = details
+            return result
+        }
+    }
+
+    static func vxTwitterCandidates(in data: Data, for url: URL) throws -> [MediaCandidate] {
+        guard data.count <= maximumResponseBytes else { throw XPostDiscoveryError.responseTooLarge }
+        guard let id = postID(for: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              root["tweetID"] as? String == id,
+              let address = root["tweetURL"] as? String, let returned = URL(string: address), postID(for: returned) == id,
+              root["error"] == nil, root["protected"] as? Bool != true, root["user_protected"] as? Bool != true,
+              root["retweet"] == nil || root["retweet"] is NSNull,
+              (root["retweetURL"] as? String ?? "").isEmpty else { throw VxTwitterLookupError.unavailable }
+        guard let media = root["media_extended"] as? [[String: Any]], !media.isEmpty else {
+            throw VxTwitterLookupError.noSupportedMedia
+        }
+        guard media.count <= DownloadPolicy.maximumCandidates else { throw XPostDiscoveryError.responseTooLarge }
+        let attachments: [[String: Any]] = try media.map { item in
+            guard let type = item["type"] as? String, let raw = item["url"] as? String else {
+                throw VxTwitterLookupError.unavailable
+            }
+            switch type {
+            case "image", "photo":
+                return ["type": "photo", "media_url_https": raw]
+            case "video", "gif", "animated_gif":
+                let mime: String
+                if trustedVideoURL(raw) != nil { mime = "video/mp4" }
+                else if trustedHLSURL(raw) != nil { mime = "application/vnd.apple.mpegurl" }
+                else { throw VxTwitterLookupError.noSupportedMedia }
+                let thumb = (item["thumbnail_url"] as? String).flatMap { value -> String? in
+                    guard let preview = URL(string: value), isQuotedPreviewURL(preview) else { return nil }
+                    return value
+                }
+                var variant = item["size"] as? [String: Any] ?? [:]
+                variant["url"] = raw
+                variant["content_type"] = mime
+                return ["type": type == "video" ? "video" : "animated_gif", "media_url_https": thumb ?? "",
+                        "video_info": ["variants": [variant]]]
+            default:
+                throw VxTwitterLookupError.unavailable
+            }
+        }
+        let normalized = try JSONSerialization.data(withJSONObject: ["id_str": id, "mediaDetails": attachments])
+        let found: [MediaCandidate]
+        do { found = try candidates(in: normalized, for: url) }
+        catch let error as XPostDiscoveryError where error == .noAttachments || error == .noDirectVideo {
+            throw VxTwitterLookupError.noSupportedMedia
+        }
+        let fields: [String: Any?] = [
+            "id": id, "handle": root["user_screen_name"], "name": root["user_name"],
+            "avatar": root["user_profile_image_url"], "caption": root["text"], "postedAt": root["date_epoch"],
+            "replies": root["replies"], "reposts": root["retweets"], "likes": root["likes"]
+        ]
+        let details = XPostDetails.parse(fields.compactMapValues { $0 }, for: id)
+        return found.map { candidate in
+            var result = candidate
+            result.title += " · vxTwitter lookup"
             result.xPostDetails = details
             return result
         }
@@ -640,7 +736,9 @@ private final class XPostJSONLoader: NSObject, URLSessionDataDelegate, @unchecke
     static func fetch(_ url: URL, timeout: TimeInterval? = nil) async throws -> Data {
         guard url.scheme == "https", url.user == nil, url.password == nil,
               url.port == nil, let host = url.host?.lowercased(),
-              ["cdn.syndication.twimg.com", "api.fxtwitter.com"].contains(host) else { throw XPostDiscoveryError.unavailable }
+              ["cdn.syndication.twimg.com", "api.fxtwitter.com", "api.vxtwitter.com"].contains(host) else {
+            throw XPostDiscoveryError.unavailable
+        }
         let loader = XPostJSONLoader()
         loader.expectedHost = host
         return try await withTaskCancellationHandler(operation: {
@@ -694,13 +792,19 @@ private final class XPostJSONLoader: NSObject, URLSessionDataDelegate, @unchecke
               response.url?.host?.lowercased() == expectedHost else {
             completionHandler(.cancel); finish(.failure(XPostDiscoveryError.unavailable)); return
         }
-        if expectedHost == "api.fxtwitter.com", response.statusCode != 200 {
-            completionHandler(.cancel); finish(.failure(FxEmbedLookupError.httpStatus(response.statusCode))); return
+        let status = response.statusCode
+        guard status == 200 else {
+            let error: Error
+            switch expectedHost {
+            case "api.fxtwitter.com": error = FxEmbedLookupError.httpStatus(status)
+            case "api.vxtwitter.com": error = VxTwitterLookupError.httpStatus(status)
+            default: error = status == 429 ? XPostDiscoveryError.rateLimited : XPostDiscoveryError.unavailable
+            }
+            completionHandler(.cancel)
+            finish(.failure(error))
+            return
         }
-        if response.statusCode == 429 {
-            completionHandler(.cancel); finish(.failure(XPostDiscoveryError.rateLimited)); return
-        }
-        guard response.statusCode == 200, DownloadPolicy.mime(response.mimeType) == "application/json" else {
+        guard DownloadPolicy.mime(response.mimeType) == "application/json" else {
             completionHandler(.cancel); finish(.failure(XPostDiscoveryError.unavailable)); return
         }
         guard response.expectedContentLength <= Int64(XPostDiscovery.maximumResponseBytes) else {
@@ -735,6 +839,13 @@ enum FxEmbedLookupError: LocalizedError, CustomNSError {
     case noSupportedMedia
     case httpStatus(Int)
 
+    var permitsBackupLookup: Bool {
+        switch self {
+        case .noSupportedMedia, .httpStatus(404), .httpStatus(500...599): return true
+        default: return false
+        }
+    }
+
     static let errorDomain = "FxEmbedLookupError"
     var errorCode: Int {
         switch self {
@@ -758,5 +869,41 @@ enum FxEmbedLookupError: LocalizedError, CustomNSError {
         case .httpStatus(let code):
             return "FxEmbed returned HTTP \(code) for this post."
         }
+    }
+}
+
+enum VxTwitterLookupError: LocalizedError, CustomNSError, Equatable {
+    case unavailable
+    case noSupportedMedia
+    case httpStatus(Int)
+
+    static let errorDomain = "VxTwitterLookupError"
+    var errorCode: Int {
+        switch self {
+        case .unavailable: return 0
+        case .noSupportedMedia: return 1
+        case .httpStatus(let code): return code
+        }
+    }
+    var errorUserInfo: [String: Any] {
+        [NSLocalizedDescriptionKey: errorDescription ?? "vxTwitter lookup failed."]
+    }
+    var errorDescription: String? {
+        switch self {
+        case .unavailable: return "vxTwitter did not return a usable public response."
+        case .noSupportedMedia: return "vxTwitter found the post but did not return a supported file."
+        case .httpStatus(429): return "vxTwitter is limiting requests. Wait before retrying."
+        case .httpStatus(let code): return "vxTwitter returned HTTP \(code) for this post."
+        }
+    }
+}
+
+struct XEmbedLookupFailure: LocalizedError {
+    let fxEmbed: FxEmbedLookupError
+    let vxTwitter: Error
+
+    var errorDescription: String? {
+        let backup = (vxTwitter as? VxTwitterLookupError)?.localizedDescription ?? "The backup X lookup could not complete."
+        return fxEmbed.localizedDescription + " " + backup
     }
 }

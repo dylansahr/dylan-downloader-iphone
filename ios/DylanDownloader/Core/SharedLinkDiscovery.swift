@@ -226,6 +226,7 @@ enum SharedLinkDiscovery {
         if let error = error as? SharedLinkDiscoveryError { return error.localizedDescription }
         if let error = error as? FacebookVideoDiscoveryError { return error.localizedDescription }
         if let error = error as? FxEmbedLookupError { return error.localizedDescription }
+        if let error = error as? XEmbedLookupFailure { return error.localizedDescription }
         if let error = error as? YouTubeDiscoveryError { return error.localizedDescription }
         if let error = error as? TikTokVideoError { return error.localizedDescription }
         if let error = error as? RedditDiscoveryError { return error.localizedDescription }

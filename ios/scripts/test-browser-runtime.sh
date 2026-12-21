@@ -372,7 +372,7 @@ expected = {
     'pixiv-ugoira-resource-policy',
     'pixiv-ugoira-cancellation',
     'facebook-public-embed-photos',
-    'x-fxembed-share-photos', 'facebook-reel-cover-policy', 'share-video-and-cover',
+    'x-fxembed-share-photos', 'x-vxtwitter-share-photos', 'facebook-reel-cover-policy', 'share-video-and-cover',
     'production-layout', 'deterministic-cancel-preserves-document',
     'safari-exact-post-parity', 'safari-gif-source', 'safari-reject-unowned',
     'safari-stream-only', 'safari-reel-cover-filter',

@@ -76,6 +76,44 @@ final class PhotoLibrarySaveTests: XCTestCase {
 
     @MainActor
     func testFxEmbedFallbackShareSavesExactOriginalIntoPhotos() async throws {
+        try await verifyPublicXShareSave(reportLabel: "x-fxembed-share-photos") { post, remote in
+            let json = try JSONSerialization.data(withJSONObject: ["code": 200, "status": ["id": "123456789",
+                "url": "https://x.com/fixture/status/123456789", "provider": "twitter",
+                "author": ["protected": false, "name": "Fixture Author", "screen_name": "fixture"],
+                "media": ["all": [["type": "video", "url": remote.absoluteString]]]]])
+            return try await XPostDiscovery.resolvePublicPost(post,
+                primary: { _ in throw XPostDiscoveryError.unavailable }, fallback: { requested in
+                    XCTAssertEqual(requested, post)
+                    XCTAssertEqual(try XPostDiscovery.fxEmbedURL(for: requested).absoluteString, "https://api.fxtwitter.com/2/status/123456789")
+                    return try XPostDiscovery.fxEmbedCandidates(in: json, for: requested)
+                }, backup: { _ in
+                    XCTFail("The backup should be skipped when FxEmbed succeeds.")
+                    throw VxTwitterLookupError.unavailable
+                })
+        }
+    }
+
+    @MainActor
+    func testVxTwitterFallbackAfterFxEmbed404SavesAnOriginalFromShare() async throws {
+        try await verifyPublicXShareSave(reportLabel: "x-vxtwitter-share-photos") { post, remote in
+            let json = try JSONSerialization.data(withJSONObject: ["tweetID": "123456789",
+                "tweetURL": "https://twitter.com/fixture/status/123456789",
+                "user_screen_name": "fixture", "user_name": "Fixture Author",
+                "media_extended": [["type": "video", "url": remote.absoluteString]]])
+            return try await XPostDiscovery.resolvePublicPost(post,
+                primary: { _ in throw XPostDiscoveryError.unavailable },
+                fallback: { _ in throw FxEmbedLookupError.httpStatus(404) },
+                backup: { requested in
+                    XCTAssertEqual(requested, post)
+                    XCTAssertEqual(try XPostDiscovery.vxTwitterURL(for: requested).absoluteString, "https://api.vxtwitter.com/fixture/status/123456789")
+                    return try XPostDiscovery.vxTwitterCandidates(in: json, for: requested)
+                })
+        }
+    }
+
+    @MainActor
+    private func verifyPublicXShareSave(reportLabel: String,
+        lookup: @escaping @MainActor (URL, URL) async throws -> [MediaCandidate]) async throws {
         try await requireFixtureLibraryAccess()
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }
@@ -84,10 +122,6 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let remote = URL(string: "https://video.twimg.com/amplify_video/987/vid/avc1/160x90/fixture.mp4?sig=fixture%2Bvalue")!
         HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: remote)
         let post = URL(string: "https://x.com/fixture/status/123456789?s=46")!
-        let json = try JSONSerialization.data(withJSONObject: ["code": 200, "status": ["id": "123456789",
-            "url": "https://x.com/fixture/status/123456789", "provider": "twitter",
-            "author": ["protected": false, "name": "Fixture Author", "screen_name": "fixture"],
-            "media": ["all": [["type": "video", "url": remote.absoluteString]]]]])
         let item = NSExtensionItem()
         item.attachments = [NSItemProvider(item: post as NSURL, typeIdentifier: UTType.url.identifier)]
         let controller = ActionViewController()
@@ -98,14 +132,11 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [HLSFixtureURLProtocol.self]
         controller.fixtureSessionConfiguration = config
-        var fallbackUsed = false
+        var lookupCompleted = false
         controller.fixtureSharedLinkLookup = { url in
-            let candidates = try await XPostDiscovery.resolvePublicPost(url, primary: { _ in throw XPostDiscoveryError.unavailable }, fallback: { requested in
-                fallbackUsed = true
-                XCTAssertEqual(requested, post)
-                XCTAssertEqual(try XPostDiscovery.fxEmbedURL(for: requested).absoluteString, "https://api.fxtwitter.com/2/status/123456789")
-                return try XPostDiscovery.fxEmbedCandidates(in: json, for: requested)
-            })
+            XCTAssertEqual(url, post)
+            let candidates = try await lookup(url, remote)
+            lookupCompleted = true
             return try SharedLinkDiscovery.result(from: candidates, requestedURL: url)
         }
         controller.loadViewIfNeeded()
@@ -126,10 +157,10 @@ final class PhotoLibrarySaveTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(creation, started.addingTimeInterval(-1))
         XCTAssertLessThanOrEqual(creation, Date().addingTimeInterval(1))
         XCTAssertEqual(returned, original)
-        XCTAssertTrue(fallbackUsed)
+        XCTAssertTrue(lookupCompleted)
         done.sendActions(for: .touchUpInside)
         XCTAssertEqual(ending.completions, 1)
-        report("x-fxembed-share-photos", ["fallbackUsed": true, "exactPostPreserved": true,
+        report(reportLabel, ["fallbackUsed": lookupCompleted, "exactPostPreserved": true,
             "originalBytesPreserved": true, "photosAssetVerified": true, "photosUsesDownloadTime": true,
             "noHostLoginImported": true, "physicalXShareInvocationTested": false])
     }
