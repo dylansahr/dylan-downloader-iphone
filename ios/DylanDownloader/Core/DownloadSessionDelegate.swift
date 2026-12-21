@@ -29,6 +29,7 @@ enum DownloadEvent: Sendable {
 /// returns, including when iOS relaunches the app for a background completion.
 final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     var deliver: ((DownloadEvent) -> Void)?
+    var invalidated: (() -> Void)?
     private let disk: DownloadDiskStore?
     private let lock = NSLock()
     private var contexts: [UUID: DownloadItem] = [:]
@@ -173,6 +174,10 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, @unch
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) { deliver?(.drained) }
+
+    func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {
+        if error != nil { invalidated?() }
+    }
 
     private func retryListedXPhoto(for item: DownloadItem, task: URLSessionTask) -> Bool {
         guard item.status == .downloading, item.useListedXPhoto != true,

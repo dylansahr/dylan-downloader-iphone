@@ -85,7 +85,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     var fixtureChoiceThumbnailLoader: ((URL) async -> UIImage?)?
     var fixtureCopyBackgroundLink: ((URL) -> Void)?
     var fixturePostLinkInbox: ShareDownloadInbox?
-    var fixtureQueueBackground: (([MediaCandidate]) throws -> Void)?
+    var fixtureQueueBackground: (([MediaCandidate], ShareDownloadInbox.Output) throws -> Void)?
     var fixtureSizeLookup: (@MainActor (MediaCandidate) async -> Int64?)?
 
     private func fixtureBytes(for candidate: MediaCandidate) async -> Int64? {
@@ -103,6 +103,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private let messageLabel = UILabel()
     private let recoveryLabel = UILabel()
     private let progressLabel = UILabel()
+    private let batchProgressLabel = UILabel()
     private let progressView = UIProgressView(progressViewStyle: .default)
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let scroll = UIScrollView()
@@ -284,6 +285,12 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         progressLabel.textColor = muted
         progressLabel.numberOfLines = 0
         progressLabel.adjustsFontForContentSizeCategory = true
+        batchProgressLabel.font = .preferredFont(forTextStyle: .footnote)
+        batchProgressLabel.textColor = muted
+        batchProgressLabel.numberOfLines = 0
+        batchProgressLabel.adjustsFontForContentSizeCategory = true
+        batchProgressLabel.isHidden = true
+        batchProgressLabel.accessibilityIdentifier = "SafariBatchProgress"
         progressView.progressTintColor = mint
         progressView.trackTintColor = panel
         spinner.color = mint
@@ -379,7 +386,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         let previewHeight = previewImage.heightAnchor.constraint(equalToConstant: 160)
         previewHeight.priority = .defaultHigh
         previewHeight.isActive = true
-        let arrangedViews: [UIView] = [previewImage, titleLabel, sourceLabel, inputLabel, messageLabel, spinner, choices, recoveryLabel, progressView, progressLabel, detailsLabel]
+        let arrangedViews: [UIView] = [previewImage, titleLabel, sourceLabel, inputLabel, messageLabel, spinner, choices, recoveryLabel, progressView, progressLabel, batchProgressLabel, detailsLabel]
         for item in arrangedViews {
             stack.addArrangedSubview(item)
         }
@@ -986,6 +993,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         }
         progressView.isHidden = stage != .downloading
         progressLabel.isHidden = !(stage == .downloading || stage == .convertingGIF) && (!showDetails || !(stage == .ready || stage == .savingPhotos || stage == .savedPhotos))
+        updateBatchProgress()
         primary.configuration?.baseBackgroundColor = mint
         primary.configuration?.baseForegroundColor = background
         primary.isHidden = working || stage == .browsing || (stage == .savedPhotos && remaining.isEmpty)
@@ -1007,6 +1015,8 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
         backgroundDownloadButton.isHidden = !backgroundAvailable
         backgroundDownloadButton.isEnabled = backgroundAvailable && !requestingBackgroundPhotoAccess
             && !selected.isEmpty && selected.allSatisfy(ShareDownloadInbox.supports)
+        backgroundDownloadButton.configuration?.subtitle = selected.contains(where: \.canConvertToGIF) && allGIFs
+            ? "Choose video or GIF" : "Save to Photos"
         let offersPostHandoff = stage == .empty && sharedPostURL != nil
         sendPostLinkButton.isHidden = !offersPostHandoff
         sendPostLinkButton.isEnabled = offersPostHandoff
@@ -1089,10 +1099,34 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     @objc private func backgroundDownloadTapped() {
-        guard !hasFinished, backgroundDownloadButton.isEnabled, usesSharedDownloadQueue,
+        guard !hasFinished, presentedViewController == nil, backgroundDownloadButton.isEnabled, usesSharedDownloadQueue,
               stage == .choices || stage == .failed else { return }
         let selected = selectedRemainingIndices.compactMap { result?.candidates[$0] }
         guard !selected.isEmpty, selected.allSatisfy(ShareDownloadInbox.supports) else { return }
+        guard selected.contains(where: \.canConvertToGIF), selected.allSatisfy(ShareDownloadInbox.Output.gif.supports) else {
+            prepareBackgroundDownload(selected, output: .original)
+            return
+        }
+        let formats = UIAlertController(title: "Download in Background",
+            message: "iOS schedules GIF conversion after the download.", preferredStyle: .actionSheet)
+        formats.addAction(UIAlertAction(title: selected.allSatisfy(\.canConvertToGIF) ? "Video" : "Originals", style: .default) { [weak self] _ in
+            self?.prepareBackgroundDownload(selected, output: .original)
+        })
+        formats.addAction(UIAlertAction(title: "GIF", style: .default) { [weak self] _ in
+            self?.prepareBackgroundDownload(selected, output: .gif)
+        })
+        if selected.allSatisfy(ShareDownloadInbox.Output.videoAndGIF.supports) {
+            formats.addAction(UIAlertAction(title: "Video + GIF", style: .default) { [weak self] _ in
+                self?.prepareBackgroundDownload(selected, output: .videoAndGIF)
+            })
+        }
+        formats.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        formats.popoverPresentationController?.sourceView = backgroundDownloadButton
+        formats.popoverPresentationController?.sourceRect = backgroundDownloadButton.bounds
+        present(formats, animated: true)
+    }
+
+    private func prepareBackgroundDownload(_ selected: [MediaCandidate], output: ShareDownloadInbox.Output) {
         #if !DYLAN_SHARE_RUNTIME_TESTS
         // A background wake can't present the first Photos permission prompt.
         if PHPhotoLibrary.authorizationStatus(for: .addOnly) == .notDetermined {
@@ -1102,23 +1136,23 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                 _ = await PhotoLibrarySaver.requestAddAccessIfNeeded()
                 guard let self else { return }
                 self.requestingBackgroundPhotoAccess = false
-                self.enqueueBackgroundDownload(selected)
+                self.enqueueBackgroundDownload(selected, output: output)
             }
             return
         }
         #endif
-        enqueueBackgroundDownload(selected)
+        enqueueBackgroundDownload(selected, output: output)
     }
 
-    private func enqueueBackgroundDownload(_ selected: [MediaCandidate]) {
+    private func enqueueBackgroundDownload(_ selected: [MediaCandidate], output: ShareDownloadInbox.Output) {
         guard !hasFinished, stage == .choices || stage == .failed else { return }
         timeline.record("Handing the download to iOS")
         do {
             #if DYLAN_SHARE_RUNTIME_TESTS
-            if let enqueue = fixtureQueueBackground { try enqueue(selected) }
+            if let enqueue = fixtureQueueBackground { try enqueue(selected, output) }
             #else
             guard let shareDownloadInbox else { throw DownloaderError.storageUnavailable }
-            try shareDownloadInbox.enqueue(selected, estimatedBytes: sizes, shareRequest: shareRequest)
+            try shareDownloadInbox.enqueue(selected, output: output, estimatedBytes: sizes, shareRequest: shareRequest)
             #endif
             timeline.record("Background download queued")
             UIAccessibility.post(notification: .announcement, argument: "Downloading in the background")
@@ -1459,26 +1493,17 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     self.completed(result, operationID: id)
                 } else if self.prefetchedDownloads[index]?.id == id {
                     self.prefetchedDownloads[index]?.result = result
+                    self.updateBatchProgress()
                 }
             }
         })
     }
 
     private func startFollowingDownloads(after index: Int, in page: PageMediaResult) {
-        let kind = page.candidates[index].kind
-        func canPrefetch(_ candidate: MediaCandidate) -> Bool {
-            guard candidate.kind == kind, candidate.youTubeTracks == nil else { return false }
-            return kind == .image && !candidate.isAnimation && candidate.pixivAnimation == nil
-                || kind == .video && MediaDiscovery.kind(for: candidate.url, mimeType: candidate.mimeType) != .stream
-        }
-        guard batchActive, batchFormat != .instagramMusic, canPrefetch(page.candidates[index]) else { return }
-        // Video-only batches can fill the transfer slots. Keep just one
-        // ahead while the ordered save pipeline runs the GIF encoder.
-        let needsConversion = batchFormat == .gif || batchFormat == .both || (batchFormat == .automatic
-            && batchIndices.contains { page.candidates[$0].isVideoAnimation })
-        let aheadLimit = kind == .video && needsConversion ? 1 : DownloadPolicy.maximumConcurrentDownloads - 1
+        guard batchActive, batchFormat != .instagramMusic else { return }
+        let aheadLimit = DownloadPolicy.maximumConcurrentDownloads - 1
         let next = batchIndices.drop(while: { $0 != index }).dropFirst()
-        for position in next.prefix(while: { canPrefetch(page.candidates[$0]) }) {
+        for position in next where ShareDownloadInbox.supports(page.candidates[position]) {
             guard prefetchedDownloads.count < aheadLimit else { break }
             guard !savedCandidateIndices.contains(position), prefetchedDownloads[position] == nil else { continue }
             let id = UUID()
@@ -1486,6 +1511,19 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             prefetchedDownloads[position] = PrefetchedDownload(id: id, transfer: transfer, result: nil)
             transfer.start()
         }
+        updateBatchProgress()
+    }
+
+    private func updateBatchProgress() {
+        batchProgressLabel.isHidden = !batchActive
+        guard batchActive else { return }
+        let saved = batchIndices.filter { savedCandidateIndices.contains($0) }.count
+        let incoming = prefetchedDownloads.values.filter { $0.result == nil }.count + (stage == .downloading ? 1 : 0)
+        let ready = prefetchedDownloads.values.filter { download in
+            if case .success? = download.result { return true }
+            return false
+        }.count
+        batchProgressLabel.text = "\(saved) of \(batchIndices.count) saved · \(incoming) downloading · \(ready) downloaded"
     }
 
     private func discardPrefetchedDownloads(keeping retainedIndices: Set<Int> = []) {

@@ -10,7 +10,8 @@ final class DownloadStore: ObservableObject {
     static let backgroundSessionIdentifier = "com.dylan.downloader.original-downloads.v1"
 
     @Published private(set) var items: [DownloadItem] = []
-    @Published private(set) var pendingShareDownloads = 0
+    @Published private(set) var shareDownloadsAwaitingDelivery = 0
+    @Published private(set) var liveShareDownloads: [DownloadItem] = []
     @Published var notice: String?
     var backgroundCompletionHandler: (() -> Void)? {
         didSet { completeBackgroundEventsIfReady() }
@@ -35,6 +36,7 @@ final class DownloadStore: ObservableObject {
     @Published private(set) var savingPhotoID: UUID?
     private var photoTask: Task<Void, Never>?
     private var photoBackgroundTime: UIBackgroundTaskIdentifier = .invalid
+    private var downloadProcessing: BGProcessingTask?
     private var backgroundPhotoCompletions: [() -> Void] = []
     private var backgroundPhotoTimeout: Task<Void, Never>?
     private var isReconciling = true
@@ -43,6 +45,13 @@ final class DownloadStore: ObservableObject {
 
     private let streamConfiguration: URLSessionConfiguration
     private let usesSystemDownloads: Bool
+
+    var pendingShareDownloads: Int { max(0, shareDownloadsAwaitingDelivery - liveShareDownloads.count) }
+
+    var activeDownloadCount: Int {
+        items.filter { $0.status == .queued || $0.status == .downloading }.count + liveShareDownloads.count
+            + (savingPhotoID == nil ? 0 : 1)
+    }
 
     private init(fixtureDirectory: URL? = nil, fixtureConfiguration: URLSessionConfiguration? = nil,
                  fixtureShareInbox: ShareDownloadInbox? = nil) {
@@ -127,6 +136,7 @@ final class DownloadStore: ObservableObject {
     }
     var fixtureActiveStreamCount: Int { streamTasks.count }
     var fixtureSavePhoto: ((URL, Date?, Bool) async throws -> Void)?
+    var fixturePhotoContext: (active: Bool, canAdd: Bool, processing: Bool)?
     func fixtureClose() {
         photoTask?.cancel()
         endPhotoBackgroundTime()
@@ -145,10 +155,19 @@ final class DownloadStore: ObservableObject {
         }
     }
 
-    func resumePendingWork() {
+    func resumePendingWork(recoverShareSessions: Bool = false) {
         importSharedDownloads()
+        if recoverShareSessions { recoverShareDownloads() }
         pump()
         resumePhotosSaves()
+    }
+
+    private func recoverShareDownloads() {
+        guard let shareInbox else { return }
+        for batch in shareInbox.batches() {
+            let transfer = shareSessions[batch.identifier] ?? connectShareSession(batch, in: shareInbox)
+            transfer?.recoverTasks()
+        }
     }
 
     private func receiveShareEvents(identifier: String, completion: @escaping () -> Void) {
@@ -161,20 +180,35 @@ final class DownloadStore: ObservableObject {
             return
         }
         guard let inbox = shareInbox, let batch = inbox.batch(for: identifier),
-              let savedItems = try? batch.disk.load(), !savedItems.isEmpty else {
-            completion()
-            return
-        }
-        if savedItems.allSatisfy({ $0.status != .queued && $0.status != .downloading }) {
+              let transfer = connectShareSession(batch, in: inbox) else {
             finishDelivery()
             return
         }
-        let transfer = ShareBackgroundSession(batch: batch, group: inbox.group, items: savedItems)
+        transfer.receiveEvents(finishDelivery)
+    }
+
+    private func connectShareSession(_ batch: ShareDownloadInbox.Batch, in inbox: ShareDownloadInbox) -> ShareBackgroundSession? {
+        guard let ownership = batch.claimSession(), let saved = try? batch.disk.load(),
+              saved.contains(where: { $0.status == .queued || $0.status == .downloading }) else { return nil }
+        let transfer = ShareBackgroundSession(batch: batch, ownership: ownership, group: inbox.group,
+                                              items: saved, configuration: usesSystemDownloads ? nil : streamConfiguration)
+        let identifier = batch.identifier
+        transfer.onActivityChanged = { [weak self] in
+            self?.refreshLiveShareDownloads()
+            self?.finishProcessingIfIdle()
+        }
         transfer.onFinished = { [weak self] in
-            self?.shareSessions.removeValue(forKey: identifier)
+            guard let self else { return }
+            self.shareSessions.removeValue(forKey: identifier)
+            self.refreshLiveShareDownloads()
+            self.resumePendingWork()
         }
         shareSessions[identifier] = transfer
-        transfer.receiveEvents(finishDelivery)
+        return transfer
+    }
+
+    private func refreshLiveShareDownloads() {
+        liveShareDownloads = shareSessions.values.flatMap(\.activeItems).sorted { $0.createdAt > $1.createdAt }
     }
 
     private func importSharedDownloads() {
@@ -182,8 +216,6 @@ final class DownloadStore: ObservableObject {
         var pending = 0
         for batch in shareInbox.batches() {
             guard let shared = try? batch.disk.load(), !shared.isEmpty else { continue }
-            // An active session in the extension is the sole writer of its
-            // snapshot. Wait for every terminal item before claiming the batch.
             let waiting = shared.filter { $0.status == .queued || $0.status == .downloading }
             if !waiting.isEmpty {
                 pending += waiting.count
@@ -195,10 +227,22 @@ final class DownloadStore: ObservableObject {
                 pending += additions.count
                 continue
             }
+            // A completed transfer may still be saving to Photos in Share.
+            guard let ownership = batch.claimSession() else {
+                pending += additions.count
+                continue
+            }
+            defer { withExtendedLifetime(ownership) {} }
+            guard let latest = try? batch.disk.load(),
+                  latest.allSatisfy({ $0.status != .queued && $0.status != .downloading }) else {
+                pending += additions.count
+                continue
+            }
+            additions = latest.filter { !known.contains($0.id) }
             do {
                 for index in additions.indices {
                     additions[index].taskIdentifier = nil
-                    if additions[index].status == .completed {
+                    if additions[index].status == .completed && additions[index].savedToPhotos != true {
                         let file = try disk.takeSharedFile(for: additions[index], from: batch.disk)
                         additions[index].filename = file.filename
                         additions[index].receivedBytes = file.size
@@ -218,7 +262,7 @@ final class DownloadStore: ObservableObject {
                 pending += additions.count
             }
         }
-        pendingShareDownloads = pending
+        if shareDownloadsAwaitingDelivery != pending { shareDownloadsAwaitingDelivery = pending }
     }
 
     func enqueue(_ candidate: MediaCandidate, cookies: [HTTPCookie] = [], asGIF: Bool? = nil,
@@ -351,8 +395,9 @@ final class DownloadStore: ObservableObject {
 
     func removeRecord(_ id: UUID) {
         guard let item = items.first(where: { $0.id == id }) else { return }
-        guard item.status != .queued, item.status != .downloading, running[id] == nil, streamTasks[id] == nil, savingPhotoID != id else {
-            notice = "Cancel this transfer before removing its queue record."
+        guard item.status != .queued, item.status != .downloading, !item.awaitingPhotosSave,
+              running[id] == nil, streamTasks[id] == nil, savingPhotoID != id else {
+            notice = "This item still has work queued in Downloads."
             return
         }
         items.removeAll { $0.id == id }
@@ -420,7 +465,8 @@ final class DownloadStore: ObservableObject {
     }
 
     func clearFinished() {
-        let removed = items.filter { $0.status != .queued && $0.status != .downloading && running[$0.id] == nil && streamTasks[$0.id] == nil && savingPhotoID != $0.id }.map(\.id)
+        let removed = items.filter { $0.status != .queued && $0.status != .downloading && !$0.awaitingPhotosSave
+            && running[$0.id] == nil && streamTasks[$0.id] == nil && savingPhotoID != $0.id }.map(\.id)
         items.removeAll { removed.contains($0.id) }
         for id in removed { bridge.forget(id) }
         _ = persist()
@@ -597,25 +643,73 @@ final class DownloadStore: ObservableObject {
         }
     }
 
-    /// A completed transfer can go to Photos while the app is in the background
-    /// if Photos access was already granted. Prompts and render jobs wait.
+    func schedulePendingProcessing(earliest: Date? = nil) {
+        let access = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        guard usesSystemDownloads, downloadProcessing == nil,
+              shareDownloadsAwaitingDelivery > 0 || ((access == .authorized || access == .limited)
+                  && items.contains(where: { $0.awaitingPhotosSave && fileURL(for: $0) != nil })) else { return }
+        ShareDownloadInbox.scheduleProcessing(earliest: earliest)
+    }
+
+    func runBackgroundProcessing(_ task: BGProcessingTask) {
+        guard downloadProcessing == nil else { task.setTaskCompleted(success: false); return }
+        downloadProcessing = task
+        task.expirationHandler = { [weak self, weak task] in
+            Task { @MainActor [weak self, weak task] in
+                guard let self, let task, self.downloadProcessing === task else { return }
+                self.photoTask?.cancel()
+                self.completeProcessing(task, success: false)
+            }
+        }
+        resumePendingWork(recoverShareSessions: true)
+    }
+
+    private func finishProcessingIfIdle() {
+        guard let task = downloadProcessing, savingPhotoID == nil,
+              !shareSessions.values.contains(where: \.isCheckingTasks) else { return }
+        completeProcessing(task, success: true)
+    }
+
+    private func completeProcessing(_ task: BGProcessingTask, success: Bool) {
+        downloadProcessing = nil
+        task.expirationHandler = nil
+        schedulePendingProcessing(earliest: Date().addingTimeInterval(60))
+        task.setTaskCompleted(success: success)
+    }
+
+    /// The short transfer wake can save originals. GIF encoding can use a
+    /// separate iOS processing window.
     func resumePhotosSaves() {
         guard savingPhotoID == nil else { return }
-        let isActive = UIApplication.shared.applicationState == .active
+        var isActive = UIApplication.shared.applicationState == .active
         let access = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-        let canAddInBackground = access == .authorized || access == .limited
+        var canAddInBackground = access == .authorized || access == .limited
+        var hasProcessingTime = downloadProcessing != nil
+        #if DEBUG
+        if let context = fixturePhotoContext {
+            isActive = context.active
+            canAddInBackground = context.canAdd
+            hasProcessingTime = context.processing
+        }
+        #endif
+        let mayConvert = isActive || hasProcessingTime
         guard isActive || canAddInBackground,
               let (item, file) = items.reversed().lazy.compactMap({ item -> (DownloadItem, URL)? in
-                  guard item.status == .completed, item.autoSaveToPhotos == true, item.savedToPhotos != true,
-                        isActive || (item.convertToGIF != true && item.includeXPostDetails != true),
+                  guard item.awaitingPhotosSave,
+                        isActive || (item.includeXPostDetails != true &&
+                            (item.convertToGIF != true || mayConvert || item.shouldSaveVideoFirst)),
                         let file = self.fileURL(for: item) else { return nil }
                   return (item, file)
               }).first else {
             completeBackgroundPhotoEvents()
+            if downloadProcessing == nil && !isActive { schedulePendingProcessing() }
+            finishProcessingIfIdle()
             return
         }
+        let saveVideoOnly = !mayConvert && item.shouldSaveVideoFirst
         let hasSessionDeliveryTime = !backgroundPhotoCompletions.isEmpty
-        if !hasSessionDeliveryTime && canAddInBackground && item.convertToGIF != true && item.includeXPostDetails != true {
+        if !hasProcessingTime && !hasSessionDeliveryTime && canAddInBackground &&
+            (saveVideoOnly || (item.convertToGIF != true && item.includeXPostDetails != true)) {
             photoBackgroundTime = UIApplication.shared.beginBackgroundTask(withName: "Save download to Photos") { [weak self] in
                 MainActor.assumeIsolated {
                     self?.photoTask?.cancel()
@@ -623,66 +717,33 @@ final class DownloadStore: ObservableObject {
                 }
             }
         }
-        guard isActive || hasSessionDeliveryTime || photoBackgroundTime != .invalid else { return }
+        guard isActive || hasProcessingTime || hasSessionDeliveryTime || photoBackgroundTime != .invalid else {
+            schedulePendingProcessing()
+            return
+        }
         savingPhotoID = item.id
         recordDiagnostics(.step("Preparing to save to Photos"), for: item.id)
         photoTask = Task { @MainActor [weak self] in
             do {
                 try Task.checkCancellation()
-                // Use the background event window for the import itself.
                 let metadata = isActive ? await VideoMetadata.displayLabel(for: file) : nil
                 if isActive, let frames = await VideoMetadata.gifFrameCount(for: file) {
                     self?.recordDiagnostics(.frames(frames, frames), for: item.id)
                     self?.recordDiagnostics(.step("Verified \(frames) GIF frames in the downloaded file"), for: item.id)
                 }
-                if item.convertToGIF == true, item.saveOriginalWithGIF == true, item.originalVideoSavedToPhotos != true {
+                if item.shouldSaveVideoFirst {
                     self?.recordDiagnostics(.step("Saving original video to Photos"), for: item.id)
                     try await self?.saveFileToPhotos(file, downloadedAt: item.downloadedAt,
-                                                    mayRequestAccess: UIApplication.shared.applicationState == .active)
+                                                    mayRequestAccess: isActive && UIApplication.shared.applicationState == .active)
                     self?.recordedOriginalVideoSave(item.id)
                 }
-                var gif: XGIFConverter.Result? = nil
-                if item.convertToGIF == true {
-                    self?.recordDiagnostics(.step("Preparing GIF conversion"), for: item.id)
-                    let diagnostic: @Sendable (DownloadDiagnostics.Update) -> Void = { [weak self] update in
-                        Task { @MainActor [weak self] in
-                            guard self?.savingPhotoID == item.id else { return }
-                            self?.recordDiagnostics(update, for: item.id)
-                        }
-                    }
-                    gif = try await XGIFConverter.convert(file, throttleProgress: true, diagnostic: diagnostic) {
-                        diagnostic(.frames($0, $1))
-                    }
-                    if let gif { self?.recordDiagnostics(.frames(gif.frames, gif.frames), for: item.id) }
+                if saveVideoOnly {
+                    self?.recordDiagnostics(.step("Original saved. GIF queued for background processing"), for: item.id)
+                } else {
+                    try await self?.finishPhotosSave(item, file: file, metadata: metadata, mayRequestAccess: isActive)
                 }
-                defer { if let gif { try? FileManager.default.removeItem(at: gif.fileURL) } }
-                var postCard: URL? = nil
-                if item.includeXPostDetails == true {
-                    self?.recordDiagnostics(.step("Adding X post details to the selected media"), for: item.id)
-                    postCard = try await XPostExport.render(file, candidate: item.candidate) { [weak self] step in
-                        await MainActor.run { [weak self] in
-                            guard let self, self.savingPhotoID == item.id else { return }
-                            self.recordDiagnostics(.step(step), for: item.id)
-                        }
-                    }
-                }
-                defer { if let postCard { try? FileManager.default.removeItem(at: postCard.deletingLastPathComponent()) } }
-                self?.recordDiagnostics(.step("Importing into Photos"), for: item.id)
-                try await self?.saveFileToPhotos(postCard ?? gif?.fileURL ?? file, downloadedAt: item.downloadedAt,
-                                                mayRequestAccess: isActive && UIApplication.shared.applicationState == .active)
-                guard let self else { return }
-                if let index = self.index(item.id) {
-                    if postCard != nil { self.items[index].measuredMetadata = "Saved with X post details" }
-                    else if gif != nil {
-                        self.items[index].measuredMetadata = self.items[index].originalVideoSavedToPhotos == true ? "Original video + animated GIF" : "Animated GIF (converted)"
-                    } else if let metadata { self.items[index].measuredMetadata = metadata }
-                }
-                self.completedPhotosSave(item.id)
-                if let index = self.index(item.id) { self.items[index].autoSaveToPhotos = false }
             } catch is CancellationError {
-                // The system can end the short background window before Photos
-                // commits. Keep the pending save for the next foreground visit.
-                self?.recordDiagnostics(.step("Waiting to finish saving to Photos in the app"), for: item.id)
+                self?.recordDiagnostics(.step("Waiting for the next Photos processing window"), for: item.id)
             } catch {
                 if let self, let index = self.index(item.id) {
                     self.items[index].autoSaveToPhotos = false
@@ -692,7 +753,7 @@ final class DownloadStore: ObservableObject {
                         ? "Original file saved to Photos. GIF not saved. " + error.localizedDescription + " Retry GIF conversion from Downloads."
                         : error.localizedDescription
                     self.recordPhotoFailure(error, message: message, for: item.id)
-                    self.notice = message
+                    if isActive { self.notice = message }
                 }
             }
             guard let self else { return }
@@ -704,8 +765,57 @@ final class DownloadStore: ObservableObject {
                 self.resumePhotosSaves()
             } else {
                 self.completeBackgroundPhotoEvents()
+                self.finishProcessingIfIdle()
             }
         }
+    }
+
+    private func finishPhotosSave(_ item: DownloadItem, file: URL, metadata: String?, mayRequestAccess: Bool) async throws {
+        try Task.checkCancellation()
+        let workFolder = file.deletingLastPathComponent().appendingPathComponent("GIF-Conversion", isDirectory: true)
+        if item.convertToGIF == true {
+            // An interrupted conversion may leave a partial GIF here.
+            if FileManager.default.fileExists(atPath: workFolder.path) { try FileManager.default.removeItem(at: workFolder) }
+            try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: false)
+        }
+        defer { if item.convertToGIF == true { try? FileManager.default.removeItem(at: workFolder) } }
+        var gif: XGIFConverter.Result?
+        if item.convertToGIF == true {
+            recordDiagnostics(.step("Preparing GIF conversion"), for: item.id)
+            let diagnostic: @Sendable (DownloadDiagnostics.Update) -> Void = { [weak self] update in
+                Task { @MainActor [weak self] in
+                    guard self?.savingPhotoID == item.id else { return }
+                    self?.recordDiagnostics(update, for: item.id)
+                }
+            }
+            gif = try await XGIFConverter.convert(file, into: workFolder, throttleProgress: true, diagnostic: diagnostic) {
+                diagnostic(.frames($0, $1))
+            }
+            if let gif { recordDiagnostics(.frames(gif.frames, gif.frames), for: item.id) }
+        }
+        var postCard: URL?
+        if item.includeXPostDetails == true {
+            recordDiagnostics(.step("Adding X post details to the selected media"), for: item.id)
+            postCard = try await XPostExport.render(file, candidate: item.candidate) { [weak self] step in
+                await MainActor.run { [weak self] in
+                    guard let self, self.savingPhotoID == item.id else { return }
+                    self.recordDiagnostics(.step(step), for: item.id)
+                }
+            }
+        }
+        defer { if let postCard { try? FileManager.default.removeItem(at: postCard.deletingLastPathComponent()) } }
+        try Task.checkCancellation()
+        recordDiagnostics(.step("Importing into Photos"), for: item.id)
+        try await saveFileToPhotos(postCard ?? gif?.fileURL ?? file, downloadedAt: item.downloadedAt,
+                                   mayRequestAccess: mayRequestAccess && UIApplication.shared.applicationState == .active)
+        if let index = index(item.id) {
+            if postCard != nil { items[index].measuredMetadata = "Saved with X post details" }
+            else if gif != nil {
+                items[index].measuredMetadata = items[index].originalVideoSavedToPhotos == true ? "Original video + animated GIF" : "Animated GIF (converted)"
+            } else if let metadata { items[index].measuredMetadata = metadata }
+        }
+        completedPhotosSave(item.id)
+        if let index = index(item.id) { items[index].autoSaveToPhotos = false }
     }
 
     private func saveFileToPhotos(_ file: URL, downloadedAt: Date?, mayRequestAccess: Bool) async throws {

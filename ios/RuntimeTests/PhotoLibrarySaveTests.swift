@@ -1166,10 +1166,10 @@ final class PhotoLibrarySaveTests: XCTestCase {
         controller.fixtureSaveOriginal = { file in
             if originals == 0 {
                 let until = Date().addingTimeInterval(5)
-                while !HLSFixtureURLProtocol.requests(for: tag).contains(where: { $0.url == urls[1] }), Date() < until {
+                while HLSFixtureURLProtocol.requests(for: tag).count < 3, Date() < until {
                     try await Task.sleep(nanoseconds: 20_000_000)
                 }
-                XCTAssertTrue(HLSFixtureURLProtocol.requests(for: tag).contains { $0.url == urls[1] })
+                XCTAssertEqual(Set(HLSFixtureURLProtocol.requests(for: tag).compactMap(\.url)), Set(urls))
             }
             let id = try await PhotoLibrarySaver.save(file)
             originals += 1
@@ -1202,6 +1202,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         }
         for url in urls { XCTAssertEqual(HLSFixtureURLProtocol.requests(for: tag).filter { $0.url == url }.count, 1) }
         report("share-batch-combined-retry", ["selectedItems": 3, "separateAssets": 6, "nextVideoStartsBeforeGIFConversion": true,
+            "allThreeStartedBeforeGIFConversion": true,
             "originalsSavedOnce": true, "earlierItemsNotRepeated": true, "remainingPairsContinued": true, "closedAfterAllSaves": true])
     }
 

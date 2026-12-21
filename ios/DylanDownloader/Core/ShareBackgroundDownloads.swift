@@ -1,11 +1,27 @@
+import BackgroundTasks
+import Darwin
 import Foundation
+import Photos
 
-/// A Share invocation has its own system session and queue snapshot. The
-/// containing app connects to that session only when iOS delivers its events.
+/// A Share invocation has its own system session and queue snapshot.
 struct ShareDownloadInbox {
     static let groupIdentifier = "group.app.dylan.downloader.share-downloads"
     static let sessionPrefix = "com.dylan.downloader.share-downloads.v1."
+    static let processingIdentifier = "app.dylan.downloader.finish-downloads"
     private static let maximumBatches = 24
+
+    enum Output: Equatable {
+        case original, gif, videoAndGIF
+
+        func supports(_ candidate: MediaCandidate) -> Bool {
+            guard ShareDownloadInbox.supports(candidate) else { return false }
+            switch self {
+            case .original: return true
+            case .gif: return candidate.canSaveAsGIF
+            case .videoAndGIF: return candidate.canConvertToGIF
+            }
+        }
+    }
 
     let group: String
     let directory: URL
@@ -74,6 +90,10 @@ struct ShareDownloadInbox {
             self.directory = directory
             disk = try DownloadDiskStore(documentsURL: directory, applicationSupportURL: directory)
         }
+
+        func claimSession() -> ShareSessionOwnership? {
+            ShareSessionOwnership(file: directory.appendingPathComponent(".session-owner"))
+        }
     }
 
     func batch(for identifier: String) -> Batch? {
@@ -95,10 +115,11 @@ struct ShareDownloadInbox {
     }
 
     @MainActor
-    func enqueue(_ candidates: [MediaCandidate], estimatedBytes: [String: Int64] = [:],
-                 configuration: URLSessionConfiguration? = nil, shareRequest: UUID? = nil) throws {
+    func enqueue(_ candidates: [MediaCandidate], output: Output = .original, estimatedBytes: [String: Int64] = [:],
+                 configuration: URLSessionConfiguration? = nil, shareRequest: UUID? = nil,
+                 saveOriginalInShare: ((URL, Date?) async throws -> Void)? = nil) throws {
         guard !candidates.isEmpty, candidates.count <= DownloadPolicy.maximumCandidates,
-              candidates.allSatisfy(Self.supports), Set(candidates.map(\.id)).count == candidates.count,
+              candidates.allSatisfy(output.supports), Set(candidates.map(\.id)).count == candidates.count,
               batches().count < Self.maximumBatches else { throw DownloaderError.storageUnavailable }
         let id = UUID()
         let folder = directory.appendingPathComponent(id.uuidString, isDirectory: true)
@@ -106,20 +127,43 @@ struct ShareDownloadInbox {
                                                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         do {
             let batch = try Batch(id: id, directory: folder)
+            guard let ownership = batch.claimSession() else { throw DownloaderError.storageUnavailable }
             let items = candidates.map { candidate in
                 var item = DownloadItem(candidate: candidate)
                 item.autoSaveToPhotos = true
+                item.convertToGIF = output != .original && candidate.canConvertToGIF
+                item.saveOriginalWithGIF = output == .videoAndGIF
                 item.diagnostics = DownloadDiagnostics.Timeline(shareRequest: shareRequest)
                 item.diagnostics?.identifyPost(candidate.sourcePageURL)
                 item.diagnostics?.record("Queued in the Share sheet")
                 return item
             }
-            let transfer = ShareBackgroundSession(batch: batch, group: group, items: items,
-                                                  estimatedBytes: estimatedBytes, configuration: configuration)
+            var saveOriginal = saveOriginalInShare
+            if configuration == nil {
+                let access = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+                if access == .authorized || access == .limited {
+                    saveOriginal = { url, date in
+                        _ = try await PhotoLibrarySaver.save(url, downloadedAt: date, mayRequestAccess: false)
+                    }
+                }
+            }
+            let transfer = ShareBackgroundSession(batch: batch, ownership: ownership, group: group, items: items,
+                                                  estimatedBytes: estimatedBytes, configuration: configuration,
+                                                  saveOriginal: saveOriginal)
             try transfer.start()
+            if configuration == nil { Self.scheduleProcessing() }
         } catch {
             try? FileManager.default.removeItem(at: folder)
             throw error
+        }
+    }
+
+    static func scheduleProcessing(earliest: Date? = nil) {
+        let request = BGProcessingTaskRequest(identifier: processingIdentifier)
+        request.earliestBeginDate = earliest
+        do { try BGTaskScheduler.shared.submit(request) }
+        catch {
+            DiagnosticsJournal.record(.system, "Could not schedule background processing · " + DownloadDiagnostics.errorCode(error))
         }
     }
 
@@ -129,23 +173,55 @@ struct ShareDownloadInbox {
     }
 }
 
+/// The app and extension share a single owner for each session snapshot.
+/// The kernel releases the lock if iOS terminates the owner.
+final class ShareSessionOwnership {
+    private let descriptor: Int32
+
+    init?(file: URL) {
+        let descriptor = open(file.path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { return nil }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            close(descriptor)
+            return nil
+        }
+        self.descriptor = descriptor
+    }
+
+    deinit { close(descriptor) }
+}
+
 @MainActor
 final class ShareBackgroundSession {
     let batch: ShareDownloadInbox.Batch
+    private var ownership: ShareSessionOwnership?
     private let configuration: URLSessionConfiguration
     private let bridge: DownloadSessionDelegate
     private let estimatedBytes: [String: Int64]
+    private let saveOriginal: ((URL, Date?) async throws -> Void)?
     private var items: [DownloadItem]
     private var session: URLSession?
     private var starter: ShareBackgroundSession?
     private var eventCompletions: [() -> Void] = []
+    private var liveIDs: Set<UUID> = []
+    private var recoveryCheck: Task<Void, Never>?
+    private var savingOriginal = false
+    private var triedOriginalSaves = Set<UUID>()
+    private var sessionWasInvalidated = false
+    private(set) var isCheckingTasks = false
+    var onActivityChanged: (() -> Void)?
     var onFinished: (() -> Void)?
 
-    init(batch: ShareDownloadInbox.Batch, group: String, items: [DownloadItem],
-         estimatedBytes: [String: Int64] = [:], configuration: URLSessionConfiguration? = nil) {
+    var activeItems: [DownloadItem] { items.filter { liveIDs.contains($0.id) } }
+
+    init(batch: ShareDownloadInbox.Batch, ownership: ShareSessionOwnership, group: String, items: [DownloadItem],
+         estimatedBytes: [String: Int64] = [:], configuration: URLSessionConfiguration? = nil,
+         saveOriginal: ((URL, Date?) async throws -> Void)? = nil) {
         self.batch = batch
+        self.ownership = ownership
         self.items = items
         self.estimatedBytes = estimatedBytes
+        self.saveOriginal = saveOriginal
         bridge = DownloadSessionDelegate(disk: batch.disk)
         let config = configuration ?? .background(withIdentifier: batch.identifier)
         if configuration == nil { config.sharedContainerIdentifier = group }
@@ -178,7 +254,62 @@ final class ShareBackgroundSession {
 
     func receiveEvents(_ completion: @escaping () -> Void) {
         eventCompletions.append(completion)
-        _ = connect()
+        recoverTasks()
+    }
+
+    func recoverTasks() {
+        guard !isCheckingTasks else { return }
+        isCheckingTasks = true
+        inspect(connect(), confirmMissing: false)
+    }
+
+    private func inspect(_ session: URLSession, confirmMissing: Bool) {
+        session.getAllTasks { [weak self] tasks in
+            DispatchQueue.main.async { self?.reconcile(tasks, confirmingMissing: confirmMissing) }
+        }
+    }
+
+    private func reconcile(_ tasks: [URLSessionTask], confirmingMissing: Bool) {
+        guard let session else { return }
+        recoverCommittedFiles()
+        let waiting = items.indices.filter { items[$0].status == .downloading || items[$0].status == .queued }
+        liveIDs.removeAll()
+        var missing: [Int] = []
+        for index in waiting {
+            let item = items[index]
+            guard let task = tasks.first(where: { $0.taskDescription == item.id.uuidString
+                && $0.taskIdentifier == item.taskIdentifier && $0.state != .completed }) else {
+                missing.append(index)
+                continue
+            }
+            if task.state == .suspended { task.resume() }
+            if task.state == .running {
+                liveIDs.insert(item.id)
+                items[index].receivedBytes = max(item.receivedBytes, task.countOfBytesReceived)
+                if task.countOfBytesExpectedToReceive > 0 { items[index].expectedBytes = task.countOfBytesExpectedToReceive }
+            }
+        }
+        if !missing.isEmpty && !confirmingMissing {
+            // Completed tasks can disappear ahead of their file callbacks.
+            recoveryCheck = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled, let self, let session = self.session else { return }
+                self.inspect(session, confirmMissing: true)
+            }
+        } else {
+            for index in missing {
+                items[index].status = .failed
+                items[index].error = DownloaderError.interrupted.localizedDescription
+                items[index].diagnostics?.recordFailure(DownloaderError.interrupted)
+                items[index].taskIdentifier = nil
+                bridge.forget(items[index].id)
+            }
+            if !missing.isEmpty { try? batch.disk.save(items) }
+            isCheckingTasks = false
+            recoveryCheck = nil
+        }
+        finishIfPossible(confirmedMissing: confirmingMissing && !missing.isEmpty)
+        onActivityChanged?()
     }
 
     private func connect() -> URLSession {
@@ -186,6 +317,13 @@ final class ShareBackgroundSession {
         bridge.register(items)
         bridge.deliver = { [weak self] event in
             DispatchQueue.main.async { self?.receive(event) }
+        }
+        bridge.invalidated = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.sessionWasInvalidated = true
+                if !self.savingOriginal { self.disconnect(invalidate: false) }
+            }
         }
         let callbacks = OperationQueue()
         callbacks.maxConcurrentOperationCount = 1
@@ -207,6 +345,7 @@ final class ShareBackgroundSession {
     }
 
     private func receive(_ event: DownloadEvent) {
+        guard session != nil else { return }
         if case .drained = event {
             recoverCommittedFiles()
             let completions = eventCompletions
@@ -222,9 +361,11 @@ final class ShareBackgroundSession {
             items[index].diagnostics?.apply(update)
             return
         case .progress(_, _, let bytes, let expected):
+            liveIDs.insert(items[index].id)
             items[index].receivedBytes = bytes
             items[index].expectedBytes = expected
             items[index].diagnostics?.received(bytes, expected: expected)
+            onActivityChanged?()
             return
         case .completed(_, _, let file):
             items[index].filename = file.filename
@@ -249,14 +390,18 @@ final class ShareBackgroundSession {
                 task.resume()
             } catch {
                 task.cancel()
+                items[index].status = .failed
+                items[index].error = DownloaderError.storageUnavailable.localizedDescription
             }
-            return
+            if items[index].status == .downloading { return }
         case .drained: return
         }
         items[index].taskIdentifier = nil
+        liveIDs.remove(items[index].id)
         bridge.forget(items[index].id)
         try? batch.disk.save(items)
         finishIfPossible()
+        onActivityChanged?()
     }
 
     private func recoverCommittedFiles() {
@@ -269,18 +414,70 @@ final class ShareBackgroundSession {
             items[index].downloadedAt = Date()
             items[index].status = .completed
             items[index].taskIdentifier = nil
+            liveIDs.remove(items[index].id)
             bridge.forget(items[index].id)
             restored = true
         }
         if restored { try? batch.disk.save(items) }
     }
 
-    private func finishIfPossible() {
+    private func finishIfPossible(confirmedMissing: Bool = false) {
+        saveNextOriginalIfPossible()
         guard items.allSatisfy({ $0.status != .downloading && $0.status != .queued }),
-              let session, eventCompletions.isEmpty else { return }
-        session.finishTasksAndInvalidate()
+              eventCompletions.isEmpty || confirmedMissing, !savingOriginal else { return }
+        if starter != nil, configuration.identifier != nil, items.contains(where: \.awaitingPhotosSave) {
+            ShareDownloadInbox.scheduleProcessing()
+        }
+        disconnect()
+    }
+
+    private func saveNextOriginalIfPossible() {
+        guard let saveOriginal, !savingOriginal, !sessionWasInvalidated,
+              let index = items.firstIndex(where: {
+                  $0.awaitingPhotosSave && ($0.convertToGIF != true || $0.shouldSaveVideoFirst)
+                      && !triedOriginalSaves.contains($0.id)
+              }), let file = batch.disk.fileURL(for: items[index]) else { return }
+        let item = items[index]
+        savingOriginal = true
+        triedOriginalSaves.insert(item.id)
+        items[index].diagnostics?.record("Saving the background download to Photos")
+        Task { @MainActor in
+            do {
+                try await saveOriginal(file, item.downloadedAt)
+                if item.shouldSaveVideoFirst {
+                    items[index].originalVideoSavedToPhotos = true
+                } else {
+                    items[index].savedToPhotos = true
+                    items[index].autoSaveToPhotos = false
+                    items[index].filename = nil
+                }
+                items[index].diagnostics?.record(item.shouldSaveVideoFirst
+                    ? "Original saved. GIF queued for background processing" : "Photos confirmed the save")
+                try batch.disk.save(items)
+                if !item.shouldSaveVideoFirst { try? FileManager.default.removeItem(at: batch.disk.jobDirectory(item.id)) }
+            } catch {
+                items[index].diagnostics?.recordFailure(error)
+                items[index].diagnostics?.record("Queued for the app to finish saving to Photos")
+            }
+            savingOriginal = false
+            if sessionWasInvalidated { disconnect(invalidate: false) }
+            else { finishIfPossible() }
+        }
+    }
+
+    private func disconnect(invalidate: Bool = true) {
+        guard let session else { return }
+        if invalidate { session.finishTasksAndInvalidate() }
         self.session = nil
+        recoveryCheck?.cancel()
+        recoveryCheck = nil
+        isCheckingTasks = false
+        liveIDs.removeAll()
+        ownership = nil
         starter = nil
         onFinished?()
+        let completions = eventCompletions
+        eventCompletions.removeAll()
+        for complete in completions { complete() }
     }
 }

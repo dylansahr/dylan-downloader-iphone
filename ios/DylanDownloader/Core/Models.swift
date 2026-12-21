@@ -76,6 +76,14 @@ struct DownloadItem: Identifiable, Codable, Sendable {
     // Persist the one fallback attempt across background session relaunches.
     var useListedXPhoto: Bool? = nil
 
+    var awaitingPhotosSave: Bool {
+        status == .completed && autoSaveToPhotos == true && savedToPhotos != true
+    }
+
+    var shouldSaveVideoFirst: Bool {
+        convertToGIF == true && saveOriginalWithGIF == true && originalVideoSavedToPhotos != true
+    }
+
     init(id: UUID = UUID(), candidate: MediaCandidate, status: DownloadStatus = .queued,
          receivedBytes: Int64 = 0, expectedBytes: Int64 = -1, filename: String? = nil,
          error: String? = nil, createdAt: Date = Date(), taskIdentifier: Int? = nil,

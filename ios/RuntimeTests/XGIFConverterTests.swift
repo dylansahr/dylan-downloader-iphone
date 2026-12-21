@@ -67,6 +67,72 @@ final class XGIFConverterTests: XCTestCase {
             "originalBytesPreserved": true, "playbackAppTimingGuaranteed": false])
     }
 
+    func testConvertsFullResolutionAboveRemovedFrameLimit() async throws {
+        // Four 3400 × 2160 H.264 pictures. The simulator only needs a decoder.
+        let original = try XCTUnwrap(Data(base64Encoded: """
+        AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAANkbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAAU4AAQAAAQAA
+        AAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAA
+        Ao90cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAAU4AAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAA
+        AAAAAAAAAAAAAABAAAAADUgAAAhwAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAFOAAAIAAABAAAAAAIHbWRpYQAAACBtZGhk
+        AAAAAAAAAAAAAAAAAAAwAAAAEABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABsm1p
+        bmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAXJzdGJsAAAAwnN0c2QA
+        AAAAAAAAAQAAALJhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAADUgIcABIAAAASAAAAAAAAAABFUxhdmM2MS4xOS4xMDEgbGli
+        eDI2NAAAAAAAAAAAAAAAGP//AAAAOGF2Y0MBZAAz/+EAG2dkADOs2UA1QEP5fARAAAADAEAAAAYDxgxlgAEABmjq48siwP34+AAA
+        AAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAC+yAAAAAAAAAAYc3R0cwAAAAAAAAABAAAABAAABAAAAAAUc3RzcwAAAAAAAAAB
+        AAAAAQAAAChjdHRzAAAAAAAAAAMAAAABAAAIAAAAAAEAABAAAAAAAgAABAAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAQAAAABAAAA
+        JHN0c3oAAAAAAAAAAAAAAAQAAAV3AAAA1gAAANMAAADTAAAAFHN0Y28AAAAAAAAAAQAAA5QAAABhdWR0YQAAAFltZXRhAAAAAAAA
+        ACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAACxpbHN0AAAAJKl0b28AAAAcZGF0YQAAAAEAAAAATGF2ZjYxLjcuMTAz
+        AAAACGZyZWUAAAf7bWRhdAAABXNliIQAP//+5nX4FM75kkrglEPtAkxVynnAXdc3gzc3RTPQo38AwAAAAwAAAwAAAwAAAwAAAwAA
+        EtehfD24Dwzo6KAAAAMAAAMAAAMAAB9AAAADAAADAAsYAAADAAADAAdoAAADAAADAAg4AAADAAADAAlAAAADAAADAAyQAAADAAAD
+        ABXAAAADAAADADYAAAMAAAMAAHiAAAADAAADAQ0AAAMAAAMAA2gAAAMAAAMACWAAAAMAAAMAHYAAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA4oEAAADSQZojbEM/
+        /p4QAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAAD
+        AAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAAD
+        AAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAA6YAAAAz0GeQXiG/wAAAwAAAwAAAwAA
+        AwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAA
+        AwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAA
+        AwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwABWwAAAM8BnmJEM/8AAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMA
+        AAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAak=
+        """, options: .ignoreUnknownCharacters))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let movie = directory.appendingPathComponent("full-size.mp4")
+        try original.write(to: movie)
+        let converted = try await XGIFConverter.convert(movie, into: directory)
+        XCTAssertEqual(converted.width, 3400)
+        XCTAssertEqual(converted.height, 2160)
+        XCTAssertEqual(converted.frames, 4)
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(converted.fileURL as CFURL,
+            [kCGImageSourceShouldCache: false] as CFDictionary))
+        XCTAssertEqual(CGImageSourceGetCount(source), 4)
+        for index in 0..<4 {
+            let metadata = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any])
+            XCTAssertEqual((metadata[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, 3400)
+            XCTAssertEqual((metadata[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, 2160)
+        }
+        XCTAssertEqual(try Data(contentsOf: movie), original)
+        report("x-gif-full-size-video", ["width": 3400, "height": 2160, "frames": 4,
+            "originalBytesPreserved": true])
+    }
+
     func testLowStorageDoesNotCreateGIFAndInvalidDelayDoesNotSilentlyClamp() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -86,8 +152,26 @@ final class XGIFConverterTests: XCTestCase {
             }
         }
         XCTAssertEqual(writer.frames, 0)
+        let wideContext = try XCTUnwrap(CGContext(data: nil, width: 4608, height: 2, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let wideFile = directory.appendingPathComponent("wide.gif")
+        let wide = try GIFFrameWriter(url: wideFile, width: 4608, height: 2, availableBytes: { _ in 1_024 * 1_024 })
+        let frame = try GIFFrameWriter.compressImage(XCTUnwrap(wideContext.makeImage()))
+        try wide.addVideoFrame(frame, delayCentiseconds: 66_000)
+        try wide.finish()
+        let wideGIF = try XCTUnwrap(CGImageSourceCreateWithURL(wideFile as CFURL, nil))
+        XCTAssertEqual(CGImageSourceGetCount(wideGIF), 2)
+        var total = 0.0
+        for index in 0..<2 {
+            let metadata = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(wideGIF, index, nil) as? [CFString: Any])
+            XCTAssertEqual((metadata[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, 4608)
+            let timing = try XCTUnwrap(metadata[kCGImagePropertyGIFDictionary] as? [CFString: Any])
+            total += try XCTUnwrap(timing[kCGImagePropertyGIFUnclampedDelayTime] as? NSNumber).doubleValue
+        }
+        XCTAssertEqual(total, 660, accuracy: 0.01)
         report("x-gif-resource-policy", ["lowStorageRejectedBeforeCreation": true,
-            "invalidTimingRejectedWithoutClamping": true, "fixedOutputByteCapRemoved": true])
+            "invalidTimingRejectedWithoutClamping": true, "fixedOutputByteCapRemoved": true,
+            "over4096PixelsKept": true, "longFrameDelayPreserved": true])
     }
 
     private func makeMovie(in directory: URL, frames: Int, fps: Int) async throws -> URL {

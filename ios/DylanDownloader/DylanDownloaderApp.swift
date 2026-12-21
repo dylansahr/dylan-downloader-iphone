@@ -1,3 +1,4 @@
+import BackgroundTasks
 import MetricKit
 import SwiftUI
 import UIKit
@@ -31,6 +32,15 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         DiagnosticsJournal.record(.activity, "Kimiko launched")
         MXMetricManager.shared.add(KimikoSystemDiagnostics.shared)
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: ShareDownloadInbox.processingIdentifier, using: .main) { task in
+            MainActor.assumeIsolated {
+                guard let processing = task as? BGProcessingTask else {
+                    task.setTaskCompleted(success: false)
+                    return
+                }
+                DownloadStore.shared.runBackgroundProcessing(processing)
+            }
+        }
         return true
     }
 

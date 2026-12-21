@@ -79,6 +79,7 @@ final class DownloadPhotoSaveState: ObservableObject {
 @MainActor
 struct DownloadListView: View {
     @EnvironmentObject private var downloads: DownloadStore
+    @Environment(\.scenePhase) private var scenePhase
     let openBrowser: (URL?) -> Void
     @State private var filter = DownloadFilter.all
     @State private var showClearConfirmation = false
@@ -95,18 +96,16 @@ struct DownloadListView: View {
         downloads.items.filter { item in
             switch filter {
             case .all: return true
-            case .active: return item.status == .queued || item.status == .downloading
+            case .active: return item.status == .queued || item.status == .downloading || item.awaitingPhotosSave
             case .saved: return item.savedToPhotos == true
             }
         }.sorted { $0.createdAt > $1.createdAt }
     }
 
-    private var activeCount: Int {
-        downloads.items.filter { $0.status == .queued || $0.status == .downloading }.count + downloads.pendingShareDownloads
-    }
+    private var showShareWork: Bool { filter != .saved && (!downloads.liveShareDownloads.isEmpty || downloads.pendingShareDownloads > 0) }
     private var savedCount: Int { downloads.items.filter { $0.savedToPhotos == true }.count }
     private var hasFinished: Bool {
-        downloads.items.contains { $0.status == .completed || $0.status == .failed || $0.status == .cancelled }
+        downloads.items.contains { ($0.status == .completed && !$0.awaitingPhotosSave) || $0.status == .failed || $0.status == .cancelled }
     }
 
     var body: some View {
@@ -115,7 +114,7 @@ struct DownloadListView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Your downloads.")
                         .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    Text("\(savedCount) saved · \(activeCount) active")
+                    Text("\(savedCount) saved · \(downloads.activeDownloadCount) active")
                         .font(.subheadline)
                         .foregroundStyle(DDTheme.muted)
                 }
@@ -129,16 +128,36 @@ struct DownloadListView: View {
                 if let error = photoSave.errorMessage {
                     DDNotice(message: error)
                 }
-                if downloads.pendingShareDownloads > 0 {
-                    Text("\(downloads.pendingShareDownloads) pending from Share")
+                if filter != .saved && downloads.pendingShareDownloads > 0 {
+                    Text("\(downloads.pendingShareDownloads) from Share awaiting iOS status")
                         .font(.subheadline)
                         .foregroundStyle(DDTheme.muted)
                 }
 
-                if visibleItems.isEmpty {
+                if visibleItems.isEmpty && !showShareWork {
                     emptyState
                 } else {
                     LazyVStack(spacing: 14) {
+                        if filter != .saved {
+                            ForEach(downloads.liveShareDownloads) { item in
+                                DDPanel {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text(item.candidate.ddTitle).font(.subheadline.weight(.semibold))
+                                        Text("Downloading in background · " + (item.convertToGIF == true
+                                            ? (item.saveOriginalWithGIF == true ? "Video + GIF" : "GIF") : item.candidate.formatLabel))
+                                            .font(.caption)
+                                            .foregroundStyle(DDTheme.muted)
+                                        if item.expectedBytes > 0 {
+                                            ProgressView(value: min(1, max(0, Double(item.receivedBytes) / Double(item.expectedBytes))))
+                                                .tint(DDTheme.mint)
+                                                .accessibilityLabel("Download progress")
+                                        } else {
+                                            ProgressView().tint(DDTheme.mint)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         ForEach(visibleItems) { item in
                             let fileURL = downloads.fileURL(for: item)
                             DownloadItemCard(
@@ -149,7 +168,7 @@ struct DownloadListView: View {
                                 isSavingToPhotos: photoSave.savingID == item.id || downloads.savingPhotoID == item.id,
                                 savedToPhotos: item.savedToPhotos == true || photoSave.savedIDs.contains(item.id),
                                 canConvertGIF: item.candidate.canConvertToGIF && fileURL.map { ["mp4", "mov", "m4v"].contains($0.pathExtension.lowercased()) } == true,
-                                photoSaveBusy: photoSave.savingID != nil || downloads.savingPhotoID != nil,
+                                photoSaveBusy: item.awaitingPhotosSave || photoSave.savingID != nil || downloads.savingPhotoID != nil,
                                 saveToPhotos: { saveToPhotos(item) },
                                 saveAsGIF: { saveToPhotos(item, asGIF: true) },
                                 saveBoth: { saveToPhotos(item, asGIF: true, withOriginalVideo: true) },
@@ -166,7 +185,7 @@ struct DownloadListView: View {
                 DDInfoNote(
                     icon: "photo.on.rectangle",
                     title: "Save videos and GIFs to Photos",
-                    message: "Save the original file for unchanged quality, or choose a looping GIF without audio. Keep Kimiko open during GIF conversion. Kimiko removes the temporary file after Photos confirms the save."
+                    message: "Background downloads can continue after Share closes. iOS schedules GIF conversion when Kimiko is in the background."
                 )
                 .padding(.horizontal, 3)
             }
@@ -198,6 +217,14 @@ struct DownloadListView: View {
             Button("Clear history", role: .destructive) { downloads.clearFinished() }
         } message: {
             Text("Completed, failed and cancelled entries leave this list. Media already imported to Photos stays in Photos.")
+        }
+        .task(id: scenePhase == .active && downloads.pendingShareDownloads > 0) {
+            guard scenePhase == .active else { return }
+            while downloads.pendingShareDownloads > 0 && !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
+                downloads.resumePendingWork(recoverShareSessions: true)
+            }
         }
     }
 
@@ -265,6 +292,9 @@ private struct DownloadItemCard: View {
 
     private var statusLabel: String {
         if isSavingToPhotos { return "Saving to Photos" }
+        if item.awaitingPhotosSave {
+            return item.convertToGIF == true ? "GIF queued for processing" : "Queued for Photos"
+        }
         switch item.status {
         case .queued: return "Queued"
         case .downloading: return "Downloading"
@@ -462,7 +492,7 @@ private struct DownloadItemCard: View {
             } label: {
                 Label("Copy source link", systemImage: "link")
             }
-            if !isActive {
+            if !isActive && !item.awaitingPhotosSave {
                 if item.status == .completed, hasFile, canSaveToPhotos {
                     Button(savedToPhotos ? "Saved to Photos" : item.candidate.originalSaveTitle, systemImage: "photo.on.rectangle", action: saveToPhotos)
                         .disabled(photoSaveBusy || savedToPhotos)

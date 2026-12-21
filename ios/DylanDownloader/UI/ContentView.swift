@@ -13,10 +13,6 @@ struct ContentView: View {
 
     private enum MainTab: Hashable { case add, downloads, diagnostics }
 
-    private var activeCount: Int {
-        downloads.items.filter { $0.status == .queued || $0.status == .downloading }.count + downloads.pendingShareDownloads
-    }
-
     var body: some View {
         TabView(selection: $selectedTab) {
             NavigationStack {
@@ -32,7 +28,7 @@ struct ContentView: View {
                 }
             }
             .tabItem { Label("Downloads", systemImage: "arrow.down.to.line") }
-            .badge(activeCount)
+            .badge(downloads.activeDownloadCount)
             .tag(MainTab.downloads)
 
             NavigationStack { DiagnosticsView() }
@@ -40,16 +36,18 @@ struct ContentView: View {
                 .tag(MainTab.diagnostics)
         }
         .onAppear {
-            downloads.resumePendingWork()
+            downloads.resumePendingWork(recoverShareSessions: scenePhase == .active)
             takeSharedPostLink()
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
                 DiagnosticsJournal.record(.activity, "App became active")
-                downloads.resumePendingWork()
+                downloads.resumePendingWork(recoverShareSessions: true)
                 takeSharedPostLink()
-            case .background: DiagnosticsJournal.record(.activity, "App entered the background")
+            case .background:
+                DiagnosticsJournal.record(.activity, "App entered the background")
+                downloads.schedulePendingProcessing()
             case .inactive: DiagnosticsJournal.record(.activity, "App became inactive")
             @unknown default: break
             }

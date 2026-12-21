@@ -243,8 +243,10 @@ def main():
         require("DylanPhotosFixture" not in info, "The disposable Photos fixture marker must not enter the app's source plist.")
         require(bool(info.get("NSPhotoLibraryAddUsageDescription")), "The system share sheet needs an add-only photo description.")
         require(info.get("UIBackgroundModes") == ["processing"]
-                and info.get("BGTaskSchedulerPermittedIdentifiers") == ["$(PRODUCT_BUNDLE_IDENTIFIER).*"],
-                "Only the main app may schedule continued video processing under its bundle identifier.")
+                and info.get("BGTaskSchedulerPermittedIdentifiers") == [
+                    "app.dylan.downloader.finish-downloads", "$(PRODUCT_BUNDLE_IDENTIFIER).*"
+                ],
+                "The main app must register deferred Photos processing and continued video downloads.")
         with (ROOT / "DylanDownloaderSafari/Info.plist").open("rb") as stream:
             extension_info = plistlib.load(stream)
         require(extension_info.get("CFBundleDisplayName") == "Save with Kimiko", "Unexpected Safari action name.")

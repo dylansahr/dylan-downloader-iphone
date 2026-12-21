@@ -1,3 +1,4 @@
+import ImageIO
 import XCTest
 import UIKit
 import UniformTypeIdentifiers
@@ -21,9 +22,10 @@ final class ShareTransferRecoveryTests: XCTestCase {
         let controller = fixture.controller()
         let ending = ShareRequestEndingContext()
         controller.fixtureEndingContext = ending
-        controller.fixtureQueueBackground = { candidates in
+        controller.fixtureQueueBackground = { candidates, output in
             XCTAssertEqual(candidates.map(\.url), [fixture.url])
-            try inbox.enqueue(candidates, configuration: fixture.configuration())
+            XCTAssertEqual(output, .original)
+            try inbox.enqueue(candidates, output: output, configuration: fixture.configuration())
         }
 
         controller.loadViewIfNeeded()
@@ -83,6 +85,129 @@ final class ShareTransferRecoveryTests: XCTestCase {
         report("share-direct-background-download", ["closedBeforeResponse": true,
             "originalBytesPreserved": true, "downloadTimePreserved": true,
             "importedOnce": true, "credentialFree": true, "photosSavedBeforeEventCompletion": true,
+            "physicalDeviceTested": false])
+    }
+
+    @MainActor
+    func testShareRecoveryImportsCommittedBytesAndMarksMissingTaskInterrupted() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inbox = try ShareDownloadInbox(group: "fixture", container: directory)
+        let id = UUID()
+        let batch = try ShareDownloadInbox.Batch(id: id, directory: inbox.directory.appendingPathComponent(id.uuidString))
+        var owner = batch.claimSession()
+        XCTAssertNotNil(owner)
+        XCTAssertNil(batch.claimSession())
+        let candidate = MediaCandidate(url: URL(string: "https://media.example.com/original.gif")!,
+                                       title: "Fixture GIF", kind: .image)
+        let finished = DownloadItem(candidate: candidate, status: .downloading, taskIdentifier: 1)
+        let missing = DownloadItem(candidate: candidate, status: .downloading, receivedBytes: 14, taskIdentifier: 2)
+        try batch.disk.save([finished, missing])
+        let completedFolder = batch.disk.jobDirectory(finished.id)
+        try FileManager.default.createDirectory(at: completedFolder, withIntermediateDirectories: true)
+        try ShareTransferFixture.gif.write(to: completedFolder.appendingPathComponent("original.gif"))
+
+        let store = DownloadStore.fixtureStore(directory: directory.appendingPathComponent("Private"), configuration: .ephemeral, shareInbox: inbox)
+        defer { store.fixtureClose() }
+        store.resumePendingWork(recoverShareSessions: true)
+        XCTAssertEqual(store.activeDownloadCount, 0)
+        XCTAssertEqual(store.pendingShareDownloads, 2)
+        XCTAssertTrue(store.items.isEmpty)
+        owner = nil
+        store.resumePendingWork(recoverShareSessions: true)
+        try await waitUntil { store.items.count == 2 }
+        let recovered = try XCTUnwrap(store.items.first { $0.id == finished.id })
+        XCTAssertEqual(recovered.status, .completed)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(store.fileURL(for: recovered))), ShareTransferFixture.gif)
+        let failed = try XCTUnwrap(store.items.first { $0.id == missing.id })
+        XCTAssertEqual(failed.status, .failed)
+        XCTAssertEqual(failed.error, DownloaderError.interrupted.localizedDescription)
+        XCTAssertEqual(store.activeDownloadCount, 0)
+        XCTAssertEqual(store.pendingShareDownloads, 0)
+        XCTAssertTrue(inbox.batches().isEmpty)
+        report("share-background-reconciliation", ["respectedExtensionOwner": true,
+            "pendingWasNotActive": true, "recoveredCompletedFile": true,
+            "missingTaskBecameRetryable": true, "noStaleBadge": true])
+    }
+
+    @MainActor
+    func testShareBackgroundGIFAndVideoPlusGIFSaveWithNoForeground() async throws {
+        let fixture = try HLSNativeFixture()
+        defer { fixture.cleanup() }
+        let original = try Data(contentsOf: await fixture.download())
+        let identifier = UUID().uuidString
+        defer { HLSFixtureURLProtocol.remove(identifier: identifier) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HLSFixtureURLProtocol.self]
+        let url = URL(string: "https://media.example.com/\(identifier)/video.mp4")!
+        HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: url)
+        let candidate = MediaCandidate(url: url, title: "Fixture video", kind: .video)
+        for output in [ShareDownloadInbox.Output.gif, .videoAndGIF] {
+            let folder = fixture.directory.appendingPathComponent(UUID().uuidString)
+            let inbox = try ShareDownloadInbox(group: "fixture", container: folder)
+            try inbox.enqueue([candidate], output: output, configuration: config)
+            let batch = try XCTUnwrap(inbox.batches().first)
+            try await waitUntil { (try? batch.disk.load().first?.status) == .completed }
+            let saved = try XCTUnwrap(batch.disk.load().first)
+            XCTAssertEqual(saved.convertToGIF, true)
+            XCTAssertEqual(saved.saveOriginalWithGIF, output == .videoAndGIF)
+
+            let store = DownloadStore.fixtureStore(directory: folder.appendingPathComponent("Private"), configuration: .ephemeral, shareInbox: inbox)
+            defer { store.fixtureClose() }
+            store.fixturePhotoContext = (active: false, canAdd: true, processing: false)
+            var imports: [String] = []
+            store.fixtureSavePhoto = { file, timestamp, mayRequestAccess in
+                XCTAssertFalse(mayRequestAccess)
+                XCTAssertEqual(timestamp, saved.downloadedAt)
+                imports.append(file.pathExtension)
+                if file.pathExtension == "mp4" {
+                    XCTAssertEqual(try Data(contentsOf: file), original)
+                } else {
+                    let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+                    XCTAssertEqual(CGImageSourceGetCount(source), 24)
+                }
+            }
+            var deliveryFinished = false
+            store.handleBackgroundEvents(identifier: batch.identifier) { deliveryFinished = true }
+            try await waitUntil { deliveryFinished && store.items.first?.awaitingPhotosSave == true }
+            XCTAssertEqual(imports, output == .videoAndGIF ? ["mp4"] : [])
+            let item = try XCTUnwrap(store.items.first)
+            let source = try XCTUnwrap(store.fileURL(for: item))
+            let oldWork = source.deletingLastPathComponent().appendingPathComponent("GIF-Conversion")
+            try FileManager.default.createDirectory(at: oldWork, withIntermediateDirectories: true)
+            try Data("partial GIF from an interrupted worker".utf8)
+                .write(to: oldWork.appendingPathComponent("video.gif"))
+            store.fixturePhotoContext = (active: false, canAdd: true, processing: true)
+            store.resumePendingWork()
+            try await waitUntil { store.items.first?.savedToPhotos == true }
+            XCTAssertEqual(imports, output == .videoAndGIF ? ["mp4", "gif"] : ["gif"])
+            XCTAssertFalse(FileManager.default.fileExists(atPath: oldWork.path))
+            XCTAssertNil(store.fileURL(for: item))
+        }
+
+        let literal = URL(string: "https://media.example.com/\(identifier)/original.gif")!
+        HLSFixtureURLProtocol.register(.data(ShareTransferFixture.gif, status: 200, headers: ["Content-Type": "image/gif"]), for: literal)
+        let inbox = try ShareDownloadInbox(group: "fixture", container: fixture.directory.appendingPathComponent("ExtensionPhotos"))
+        var extensionImports = 0
+        try inbox.enqueue([MediaCandidate(url: literal, title: "Original GIF", kind: .image)], output: .gif, configuration: config,
+                          saveOriginalInShare: { file, _ in
+            XCTAssertEqual(try Data(contentsOf: file), ShareTransferFixture.gif)
+            extensionImports += 1
+        })
+        let originalBatch = try XCTUnwrap(inbox.batches().first)
+        try await waitUntil { (try? originalBatch.disk.load().first?.savedToPhotos) == true }
+        let store = DownloadStore.fixtureStore(directory: fixture.directory.appendingPathComponent("ImportedPhotos"),
+                                               configuration: .ephemeral, shareInbox: inbox)
+        defer { store.fixtureClose() }
+        store.fixtureSavePhoto = { _, _, _ in XCTFail("The already-saved original must not be imported twice.") }
+        store.resumePendingWork(recoverShareSessions: true)
+        XCTAssertEqual(store.items.first?.savedToPhotos, true)
+        XCTAssertEqual(extensionImports, 1)
+        XCTAssertTrue(inbox.batches().isEmpty)
+        report("share-background-gif-processing", ["gifOnly": true, "videoAndGIF": true,
+            "videoSavedDuringTransferWake": true, "conversionDeferredToProcessingWindow": true,
+            "gifFrames": 24, "recoveredPartialOutput": true, "originalVideoSavedOnce": true,
+            "originalGIFSavedByExtension": true, "originalGIFBytesPreserved": true,
             "physicalDeviceTested": false])
     }
 
@@ -529,6 +654,7 @@ final class ShareTransferRecoveryTests: XCTestCase {
         XCTAssertTrue(gif.isEnabled)
         gif.sendActions(for: .touchUpInside)
         await fulfillment(of: [started], timeout: 10)
+        try await waitUntil { saves == 1 }
         XCTAssertEqual(saves, 1); XCTAssertEqual(ending.completions, 0)
         let close = try button("SafariDownloadClose", in: controller.view)
         close.sendActions(for: .touchUpInside)

@@ -15,8 +15,8 @@ enum XGIFConverter {
             case .notMovie: return "Download an MP4, MOV or M4V video before converting it to GIF."
             case .noVideo: return "The video does not contain readable picture frames."
             case .insufficientSpace: return "There is not enough free storage to finish this GIF. Its original video has not been changed."
-            case .unsupportedTiming: return "This video's frame timing cannot be represented in GIF's hundredths of a second without dropping or extending frames. Save the original video for its exact timing."
-            case .tooLarge: return "This animation exceeds the per-frame GIF conversion limit (4 megapixels and 4,096 pixels per side). Its original video remains available."
+            case .unsupportedTiming: return "This video's frame timing could not be represented in the GIF. The original file is available."
+            case .tooLarge: return "The video's dimensions exceed what the GIF format can store."
             case .decodeFailed: return "The animation's frames could not be decoded. Its original MP4 has not been changed."
             case .encodeFailed: return "GIF encoding did not finish. Its original MP4 has not been changed."
             }
@@ -27,6 +27,22 @@ enum XGIFConverter {
         let frames: Int
         let width: Int
         let height: Int
+    }
+    private struct Picture: Sendable {
+        let frame: GIFFrameWriter.EncodedFrame
+        let start: Double
+        let duration: Double
+    }
+
+    private struct DecodedPicture: @unchecked Sendable {
+        let image: CGImage
+        let start: Double
+        let duration: Double
+
+        func encode() async throws -> Picture {
+            try Task.checkCancellation()
+            return Picture(frame: try GIFFrameWriter.compressImage(image), start: start, duration: duration)
+        }
     }
 
     static func convert(_ mp4: URL, into directory: URL? = nil, throttleProgress: Bool = false,
@@ -44,11 +60,13 @@ enum XGIFConverter {
             guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ConversionError.noVideo }
             let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
             let bounds = CGRect(origin: .zero, size: size).applying(transform).standardized
-            guard bounds.width.isFinite, bounds.height.isFinite, bounds.width > 0, bounds.height > 0,
-                  bounds.width <= 4096, bounds.height <= 4096 else { throw ConversionError.tooLarge }
-            let width = Int(bounds.width.rounded()), height = Int(bounds.height.rounded())
-            guard width > 0, height > 0, width <= 4096, height <= 4096,
-                  Int64(width) * Int64(height) <= 4_000_000 else { throw ConversionError.tooLarge }
+            guard let width = Int(exactly: bounds.width.rounded()),
+                  let height = Int(exactly: bounds.height.rounded()), width > 0, height > 0 else {
+                throw ConversionError.noVideo
+            }
+            guard width <= GIFFrameWriter.maximumDimension, height <= GIFFrameWriter.maximumDimension else {
+                throw ConversionError.tooLarge
+            }
             let probe = try AVAssetReader(asset: asset)
             let compressed = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
             compressed.alwaysCopiesSampleData = false
@@ -57,7 +75,6 @@ enum XGIFConverter {
             defer { if probe.status == .reading { probe.cancelReading() } }
             diagnostic(.step("Counting source video frames"))
             // Count compressed samples without keeping a timeline in memory.
-            // Decoding below retains only the current and next picture.
             var expectedFrames = 0
             while try autoreleasepool(invoking: { () throws -> Bool in
                 try Task.checkCancellation()
@@ -69,21 +86,20 @@ enum XGIFConverter {
                 expectedFrames += 1
                 return true
             }) {}
-            guard probe.status == .completed, expectedFrames > 1 else { throw ConversionError.decodeFailed }
+            guard probe.status == .completed, expectedFrames > 0 else { throw ConversionError.decodeFailed }
             let gif = outputDirectory.appendingPathComponent(mp4.deletingPathExtension().lastPathComponent + ".gif")
-            guard !FileManager.default.fileExists(atPath: gif.path) else { throw ConversionError.encodeFailed }
             let reader = try AVAssetReader(asset: asset)
             let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
                 kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)
             ])
             output.alwaysCopiesSampleData = false
             reader.add(output)
+            let writer = try GIFFrameWriter(url: gif, width: width, height: height)
             var succeeded = false
             defer {
                 if reader.status == .reading { reader.cancelReading() }
                 if !succeeded { try? FileManager.default.removeItem(at: gif) }
             }
-            let writer = try GIFFrameWriter(url: gif, width: width, height: height)
             let colorSpace = CGColorSpaceCreateDeviceRGB()
             let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
             let orientationCanvas: CGContext?
@@ -98,65 +114,88 @@ enum XGIFConverter {
             guard reader.startReading() else { throw ConversionError.decodeFailed }
             diagnostic(.step("Decoding and writing \(expectedFrames) GIF frames at \(width) × \(height)"))
             var written = 0
+            var ticksWritten = 0.0
             var progressGate = DownloadProgressGate()
             _ = progressGate.shouldReport(received: 0, expected: Int64(expectedFrames))
             progress(0, expectedFrames)
-            func nextPicture() throws -> CMSampleBuffer? {
-                while let sample = output.copyNextSampleBuffer() {
-                    try Task.checkCancellation()
-                    if CMSampleBufferGetNumSamples(sample) == 0 { continue }
-                    guard CMSampleBufferGetNumSamples(sample) == 1,
-                          CMSampleBufferGetImageBuffer(sample) != nil,
-                          CMSampleBufferGetPresentationTimeStamp(sample).seconds.isFinite else {
-                        throw ConversionError.decodeFailed
-                    }
-                    return sample
+            func write(_ picture: Picture, endingAt end: Double, first: Double) throws {
+                let endTicks = ((end - first) * 100).rounded()
+                // Use cumulative rounding and give every picture a visible delay.
+                guard end >= picture.start, endTicks.isFinite,
+                      let delay = Int(exactly: max(1, endTicks - ticksWritten)) else {
+                    throw ConversionError.unsupportedTiming
                 }
-                return nil
+                try writer.addVideoFrame(picture.frame, delayCentiseconds: delay)
+                ticksWritten += Double(delay)
+                written += 1
+                if !throttleProgress || progressGate.shouldReport(received: Int64(written), expected: Int64(expectedFrames)) {
+                    progress(written, expectedFrames)
+                }
             }
-            var current = try nextPicture()
-            guard let first = current.map({ CMSampleBufferGetPresentationTimeStamp($0).seconds }) else { throw ConversionError.decodeFailed }
-            while let sample = current {
-                current = try autoreleasepool {
-                    try Task.checkCancellation()
-                    guard written < expectedFrames,
-                          let buffer = CMSampleBufferGetImageBuffer(sample) else { throw ConversionError.decodeFailed }
-                    let next = try nextPicture()
-                    let start = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-                    let sampleDuration = CMSampleBufferGetDuration(sample).seconds
-                    let finalEnd = sampleDuration.isFinite && sampleDuration > 0 ? start + sampleDuration : first + duration.seconds
-                    let end = next.map { CMSampleBufferGetPresentationTimeStamp($0).seconds } ?? finalEnd
-                    let startTicks = ((start - first) * 100).rounded()
-                    let endTicks = ((end - first) * 100).rounded()
-                    // GIF stores a 16-bit delay per picture in hundredths.
-                    // Refuse unrepresentable timing instead of dropping frames
-                    // or silently slowing every fast frame to 20 milliseconds.
-                    let ticks = endTicks - startTicks
-                    guard start >= first, end > start, ticks.isFinite,
-                          ticks >= 1, ticks <= 65_535 else { throw ConversionError.unsupportedTiming }
-                    let image = try frameImage(buffer, transform: transform, bounds: bounds, colorSpace: colorSpace,
-                                               bitmapInfo: info, orientationCanvas: orientationCanvas)
-                    try writer.add(image, delayCentiseconds: Int(ticks))
-                    written += 1
-                    if !throttleProgress || progressGate.shouldReport(received: Int64(written), expected: Int64(expectedFrames)) {
-                        progress(written, expectedFrames)
+            func nextPicture() throws -> DecodedPicture? {
+                try autoreleasepool {
+                    while true {
+                        try Task.checkCancellation()
+                        guard let sample = output.copyNextSampleBuffer() else { return nil }
+                        if CMSampleBufferGetNumSamples(sample) == 0 { continue }
+                        let start = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                        guard CMSampleBufferGetNumSamples(sample) == 1, start.isFinite,
+                              let buffer = CMSampleBufferGetImageBuffer(sample) else { throw ConversionError.decodeFailed }
+                        let image = try frameImage(buffer, transform: transform, bounds: bounds, colorSpace: colorSpace,
+                                                   bitmapInfo: info, orientationCanvas: orientationCanvas)
+                        guard image.width == width, image.height == height else { throw ConversionError.decodeFailed }
+                        return DecodedPicture(image: image, start: start, duration: CMSampleBufferGetDuration(sample).seconds)
                     }
-                    return next
+                }
+            }
+            var first: Double?
+            var pending: Picture?
+            func append(_ picture: Picture) throws {
+                let firstTimestamp = first ?? picture.start
+                first = firstTimestamp
+                if let previous = pending {
+                    try write(previous, endingAt: picture.start, first: firstTimestamp)
+                }
+                guard written < expectedFrames, picture.start >= firstTimestamp else { throw ConversionError.decodeFailed }
+                pending = picture
+            }
+            // Parallel palette encoding for modest unrotated pictures. Larger
+            // pictures release each decoder buffer before reading the next.
+            let parallelEncoding = transform.isIdentity && width * height <= 1280 * 720
+                && ProcessInfo.processInfo.activeProcessorCount > 1
+            while let picture = try nextPicture() {
+                if parallelEncoding, let next = try nextPicture() {
+                    async let encoded = picture.encode()
+                    async let encodedNext = next.encode()
+                    try await append(encoded)
+                    try await append(encodedNext)
+                } else {
+                    try await append(picture.encode())
                 }
             }
             try Task.checkCancellation()
-            guard reader.status == .completed, written == expectedFrames else { throw ConversionError.decodeFailed }
+            guard reader.status == .completed, let first, let last = pending,
+                  written + 1 == expectedFrames else { throw ConversionError.decodeFailed }
+            let end = last.duration.isFinite && last.duration > 0 ? last.start + last.duration : first + duration.seconds
+            try write(last, endingAt: end, first: first)
+            pending = nil
             diagnostic(.step("Finalizing and verifying the GIF"))
             try writer.finish()
             guard let inspect = CGImageSourceCreateWithURL(gif as CFURL,
                     [kCGImageSourceShouldCache: false] as CFDictionary),
-                  CGImageSourceGetCount(inspect) == written else { throw ConversionError.encodeFailed }
+                  CGImageSourceGetCount(inspect) == writer.frames else { throw ConversionError.encodeFailed }
+            try Task.checkCancellation()
             succeeded = true
-            return Result(fileURL: gif, frames: written, width: width, height: height)
+            return Result(fileURL: gif, frames: writer.frames, width: width, height: height)
         }
-        return try await withTaskCancellationHandler {
+        let result = try await withTaskCancellationHandler {
             try await conversion.value
         } onCancel: { conversion.cancel() }
+        if Task.isCancelled {
+            try? FileManager.default.removeItem(at: result.fileURL)
+            throw CancellationError()
+        }
+        return result
     }
 
     private static func frameImage(_ buffer: CVPixelBuffer, transform: CGAffineTransform,

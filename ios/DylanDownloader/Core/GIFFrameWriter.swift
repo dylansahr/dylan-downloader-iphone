@@ -8,13 +8,16 @@ import UniformTypeIdentifiers
 /// and LZW image block are appended to the animation; decoded past frames are
 /// never retained by a multi-image ImageIO destination until finalization.
 final class GIFFrameWriter {
+    static let maximumDimension = Int(UInt16.max)
+    private static let maximumDelay = Int(UInt16.max)
     private static let bufferLimit = 128 * 1_024
-    private struct EncodedFrame {
-        let descriptor: [UInt8]
-        let palette: Range<Int>
-        let imageData: Range<Int>
-        let transparencyFlag: UInt8
-        let transparentIndex: UInt8
+    struct EncodedFrame: Sendable {
+        fileprivate let bytes: Data
+        fileprivate let descriptor: [UInt8]
+        fileprivate let palette: Range<Int>
+        fileprivate let imageData: Range<Int>
+        fileprivate let transparencyFlag: UInt8
+        fileprivate let transparentIndex: UInt8
     }
 
     private let handle: FileHandle
@@ -29,59 +32,75 @@ final class GIFFrameWriter {
 
     init(url: URL, width: Int, height: Int,
          availableBytes: ((URL) throws -> Int64?)? = nil) throws {
-        guard (1...4096).contains(width), (1...4096).contains(height) else {
+        guard (1...Self.maximumDimension).contains(width), (1...Self.maximumDimension).contains(height) else {
             throw XGIFConverter.ConversionError.encodeFailed
         }
-        outputDirectory = url.deletingLastPathComponent()
-        let capacity = availableBytes ?? Self.freeBytes
-        self.availableBytes = capacity
-        if let free = try capacity(outputDirectory), free < 16 * 1_024 * 1_024 {
-            throw XGIFConverter.ConversionError.insufficientSpace
-        }
-        let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard descriptor >= 0 else { throw XGIFConverter.ConversionError.encodeFailed }
-        self.width = width
-        self.height = height
-        handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        // Every frame has its own local color table. No global palette can
-        // accidentally recolor the next frame when ImageIO chooses new colors.
         var header = Data("GIF89a".utf8)
         header.append(contentsOf: Self.word(width) + Self.word(height) + [0x70, 0, 0])
         header.append(contentsOf: [0x21, 0xff, 11])
         header.append(Data("NETSCAPE2.0".utf8))
         header.append(contentsOf: [3, 1, 0, 0, 0])
-        try append(header)
+        outputDirectory = url.deletingLastPathComponent()
+        let capacity = availableBytes ?? Self.freeBytes
+        self.availableBytes = capacity
+        if let free = try capacity(outputDirectory), free < Int64(header.count + 1) {
+            throw XGIFConverter.ConversionError.insufficientSpace
+        }
+        let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard descriptor >= 0 else {
+            if errno == ENOSPC || errno == EDQUOT { throw XGIFConverter.ConversionError.insufficientSpace }
+            throw XGIFConverter.ConversionError.encodeFailed
+        }
+        self.width = width
+        self.height = height
+        handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        // Every frame has its own local color table. No global palette can
+        // accidentally recolor the next frame when ImageIO chooses new colors.
+        writeBuffer = header
     }
 
     deinit { try? handle.close() }
 
     func add(_ image: CGImage, delayCentiseconds: Int, restoreBackground: Bool = false) throws {
-        guard !finished, image.width == width, image.height == height else {
-            throw XGIFConverter.ConversionError.encodeFailed
-        }
-        guard (1...65_535).contains(delayCentiseconds) else {
+        guard (1...Self.maximumDelay).contains(delayCentiseconds) else {
             throw XGIFConverter.ConversionError.unsupportedTiming
         }
-        try autoreleasepool {
+        guard image.width == width, image.height == height else { throw XGIFConverter.ConversionError.encodeFailed }
+        try appendFrame(Self.compressImage(image), delayCentiseconds: delayCentiseconds, restoreBackground: restoreBackground)
+    }
+
+    static func compressImage(_ image: CGImage) throws -> EncodedFrame {
+        return try autoreleasepool {
             let data = NSMutableData()
             guard let destination = CGImageDestinationCreateWithData(data as CFMutableData, UTType.gif.identifier as CFString, 1, nil) else {
                 throw XGIFConverter.ConversionError.encodeFailed
             }
             CGImageDestinationAddImage(destination, image, nil)
             guard CGImageDestinationFinalize(destination) else { throw XGIFConverter.ConversionError.encodeFailed }
-            let encoded = data as Data
-            let frame = try Self.parseFrame(encoded, width: width, height: height)
-            // Video pictures cover the screen (disposal 1). Independent
-            // Ugoira frames clear the previous frame (disposal 2), so their
-            // transparent pixels cannot reveal a stale earlier picture.
-            var header = Data([0x21, 0xf9, 4, (restoreBackground ? 0x08 : 0x04) | frame.transparencyFlag])
-            header.append(contentsOf: Self.word(delayCentiseconds) + [frame.transparentIndex, 0])
-            header.append(contentsOf: frame.descriptor)
-            header.append(encoded[frame.palette])
-            // Write the LZW block from ImageIO's byte buffer without copying
-            // it into a second frame-sized buffer.
-            try append(header, imageData: encoded[frame.imageData])
+            return try Self.parseFrame(data as Data, width: image.width, height: image.height)
         }
+    }
+
+    func addVideoFrame(_ frame: EncodedFrame, delayCentiseconds: Int) throws {
+        guard delayCentiseconds > 0 else { throw XGIFConverter.ConversionError.unsupportedTiming }
+        // GIF stores a 16-bit delay. Split long holds without re-encoding the picture.
+        var remaining = delayCentiseconds
+        while remaining > 0 {
+            try Task.checkCancellation()
+            let delay = min(remaining, Self.maximumDelay)
+            try appendFrame(frame, delayCentiseconds: delay, restoreBackground: false)
+            remaining -= delay
+        }
+    }
+
+    private func appendFrame(_ frame: EncodedFrame, delayCentiseconds: Int, restoreBackground: Bool) throws {
+        guard !finished else { throw XGIFConverter.ConversionError.encodeFailed }
+        // Independent Ugoira pictures clear the previous frame's transparent pixels.
+        var header = Data([0x21, 0xf9, 4, (restoreBackground ? 0x08 : 0x04) | frame.transparencyFlag])
+        header.append(contentsOf: Self.word(delayCentiseconds) + [frame.transparentIndex, 0])
+        header.append(contentsOf: frame.descriptor)
+        header.append(frame.bytes[frame.palette])
+        try append(header, imageData: frame.bytes[frame.imageData])
         frames += 1
     }
 
@@ -89,7 +108,8 @@ final class GIFFrameWriter {
         guard !finished, frames > 0 else { throw XGIFConverter.ConversionError.encodeFailed }
         try append(Data([0x3b]))
         try flush()
-        try handle.synchronize()
+        do { try handle.synchronize() }
+        catch { throw Self.outputError(error) }
         try handle.close()
         finished = true
     }
@@ -97,15 +117,15 @@ final class GIFFrameWriter {
     private func append(_ data: Data, imageData: Data? = nil) throws {
         let count = data.count + (imageData?.count ?? 0)
         if bytesSinceCapacityCheck + count >= 1_024 * 1_024 {
-            if let free = try availableBytes(outputDirectory), free < Int64(writeBuffer.count + count) + 16 * 1_024 * 1_024 {
+            if let free = try availableBytes(outputDirectory), free < Int64(writeBuffer.count) + Int64(count) {
                 throw XGIFConverter.ConversionError.insufficientSpace
             }
             bytesSinceCapacityCheck = 0
         }
         if count >= Self.bufferLimit {
             try flush()
-            try handle.write(contentsOf: data)
-            if let imageData { try handle.write(contentsOf: imageData) }
+            try write(data)
+            if let imageData { try write(imageData) }
         } else {
             if writeBuffer.count + count > Self.bufferLimit { try flush() }
             writeBuffer.append(data)
@@ -116,8 +136,22 @@ final class GIFFrameWriter {
 
     private func flush() throws {
         guard !writeBuffer.isEmpty else { return }
-        try handle.write(contentsOf: writeBuffer)
+        try write(writeBuffer)
         writeBuffer.removeAll(keepingCapacity: true)
+    }
+
+    private func write(_ data: Data) throws {
+        do { try handle.write(contentsOf: data) }
+        catch { throw Self.outputError(error) }
+    }
+
+    private static func outputError(_ error: Error) -> Error {
+        let issue = error as NSError
+        if (issue.domain == NSCocoaErrorDomain && issue.code == CocoaError.fileWriteOutOfSpace.rawValue)
+            || (issue.domain == NSPOSIXErrorDomain && (issue.code == Int(ENOSPC) || issue.code == Int(EDQUOT))) {
+            return XGIFConverter.ConversionError.insufficientSpace
+        }
+        return error
     }
 
     private static func freeBytes(_ directory: URL) throws -> Int64? {
@@ -192,7 +226,7 @@ final class GIFFrameWriter {
                         if count == 0 { break }
                     }
                     guard position + 1 == input.count, input[position] == 0x3b else { throw invalid() }
-                    return EncodedFrame(descriptor: descriptor, palette: palette, imageData: imageStart..<position,
+                    return EncodedFrame(bytes: data, descriptor: descriptor, palette: palette, imageData: imageStart..<position,
                                         transparencyFlag: transparencyFlag, transparentIndex: transparentIndex)
                 } else { throw invalid() }
             }
