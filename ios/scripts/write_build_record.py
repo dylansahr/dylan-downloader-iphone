@@ -160,7 +160,7 @@ def release_fixture_evidence(directory):
             "invalidTimingRejectedWithoutClamping": True, "fixedOutputByteCapRemoved": True,
             "over4096PixelsKept": True, "longFrameDelayPreserved": True},
         "x-gif-full-size-video": {"width": 3400, "height": 2160, "frames": 4,
-            "originalBytesPreserved": True},
+            "originalBytesPreserved": True, "decodedAtOriginalSize": True},
         "x-gif-bounded-memory": {"frames": 180, "width": 720, "height": 1280, "pastFramesNotRetained": True, "localPalettesVerified": True},
         "x-gif-mid-conversion-cancel": {"encodedBeforeCancellation": 3, "originalBytesPreserved": True, "partialOutputAbsent": True},
         "x-capture-empty-timeline": {"emptyTimelineRecovered": True, "isolatedWorldBridge": True, "exactSignedURLPreserved": True},

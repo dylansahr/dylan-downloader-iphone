@@ -43,7 +43,7 @@
     "DylanDownloader/Core/DownloadStorage.swift": "c514bcaa14c8a3ea4d87f9b5f5d0201d3305fb2b0668b118ee8b95980d2a8dd9",
     "DylanDownloader/Core/DownloadStore.swift": "4c0e14d7b773ee37abcd320fad5ee99233560a0955812f4a096cc5f9d4c30a48",
     "DylanDownloader/Core/FacebookPostDiscovery.swift": "fa2e66c49ad027f331a7175553bba80fcaf036f6b9eabf30b1fd88a38c1bd67e",
-    "DylanDownloader/Core/GIFFrameWriter.swift": "6c08f6ef6b4b8e7a0f06061594b1ecd0d3005bd7ed72c74fca53d06f103d85b0",
+    "DylanDownloader/Core/GIFFrameWriter.swift": "e71e143358fdd4ddfa13420a076378831d1ce2f65284d15f88f3d007b5ce6801",
     "DylanDownloader/Core/HLSPlaylist.swift": "53f3e0a2a6fd23574705e0848a8e80c807705982c6558fb0775a15bd589bbf0a",
     "DylanDownloader/Core/HLSVideoDownload.swift": "f1fd09f4b3b3dd6dea94e50e990569ac6861cc8acdbb843140cfea47f4ae051e",
     "DylanDownloader/Core/InstagramMusicExport.swift": "c385bc84890d67864b1d89ebc94dcb1e2202a3cc5c156a5670d69c1849d76d5f",
@@ -70,7 +70,7 @@
     "DylanDownloader/Core/UgoiraGIFConverter.swift": "6bcb1166cbc84d146224e3e40c4b52645cca3c884069cf143e63c5f5a86cc902",
     "DylanDownloader/Core/UgoiraZIPArchive.swift": "d6ac96f8830208cd5a08b4584b9237351814d5c73ef6317129531b3fc8fd77cd",
     "DylanDownloader/Core/VideoMetadata.swift": "fc19fac7c35cd3c15eb968681dafb95e003060b96b1dfecd4f3b9db7698838a0",
-    "DylanDownloader/Core/XGIFConverter.swift": "5e382899d9ed8061b99b85f54004e479f29012272c6bab830f1a1bb19369c3b5",
+    "DylanDownloader/Core/XGIFConverter.swift": "597a6b2ca202addc7bb450111430b2def55d68ef5dc4b0304fc84ac4d3304462",
     "DylanDownloader/Core/XPostDiscovery.swift": "ebf1e5a33143ce0063858e938b031e2439c0351d3a24bab203edb6309ab9046f",
     "DylanDownloader/Core/XPostExport.swift": "52dc37554d47a275b3e8374c1e5daf138ef676cdd681dc00b219db22055fa186",
     "DylanDownloader/Core/YouTubeDiscovery.swift": "56e828e505347feeebc8485e2900794c80c170732a97033a8a5cc75f5b876e0d",
@@ -124,9 +124,9 @@
     "RuntimeTests/ShareRequestEndingContext.swift": "93999ae3d21ba23b0017e1d0c060aa08d7e807a060743c2d3e400ea675671b51",
     "RuntimeTests/ShareTransferRecoveryTests.swift": "7945a180f1a63ee25bd69d8afed8131ef02bc494a0e4db5143300522267b078d",
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
-    "RuntimeTests/XGIFConverterTests.swift": "57f28a17c0740a4b292a34d9b3deb07a7b2ceebf4ee99ae88368b06ab82e1d8d",
+    "RuntimeTests/XGIFConverterTests.swift": "53f21937082687e3018397706d2f0cf0707e104729e28467f109a2b79124a2e0",
     "RuntimeTests/XPageScannerTests.swift": "7fa36b21a7680059fc563a852adf6a85e814c948aa705c6dc9aba299a30788b1",
-    "SOURCE-SHA256SUMS.txt": "93a9fec66504a84c77916ba9b21ed740f7dfac8db615f6b2cbf8b945e79dc353",
+    "SOURCE-SHA256SUMS.txt": "d089e10d5d6b65e547012feebd877f17ae8e441869011cb7d3f8ac3dcd1468ba",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
     "Tests/CoreTests.swift": "7e61ae278976db1175415877132ca8c98fdd4319c86c239580a10ffd4ce039d4",
     "Tests/ExperienceTests.swift": "3a0b60625fa4ede67cac32319e8fdb1e525bbdbe22d683ee9a3bbe1c2f471fd6",
@@ -160,7 +160,7 @@
     "scripts/validate_project.py": "4edf5c17a2c32ca1a399603361cdcbad8a0460c2a3a62b5077ce1fc5c1e11bb2",
     "scripts/verify.sh": "1a7fe0937ae144dcc33a2db4ee682c05c89904cdcccaf6294b3a33091aa611a3",
     "scripts/verify_photos_permission.py": "8244663f3f5c4860041a16c821a089820b7d8b85ffbb3911a5c60916c5e753f7",
-    "scripts/write_build_record.py": "48348412b625a5f96fc5479b09393397d0af8b708045272d3b178e2c12393105"
+    "scripts/write_build_record.py": "c49afd8fea6c15bf67f4ea0fa510418bd57dbb8da50c25d4d97de2b846e1257b"
   },
-  "sourceTreeSHA256": "e0559e2d8825c84089391d40ad3389521e3588c686d8b592a9327dc91cf87a70"
+  "sourceTreeSHA256": "c06bad7cf0d7fe946cd10eebf71fecc45718da03fcab302be8ceb32e6e2caa80"
 }

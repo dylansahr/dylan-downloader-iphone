@@ -18,6 +18,7 @@ final class GIFFrameWriter {
         fileprivate let imageData: Range<Int>
         fileprivate let transparencyFlag: UInt8
         fileprivate let transparentIndex: UInt8
+        fileprivate var compatibleImageData: Data? = nil
     }
 
     private let handle: FileHandle
@@ -77,7 +78,14 @@ final class GIFFrameWriter {
             }
             CGImageDestinationAddImage(destination, image, nil)
             guard CGImageDestinationFinalize(destination) else { throw XGIFConverter.ConversionError.encodeFailed }
-            return try Self.parseFrame(data as Data, width: image.width, height: image.height)
+            var frame = try Self.parseFrame(data as Data, width: image.width, height: image.height)
+            let pixels = image.width * image.height
+            // ImageIO readers can reject extremely compressed image blocks,
+            // including otherwise valid large pictures filled with one color.
+            if frame.imageData.count < pixels / 768 {
+                frame.compatibleImageData = try GIFImageData.recompress(frame.bytes[frame.imageData], pixelCount: pixels)
+            }
+            return frame
         }
     }
 
@@ -100,7 +108,7 @@ final class GIFFrameWriter {
         header.append(contentsOf: Self.word(delayCentiseconds) + [frame.transparentIndex, 0])
         header.append(contentsOf: frame.descriptor)
         header.append(frame.bytes[frame.palette])
-        try append(header, imageData: frame.bytes[frame.imageData])
+        try append(header, imageData: frame.compatibleImageData ?? frame.bytes[frame.imageData])
         frames += 1
     }
 
@@ -231,6 +239,189 @@ final class GIFFrameWriter {
                 } else { throw invalid() }
             }
             throw invalid()
+        }
+    }
+}
+
+/// Re-encodes palette indices from an ImageIO-generated picture. Regular LZW
+/// dictionary clears keep the file compatible without altering any pixels.
+private enum GIFImageData {
+    static func recompress(_ data: Data, pixelCount: Int) throws -> Data {
+        var input = Subblocks(bytes: Array(data))
+        guard let minimum = input.bytes.first, (2...8).contains(minimum) else {
+            throw XGIFConverter.ConversionError.encodeFailed
+        }
+        let clear = 1 << Int(minimum)
+        let end = clear + 1
+        var output = Encoder(minimum: Int(minimum))
+        var prefixes = [UInt16](repeating: 0, count: 4096)
+        var suffixes = [UInt8](repeating: 0, count: 4096)
+        var symbols: [UInt8] = []
+        symbols.reserveCapacity(4096)
+
+        var next = end + 1
+        var width = Int(minimum) + 1
+        var previous: Int?
+        var previousFirst: UInt8 = 0
+        var written = 0
+        while let code = input.read(width: width) {
+            try Task.checkCancellation()
+            if code == clear {
+                next = end + 1
+                width = Int(minimum) + 1
+                previous = nil
+                continue
+            }
+            if code == end {
+                guard written == pixelCount else { throw XGIFConverter.ConversionError.encodeFailed }
+                return output.finish()
+            }
+
+            symbols.removeAll(keepingCapacity: true)
+            var phrase = code
+            if code == next, let previous {
+                symbols.append(previousFirst)
+                phrase = previous
+            }
+            while phrase > end {
+                guard phrase < next else { throw XGIFConverter.ConversionError.encodeFailed }
+                symbols.append(suffixes[phrase])
+                phrase = Int(prefixes[phrase])
+            }
+            guard phrase < clear, written + symbols.count + 1 <= pixelCount else {
+                throw XGIFConverter.ConversionError.encodeFailed
+            }
+            let first = UInt8(phrase)
+            symbols.append(first)
+            for symbol in symbols.reversed() { output.append(symbol) }
+            written += symbols.count
+            if let previous, next < 4096 {
+                prefixes[next] = UInt16(previous)
+                suffixes[next] = first
+                next += 1
+                if next == 1 << width, width < 12 { width += 1 }
+            }
+            previous = code
+            previousFirst = first
+        }
+        throw XGIFConverter.ConversionError.encodeFailed
+    }
+
+    private struct Subblocks {
+        let bytes: [UInt8]
+        private var offset = 1
+        private var remaining = 0
+        private var bits: UInt32 = 0
+        private var count = 0
+
+        init(bytes: [UInt8]) { self.bytes = bytes }
+
+        mutating func read(width: Int) -> Int? {
+            while count < width {
+                if remaining == 0 {
+                    guard offset < bytes.count else { return nil }
+                    remaining = Int(bytes[offset])
+                    offset += 1
+                    guard remaining > 0, remaining <= bytes.count - offset else { return nil }
+                }
+                bits |= UInt32(bytes[offset]) << count
+                offset += 1
+                remaining -= 1
+                count += 8
+            }
+            let code = Int(bits) & ((1 << width) - 1)
+            bits >>= width
+            count -= width
+            return code
+        }
+    }
+
+    private struct Encoder {
+        private let minimum: Int
+        private let clear: Int
+        private let end: Int
+        private var entries: [Int: Int] = [:]
+        private var prefix: Int?
+        private var nextEntry: Int
+        // Track the dictionary a reader has seen to select the code width.
+        private var readerEntry: Int
+        private var readerHasPrefix = false
+        private var width: Int
+        private var blockPixels = 0
+        private var packed = Data()
+        private var bits: UInt32 = 0
+        private var count = 0
+
+        init(minimum: Int) {
+            self.minimum = minimum
+            clear = 1 << minimum
+            end = clear + 1
+            nextEntry = end + 1
+            readerEntry = end + 1
+            width = minimum + 1
+            emit(clear)
+        }
+
+        mutating func append(_ symbol: UInt8) {
+            if blockPixels == 8_192 {
+                emitPrefix()
+                emit(clear)
+                entries.removeAll(keepingCapacity: true)
+                nextEntry = end + 1
+                readerEntry = end + 1
+                readerHasPrefix = false
+                width = minimum + 1
+                prefix = nil
+                blockPixels = 0
+            }
+            blockPixels += 1
+            guard let prefix else { self.prefix = Int(symbol); return }
+
+            let key = (prefix << 8) | Int(symbol)
+            if let match = entries[key] {
+                self.prefix = match
+                return
+            }
+            emitPrefix()
+            if nextEntry < 4096 {
+                entries[key] = nextEntry
+                nextEntry += 1
+            }
+            self.prefix = Int(symbol)
+        }
+
+        mutating func finish() -> Data {
+            emitPrefix()
+            emit(end)
+            if count > 0 { packed.append(UInt8(truncatingIfNeeded: bits)) }
+            var blocks = Data([UInt8(minimum)])
+            for start in stride(from: 0, to: packed.count, by: 255) {
+                let finish = min(start + 255, packed.count)
+                blocks.append(UInt8(finish - start))
+                blocks.append(packed[start..<finish])
+            }
+            blocks.append(0)
+            return blocks
+        }
+
+        private mutating func emitPrefix() {
+            guard let prefix else { return }
+            emit(prefix)
+            if readerHasPrefix, readerEntry < 4096 {
+                readerEntry += 1
+                if readerEntry == 1 << width, width < 12 { width += 1 }
+            }
+            readerHasPrefix = true
+        }
+
+        private mutating func emit(_ code: Int) {
+            bits |= UInt32(code) << count
+            count += width
+            while count >= 8 {
+                packed.append(UInt8(truncatingIfNeeded: bits))
+                bits >>= 8
+                count -= 8
+            }
         }
     }
 }

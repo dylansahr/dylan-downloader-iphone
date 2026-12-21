@@ -183,7 +183,10 @@ enum XGIFConverter {
             try writer.finish()
             guard let inspect = CGImageSourceCreateWithURL(gif as CFURL,
                     [kCGImageSourceShouldCache: false] as CFDictionary),
-                  CGImageSourceGetCount(inspect) == writer.frames else { throw ConversionError.encodeFailed }
+                  CGImageSourceGetCount(inspect) == writer.frames,
+                  autoreleasepool(invoking: {
+                      CGImageSourceCreateImageAtIndex(inspect, 0, [kCGImageSourceShouldCache: false] as CFDictionary) != nil
+                  }) else { throw ConversionError.encodeFailed }
             try Task.checkCancellation()
             succeeded = true
             return Result(fileURL: gif, frames: writer.frames, width: width, height: height)

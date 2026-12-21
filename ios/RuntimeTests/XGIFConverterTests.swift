@@ -133,7 +133,7 @@ final class XGIFConverterTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: movie), original)
         report("x-gif-full-size-video", ["width": 3400, "height": 2160, "frames": 4,
-            "originalBytesPreserved": true])
+            "originalBytesPreserved": true, "decodedAtOriginalSize": true])
     }
 
     func testLowStorageDoesNotCreateGIFAndInvalidDelayDoesNotSilentlyClamp() throws {
