@@ -7,6 +7,38 @@ enum MediaKind: String, Codable, CaseIterable, Sendable {
     case video, audio, image, file, stream
 }
 
+enum MediaSaveFormat: Sendable, Equatable {
+    case automatic, original, gif, videoAndGIF
+    case postDetails, postDetailsGIF, postDetailsVideoAndGIF
+    case instagramMusic
+
+    var includesPostDetails: Bool {
+        self == .postDetails || self == .postDetailsGIF || self == .postDetailsVideoAndGIF
+    }
+
+    var includesGIF: Bool {
+        self == .gif || self == .videoAndGIF || self == .postDetailsGIF || self == .postDetailsVideoAndGIF
+    }
+
+    var savesVideoWithGIF: Bool { self == .videoAndGIF || self == .postDetailsVideoAndGIF }
+
+    func supports(_ candidate: MediaCandidate) -> Bool {
+        switch self {
+        case .automatic, .original: return true
+        case .gif: return candidate.canSaveAsGIF
+        case .videoAndGIF: return candidate.canConvertToGIF
+        case .postDetails: return candidate.canSaveWithXPostDetails && (candidate.canConvertToGIF || !candidate.savesAsGIFByDefault)
+        case .postDetailsGIF, .postDetailsVideoAndGIF:
+            return candidate.canSaveWithXPostDetails && candidate.canConvertToGIF
+        case .instagramMusic: return candidate.canSaveWithInstagramMusic
+        }
+    }
+
+    func supportsBackgroundDownload(_ candidate: MediaCandidate) -> Bool {
+        self != .automatic && self != .instagramMusic && supports(candidate)
+    }
+}
+
 struct MediaCandidate: Identifiable, Hashable, Codable, Sendable {
     var id: String { isInstagramMusicVideo ? "instagram-music:" + url.absoluteString : url.absoluteString }
     let url: URL
@@ -83,6 +115,9 @@ struct DownloadItem: Identifiable, Codable, Sendable {
     var shouldSaveVideoFirst: Bool {
         convertToGIF == true && saveOriginalWithGIF == true && originalVideoSavedToPhotos != true
     }
+
+    var shouldSaveOriginalVideoFirst: Bool { includeXPostDetails != true && shouldSaveVideoFirst }
+    var requiresPhotosProcessing: Bool { convertToGIF == true || includeXPostDetails == true }
 
     init(id: UUID = UUID(), candidate: MediaCandidate, status: DownloadStatus = .queued,
          receivedBytes: Int64 = 0, expectedBytes: Int64 = -1, filename: String? = nil,

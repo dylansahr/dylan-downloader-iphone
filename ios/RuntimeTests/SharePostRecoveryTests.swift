@@ -62,58 +62,56 @@ final class SharePostRecoveryTests: XCTestCase {
     }
 
     @MainActor
-    func testVideoGIFAndCombinedSaveAreThreeVisibleVerticalActions() async throws {
+    func testDownloadMenusOfferMatchingFormatsAndAdaptToTheSelection() async throws {
         let controller = makeController(browserFixture: SharePostRecoveryBrowserFixture())
         controller.fixturePreviewLoader = { _ in nil }
+        controller.fixtureQueueBackground = { _, _ in XCTFail("Opening a menu should not queue a download.") }
         controller.fixtureSharedLinkLookup = { url in
-            PageMediaResult(pageURL: url, candidates: [MediaCandidate(url: self.mediaURL,
-                title: "Video", kind: .video, previewURL: URL(string: "https://pbs.twimg.com/media/cover.jpg"))],
+            let details = XPostDetails(postID: "2116279269261500626", displayName: "Fixture Author", handle: "fixture")
+            return PageMediaResult(pageURL: url, candidates: [MediaCandidate(url: self.mediaURL,
+                title: "Video", kind: .video, previewURL: URL(string: "https://pbs.twimg.com/media/cover.jpg"),
+                sourcePageURL: url, xPostDetails: details)],
                 mode: .xPost, explanation: "Found this post’s public attachments. Choose the file you want to save.", capped: false)
         }
         controller.loadViewIfNeeded()
-        let video = try button("SafariDownloadPrimary", in: controller.view)
-        try await waitUntil { video.isEnabled }
-        let gif = try button("SafariSaveAsGIF", in: controller.view)
-        let both = try button("SafariSaveVideoAndGIF", in: controller.view)
-        let row = try XCTUnwrap(video.superview as? UIStackView)
-        let visibleActions = row.arrangedSubviews.filter { !$0.isHidden }
-        let gifAction = try XCTUnwrap(gif.superview)
-        let combinedAction = try XCTUnwrap(both.superview)
-        XCTAssertEqual(row.axis, .vertical)
-        XCTAssertEqual(visibleActions, [video, gifAction, combinedAction])
-        XCTAssertTrue(try button("SafariSaveWithPostDetails", in: controller.view).isHidden)
-        XCTAssertEqual(video.configuration?.title, "Video")
-        XCTAssertEqual(gif.configuration?.title, "GIF")
-        XCTAssertEqual(both.configuration?.title, "Video + GIF")
-        XCTAssertFalse(row.isHidden)
+        let download = try button("SafariDownloadPrimary", in: controller.view)
+        let background = try button("SafariDownloadInBackground", in: controller.view)
+        try await waitUntil { download.menu != nil && background.menu != nil }
+        let titles = ["Video", "GIF", "Video + GIF", "Video with Post Details", "GIF with Post Details",
+                      "Video + GIF with Post Details"]
+        XCTAssertEqual(download.menu?.children.map(\.title), titles)
+        XCTAssertEqual(background.menu?.children.map(\.title), titles)
+        XCTAssertTrue(download.showsMenuAsPrimaryAction)
+        XCTAssertTrue(background.showsMenuAsPrimaryAction)
+        XCTAssertEqual(download.configuration?.title, "Download")
+        XCTAssertEqual(background.configuration?.title, "Download in Background")
+        let row = try XCTUnwrap(download.superview as? UIStackView)
+        XCTAssertEqual(row.arrangedSubviews.filter { !$0.isHidden }.prefix(2).map { $0 }, [download, background])
         let details = try button("SafariDetails", in: controller.view)
         let close = try button("SafariDownloadClose", in: controller.view)
         XCTAssertFalse(details.isHidden)
         XCTAssertFalse(close.isHidden)
-        XCTAssertFalse(gif.isHidden); XCTAssertTrue(gif.isEnabled)
-        XCTAssertFalse(both.isHidden); XCTAssertTrue(both.isEnabled)
         XCTAssertThrowsError(try button("SafariMoreOptions", in: controller.view))
         controller.view.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
         controller.view.layoutIfNeeded()
-        XCTAssertFalse(details.convert(details.bounds, to: controller.view).isEmpty)
-        let initial = video.convert(video.bounds, to: controller.view).minY
-        XCTAssertLessThanOrEqual(video.convert(video.bounds, to: row).maxY, gif.convert(gif.bounds, to: row).minY)
-        XCTAssertLessThanOrEqual(gif.convert(gif.bounds, to: row).maxY, both.convert(both.bounds, to: row).minY)
+        let initial = download.convert(download.bounds, to: controller.view).minY
+        XCTAssertLessThanOrEqual(download.convert(download.bounds, to: row).maxY,
+                                 background.convert(background.bounds, to: row).minY)
         try button("SafariMediaChoice0", in: controller.view).sendActions(for: .touchUpInside)
         try button("SafariMediaChoice1", in: controller.view).sendActions(for: .touchUpInside)
         controller.view.layoutIfNeeded()
-        XCTAssertTrue(gif.isHidden)
-        XCTAssertTrue(both.isHidden)
-        XCTAssertEqual(video.convert(video.bounds, to: controller.view).minY, initial, accuracy: 1)
+        XCTAssertFalse(download.menu?.children.contains { $0.title.contains("GIF") } ?? false)
+        XCTAssertFalse(background.menu?.children.contains { $0.title.contains("GIF") } ?? false)
+        XCTAssertEqual(download.convert(download.bounds, to: controller.view).minY, initial, accuracy: 1)
         details.sendActions(for: .touchUpInside)
         try button("SafariCopyDiagnostics", in: controller.view).sendActions(for: .touchUpInside)
         let diagnostics = try XCTUnwrap(UIPasteboard.general.string)
         XCTAssertTrue(diagnostics.contains("Status: Found this post’s public attachments."))
         XCTAssertTrue(diagnostics.contains("Error: None"))
         XCTAssertTrue(diagnostics.contains("X sign-in route: available"))
-        report("share-three-main-actions", ["videoVisible": true, "GIFVisible": true,
-            "combinedVisible": true, "verticalLayout": true, "moreRemoved": true,
-            "stablePositionWhenSelectingCover": true, "choiceStatusIsNotAnError": true])
+        report("share-download-menus", ["foregroundFormats": 6, "backgroundFormats": 6,
+            "opensOnTap": true, "coverExcludesGIF": true, "stablePositionWhenSelectingCover": true,
+            "choiceStatusIsNotAnError": true])
     }
 
     private let postURL = URL(string: "https://x.com/fixture/status/2116279269261500626?s=20")!
@@ -365,7 +363,7 @@ final class SharePostRecoveryTests: XCTestCase {
             XCTAssertNil(controller.presentedViewController)
             XCTAssertTrue(fixture.requestedURLs.isEmpty)
             XCTAssertEqual(lookups, 1)
-            XCTAssertEqual(primary.configuration?.title, limited ? recoveryTitle : "Video")
+            XCTAssertEqual(primary.configuration?.title, limited ? recoveryTitle : "Download")
         }
         report("share-post-lookup-policy", ["publicSuccessKeptDirect": true,
             "rateLimitNotAutomaticallyRetried": true, "browserNotAutomaticallyPresented": true, "cases": 2])
@@ -401,7 +399,7 @@ final class SharePostRecoveryTests: XCTestCase {
         let host = try await SharePostRecoveryWindow.make(controller)
         defer { host.close() }
         let primary = try button("SafariDownloadPrimary", in: controller.view)
-        try await waitUntil { primary.configuration?.title == "Video" && primary.isEnabled }
+        try await waitUntil { primary.configuration?.title == "Download" && primary.isEnabled }
         let choice = try button("SafariMediaChoice0", in: controller.view)
         XCTAssertTrue(choice.isEnabled)
         XCTAssertTrue(choice.accessibilityTraits.contains(.selected))
@@ -432,7 +430,7 @@ final class SharePostRecoveryTests: XCTestCase {
         let find = try button("DylanPostBrowserFind", in: browser.view)
         try await waitUntil { find.isEnabled }
         find.sendActions(for: .touchUpInside)
-        try await waitUntil { controller.presentedViewController == nil && primary.configuration?.title == "Video" }
+        try await waitUntil { controller.presentedViewController == nil && primary.configuration?.title == "Download" }
         XCTAssertEqual(fixture.requestedURLs, [postURL])
         XCTAssertEqual(lookups, 1)
         XCTAssertTrue(try button("SafariMediaChoice0", in: controller.view).isEnabled)
@@ -476,7 +474,7 @@ final class SharePostRecoveryTests: XCTestCase {
             XCTAssertEqual(primary.convert(primary.bounds, to: controller.view), frame)
         }
         XCTAssertEqual(previewRequests, 1)
-        XCTAssertTrue(try button("SafariSaveAsGIF", in: controller.view).isEnabled)
+        XCTAssertTrue(primary.menu?.children.contains { $0.title == "GIF" } == true)
         report("share-selection-stable-layout", ["reselectionCount": 5, "previewLoads": previewRequests,
             "saveButtonFrameUnchanged": true, "animationRemainsSelected": true])
     }

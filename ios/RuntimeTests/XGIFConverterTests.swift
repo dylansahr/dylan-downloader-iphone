@@ -5,6 +5,7 @@ import CoreGraphics
 import Darwin
 import AVFoundation
 import CoreVideo
+import os
 @testable import DylanDownloader
 
 final class XGIFConverterTests: XCTestCase {
@@ -33,9 +34,26 @@ final class XGIFConverterTests: XCTestCase {
         }
         XCTAssertEqual(duration, 2.0, accuracy: 0.01)
         XCTAssertEqual(try Data(contentsOf: movie), original)
+        let repeatedMovie = try await makeMovie(in: fixture.directory, frames: 8, fps: 12, sameFrame: true)
+        let reused = OSAllocatedUnfairLock(initialState: false)
+        let repeated = try await XGIFConverter.convert(repeatedMovie, diagnostic: { update in
+            if case let .step(title) = update, title.hasPrefix("Reused palette encoding") {
+                reused.withLock { $0 = true }
+            }
+        })
+        let repeatedGIF = try XCTUnwrap(CGImageSourceCreateWithURL(repeated.fileURL as CFURL, nil))
+        XCTAssertEqual(CGImageSourceGetCount(repeatedGIF), 8)
+        var repeatedDuration = 0.0
+        for index in 0..<8 {
+            let metadata = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(repeatedGIF, index, nil) as? [CFString: Any])
+            let timing = try XCTUnwrap(metadata[kCGImagePropertyGIFDictionary] as? [CFString: Any])
+            repeatedDuration += try XCTUnwrap(timing[kCGImagePropertyGIFUnclampedDelayTime] as? NSNumber).doubleValue
+        }
+        XCTAssertEqual(repeatedDuration, 8.0 / 12, accuracy: 0.01)
+        if ProcessInfo.processInfo.activeProcessorCount > 1 { XCTAssertTrue(reused.withLock { $0 }) }
         report("x-gif-conversion", ["frames": result.frames, "width": result.width,
             "height": result.height, "duration": duration, "loopCount": 0,
-            "originalBytesPreserved": true])
+            "originalBytesPreserved": true, "repeatedFramesAndTimingPreserved": true])
     }
 
     func testLongMovieAndSixtyFPSKeepAllFramesAndCumulativeGIFTiming() async throws {
@@ -177,7 +195,7 @@ final class XGIFConverterTests: XCTestCase {
             "over4096PixelsKept": true, "longFrameDelayPreserved": true])
     }
 
-    private func makeMovie(in directory: URL, frames: Int, fps: Int) async throws -> URL {
+    private func makeMovie(in directory: URL, frames: Int, fps: Int, sameFrame: Bool = false) async throws -> URL {
         let url = directory.appendingPathComponent("frames-\(frames)-\(fps).mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -201,7 +219,7 @@ final class XGIFConverterTests: XCTestCase {
             let buffer = try XCTUnwrap(pixel)
             CVPixelBufferLockBaseAddress(buffer, [])
             if let base = CVPixelBufferGetBaseAddress(buffer) {
-                memset(base, index % 2 == 0 ? 40 : 220, CVPixelBufferGetBytesPerRow(buffer) * 32)
+                memset(base, sameFrame || index.isMultiple(of: 2) ? 40 : 220, CVPixelBufferGetBytesPerRow(buffer) * 32)
             }
             CVPixelBufferUnlockBaseAddress(buffer, [])
             guard adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(index), timescale: Int32(fps))) else {

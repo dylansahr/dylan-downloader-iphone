@@ -10,18 +10,7 @@ struct ShareDownloadInbox {
     static let processingIdentifier = "app.dylan.downloader.finish-downloads"
     private static let maximumBatches = 24
 
-    enum Output: Equatable {
-        case original, gif, videoAndGIF
-
-        func supports(_ candidate: MediaCandidate) -> Bool {
-            guard ShareDownloadInbox.supports(candidate) else { return false }
-            switch self {
-            case .original: return true
-            case .gif: return candidate.canSaveAsGIF
-            case .videoAndGIF: return candidate.canConvertToGIF
-            }
-        }
-    }
+    typealias Output = MediaSaveFormat
 
     let group: String
     let directory: URL
@@ -119,7 +108,8 @@ struct ShareDownloadInbox {
                  configuration: URLSessionConfiguration? = nil, shareRequest: UUID? = nil,
                  saveOriginalInShare: ((URL, Date?) async throws -> Void)? = nil) throws {
         guard !candidates.isEmpty, candidates.count <= DownloadPolicy.maximumCandidates,
-              candidates.allSatisfy(output.supports), Set(candidates.map(\.id)).count == candidates.count,
+              candidates.allSatisfy({ Self.supports($0) && output.supportsBackgroundDownload($0) }),
+              Set(candidates.map(\.id)).count == candidates.count,
               batches().count < Self.maximumBatches else { throw DownloaderError.storageUnavailable }
         let id = UUID()
         let folder = directory.appendingPathComponent(id.uuidString, isDirectory: true)
@@ -131,8 +121,9 @@ struct ShareDownloadInbox {
             let items = candidates.map { candidate in
                 var item = DownloadItem(candidate: candidate)
                 item.autoSaveToPhotos = true
-                item.convertToGIF = output != .original && candidate.canConvertToGIF
-                item.saveOriginalWithGIF = output == .videoAndGIF
+                item.convertToGIF = output.includesGIF && candidate.canConvertToGIF
+                item.saveOriginalWithGIF = output.savesVideoWithGIF
+                item.includeXPostDetails = output.includesPostDetails ? true : nil
                 item.diagnostics = DownloadDiagnostics.Timeline(shareRequest: shareRequest)
                 item.diagnostics?.identifyPost(candidate.sourcePageURL)
                 item.diagnostics?.record("Queued in the Share sheet")
@@ -434,7 +425,7 @@ final class ShareBackgroundSession {
     private func saveNextOriginalIfPossible() {
         guard let saveOriginal, !savingOriginal, !sessionWasInvalidated,
               let index = items.firstIndex(where: {
-                  $0.awaitingPhotosSave && ($0.convertToGIF != true || $0.shouldSaveVideoFirst)
+                  $0.awaitingPhotosSave && (!$0.requiresPhotosProcessing || $0.shouldSaveOriginalVideoFirst)
                       && !triedOriginalSaves.contains($0.id)
               }), let file = batch.disk.fileURL(for: items[index]) else { return }
         let item = items[index]
@@ -444,17 +435,17 @@ final class ShareBackgroundSession {
         Task { @MainActor in
             do {
                 try await saveOriginal(file, item.downloadedAt)
-                if item.shouldSaveVideoFirst {
+                if item.shouldSaveOriginalVideoFirst {
                     items[index].originalVideoSavedToPhotos = true
                 } else {
                     items[index].savedToPhotos = true
                     items[index].autoSaveToPhotos = false
                     items[index].filename = nil
                 }
-                items[index].diagnostics?.record(item.shouldSaveVideoFirst
+                items[index].diagnostics?.record(item.shouldSaveOriginalVideoFirst
                     ? "Original saved. GIF queued for background processing" : "Photos confirmed the save")
                 try batch.disk.save(items)
-                if !item.shouldSaveVideoFirst { try? FileManager.default.removeItem(at: batch.disk.jobDirectory(item.id)) }
+                if !item.shouldSaveOriginalVideoFirst { try? FileManager.default.removeItem(at: batch.disk.jobDirectory(item.id)) }
             } catch {
                 items[index].diagnostics?.recordFailure(error)
                 items[index].diagnostics?.record("Queued for the app to finish saving to Photos")

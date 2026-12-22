@@ -289,10 +289,16 @@ private struct DownloadItemCard: View {
 
     private var isActive: Bool { item.status == .queued || item.status == .downloading }
     private var hasFile: Bool { fileURL != nil }
+    private var postDetailsOutput: String {
+        if item.convertToGIF != true { return "Post Details" }
+        if item.saveOriginalWithGIF == true, item.originalVideoSavedToPhotos != true { return "Video + GIF with Post Details" }
+        return "GIF with Post Details"
+    }
 
     private var statusLabel: String {
         if isSavingToPhotos { return "Saving to Photos" }
         if item.awaitingPhotosSave {
+            if item.includeXPostDetails == true { return "\(postDetailsOutput) queued" }
             return item.convertToGIF == true ? "GIF queued for processing" : "Queued for Photos"
         }
         switch item.status {
@@ -394,7 +400,7 @@ private struct DownloadItemCard: View {
                                                                                 bytes: item.receivedBytes, expectedBytes: item.expectedBytes,
                                                                                 status: item.measuredMetadata, error: item.error,
                                                                                 timeline: item.diagnostics,
-                                                                                outputFormat: item.convertToGIF == true ?
+                                                                                outputFormat: item.includeXPostDetails == true ? postDetailsOutput : item.convertToGIF == true ?
                                                                                     (item.saveOriginalWithGIF == true ? "Video and GIF" : "GIF") : nil,
                                                                                 isActive: isActive || isSavingToPhotos)
                     }
@@ -418,15 +424,16 @@ private struct DownloadItemCard: View {
                             .disabled(photoSaveBusy || savedToPhotos || item.originalVideoSavedToPhotos == true)
                             .accessibilityHint("Adds the downloaded video, animated GIF or photo to Photos without converting it.")
                         }
-                        if item.candidate.canSaveWithXPostDetails {
+                        if MediaSaveFormat.postDetails.supports(item.candidate) {
                             Button(action: saveWithPostDetails) {
-                                Label("Save with Post Details", systemImage: "person.text.rectangle")
+                                Label(item.includeXPostDetails == true && item.error != nil
+                                      ? "Retry \(postDetailsOutput)" : "Save with Post Details", systemImage: "person.text.rectangle")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(DDSecondaryButtonStyle())
                             .disabled(photoSaveBusy || savedToPhotos)
                         }
-                        if canConvertGIF {
+                        if canConvertGIF && !(item.includeXPostDetails == true && item.originalVideoSavedToPhotos == true) {
                             Button(action: saveBoth) {
                                 Label(item.candidate.combinedGIFSaveTitle, systemImage: "square.stack")
                                     .frame(maxWidth: .infinity)
@@ -496,7 +503,7 @@ private struct DownloadItemCard: View {
                 if item.status == .completed, hasFile, canSaveToPhotos {
                     Button(savedToPhotos ? "Saved to Photos" : item.candidate.originalSaveTitle, systemImage: "photo.on.rectangle", action: saveToPhotos)
                         .disabled(photoSaveBusy || savedToPhotos)
-                    if canConvertGIF {
+                    if canConvertGIF && !(item.includeXPostDetails == true && item.originalVideoSavedToPhotos == true) {
                         Button("Save as animated GIF", systemImage: "photo.on.rectangle.angled", action: saveAsGIF)
                             .disabled(photoSaveBusy || savedToPhotos)
                     }

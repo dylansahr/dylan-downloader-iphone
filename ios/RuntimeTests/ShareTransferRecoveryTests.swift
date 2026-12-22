@@ -1,3 +1,4 @@
+import AVFoundation
 import ImageIO
 import XCTest
 import UIKit
@@ -141,31 +142,58 @@ final class ShareTransferRecoveryTests: XCTestCase {
         config.protocolClasses = [HLSFixtureURLProtocol.self]
         let url = URL(string: "https://media.example.com/\(identifier)/video.mp4")!
         HLSFixtureURLProtocol.register(.data(original, status: 200, headers: ["Content-Type": "video/mp4"]), for: url)
-        let candidate = MediaCandidate(url: url, title: "Fixture video", kind: .video)
-        for output in [ShareDownloadInbox.Output.gif, .videoAndGIF] {
+        let post = URL(string: "https://x.com/fixture/status/123456789")!
+        let details = XPostDetails(postID: "123456789", displayName: "Fixture Author", handle: "fixture", caption: "Background card")
+        let candidate = MediaCandidate(url: url, title: "Fixture video", kind: .video, sourcePageURL: post, xPostDetails: details)
+        for output in [ShareDownloadInbox.Output.gif, .videoAndGIF, .postDetails, .postDetailsGIF, .postDetailsVideoAndGIF] {
             let folder = fixture.directory.appendingPathComponent(UUID().uuidString)
             let inbox = try ShareDownloadInbox(group: "fixture", container: folder)
-            try inbox.enqueue([candidate], output: output, configuration: config)
+            let checkEarlySave: ((URL, Date?) async throws -> Void)?
+            if output.includesPostDetails {
+                checkEarlySave = { _, _ in XCTFail("A post-details job saved the undecorated original.") }
+            } else {
+                checkEarlySave = nil
+            }
+            try inbox.enqueue([candidate], output: output, configuration: config, saveOriginalInShare: checkEarlySave)
             let batch = try XCTUnwrap(inbox.batches().first)
             try await waitUntil { (try? batch.disk.load().first?.status) == .completed }
             let saved = try XCTUnwrap(batch.disk.load().first)
-            XCTAssertEqual(saved.convertToGIF, true)
-            XCTAssertEqual(saved.saveOriginalWithGIF, output == .videoAndGIF)
+            XCTAssertEqual(saved.convertToGIF == true, output.includesGIF)
+            XCTAssertEqual(saved.saveOriginalWithGIF == true, output.savesVideoWithGIF)
+            XCTAssertEqual(saved.includeXPostDetails == true, output.includesPostDetails)
 
             let store = DownloadStore.fixtureStore(directory: folder.appendingPathComponent("Private"), configuration: .ephemeral, shareInbox: inbox)
             defer { store.fixtureClose() }
             store.fixturePhotoContext = (active: false, canAdd: true, processing: false)
             var imports: [String] = []
+            var failFirstGIF = output == .postDetailsVideoAndGIF
             store.fixtureSavePhoto = { file, timestamp, mayRequestAccess in
                 XCTAssertFalse(mayRequestAccess)
                 XCTAssertEqual(timestamp, saved.downloadedAt)
-                imports.append(file.pathExtension)
+                if output.includesPostDetails { XCTAssertTrue(file.lastPathComponent.hasPrefix("Kimiko-X-123456789")) }
                 if file.pathExtension == "mp4" {
-                    XCTAssertEqual(try Data(contentsOf: file), original)
+                    if output.includesPostDetails {
+                        let asset = AVURLAsset(url: file)
+                        let tracks = try await asset.loadTracks(withMediaType: .video)
+                        let track = try XCTUnwrap(tracks.first)
+                        let size = try await track.load(.naturalSize)
+                        XCTAssertEqual(size.width, 720)
+                        XCTAssertGreaterThan(size.height, 540)
+                        XCTAssertNotEqual(try Data(contentsOf: file), original)
+                    } else {
+                        XCTAssertEqual(try Data(contentsOf: file), original)
+                    }
                 } else {
                     let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
                     XCTAssertEqual(CGImageSourceGetCount(source), 24)
+                    let frame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+                    XCTAssertEqual(frame.width, output.includesPostDetails ? 720 : 160)
+                    if failFirstGIF {
+                        failFirstGIF = false
+                        throw NSError(domain: "Fixture Photos failure", code: 1)
+                    }
                 }
+                imports.append(file.pathExtension)
             }
             var deliveryFinished = false
             store.handleBackgroundEvents(identifier: batch.identifier) { deliveryFinished = true }
@@ -179,8 +207,13 @@ final class ShareTransferRecoveryTests: XCTestCase {
                 .write(to: oldWork.appendingPathComponent("video.gif"))
             store.fixturePhotoContext = (active: false, canAdd: true, processing: true)
             store.resumePendingWork()
+            if output == .postDetailsVideoAndGIF {
+                try await waitUntil { store.items.first?.error != nil && store.savingPhotoID == nil }
+                XCTAssertEqual(imports, ["mp4"])
+                store.saveWithXPostDetails(item.id)
+            }
             try await waitUntil { store.items.first?.savedToPhotos == true }
-            XCTAssertEqual(imports, output == .videoAndGIF ? ["mp4", "gif"] : ["gif"])
+            XCTAssertEqual(imports, output.savesVideoWithGIF ? ["mp4", "gif"] : output.includesGIF ? ["gif"] : ["mp4"])
             XCTAssertFalse(FileManager.default.fileExists(atPath: oldWork.path))
             XCTAssertNil(store.fileURL(for: item))
         }
@@ -208,6 +241,7 @@ final class ShareTransferRecoveryTests: XCTestCase {
             "videoSavedDuringTransferWake": true, "conversionDeferredToProcessingWindow": true,
             "gifFrames": 24, "recoveredPartialOutput": true, "originalVideoSavedOnce": true,
             "originalGIFSavedByExtension": true, "originalGIFBytesPreserved": true,
+            "postDetailsFormats": 3, "postDetailsCanvasVerified": true, "postDetailsGIFRetriedWithoutSavingVideoTwice": true,
             "physicalDeviceTested": false])
     }
 
@@ -475,9 +509,10 @@ final class ShareTransferRecoveryTests: XCTestCase {
             return UUID().uuidString
         }
         controller.loadViewIfNeeded()
-        let all = try button("SafariSaveAll", in: controller.view)
+        let all = try button("SafariSelectAll", in: controller.view)
         try await waitUntil { !all.isHidden && all.isEnabled }
         all.sendActions(for: .touchUpInside)
+        controller.fixtureChooseFormat(.automatic)
         let primary = try button("SafariDownloadPrimary", in: controller.view)
         try await waitUntil { primary.configuration?.title == "Try download again" && primary.isEnabled }
         XCTAssertEqual(saves, 1)
@@ -521,9 +556,10 @@ final class ShareTransferRecoveryTests: XCTestCase {
             return UUID().uuidString
         }
         controller.loadViewIfNeeded()
-        let all = try button("SafariSaveAll", in: controller.view)
+        let all = try button("SafariSelectAll", in: controller.view)
         try await waitUntil { !all.isHidden && all.isEnabled }
         all.sendActions(for: .touchUpInside)
+        controller.fixtureChooseFormat(.automatic)
         try await waitUntil { fixtures.prefix(3).allSatisfy { $0.requestCount == 1 } }
         XCTAssertEqual(fixtures.map(\.requestCount), [1, 1, 1, 0, 0])
         XCTAssertTrue(saves.isEmpty)
@@ -586,9 +622,10 @@ final class ShareTransferRecoveryTests: XCTestCase {
         var saves = 0
         controller.fixtureSaveOriginal = { _ in saves += 1; return UUID().uuidString }
         controller.loadViewIfNeeded()
-        let all = try button("SafariSaveAll", in: controller.view)
+        let all = try button("SafariSelectAll", in: controller.view)
         try await waitUntil { !all.isHidden && all.isEnabled }
         all.sendActions(for: .touchUpInside)
+        controller.fixtureChooseFormat(.automatic)
         await fulfillment(of: [started], timeout: 5)
         try await waitUntil { saves == 1 }
         let close = try button("SafariDownloadClose", in: controller.view)
@@ -651,9 +688,9 @@ final class ShareTransferRecoveryTests: XCTestCase {
         _ = try await waitForChoice(controller)
         try button("SafariMediaChoice0", in: controller.view).sendActions(for: .touchUpInside)
         try button("SafariMediaChoice1", in: controller.view).sendActions(for: .touchUpInside)
-        let gif = try button("SafariSaveAsGIF", in: controller.view)
-        XCTAssertTrue(gif.isEnabled)
-        gif.sendActions(for: .touchUpInside)
+        let download = try button("SafariDownloadPrimary", in: controller.view)
+        XCTAssertTrue(download.menu?.children.contains { $0.title == "GIF" } == true)
+        controller.fixtureChooseFormat(.gif)
         await fulfillment(of: [started], timeout: 10)
         try await waitUntil { saves == 1 }
         XCTAssertEqual(saves, 1); XCTAssertEqual(ending.completions, 0)

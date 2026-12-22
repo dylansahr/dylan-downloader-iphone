@@ -145,7 +145,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let deadline = Date().addingTimeInterval(30)
         while !primary.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(primary.isEnabled)
-        XCTAssertFalse(try shareButton("SafariSaveWithPostDetails", in: controller.view).isHidden)
+        XCTAssertTrue(primary.menu?.children.contains { $0.title == "Video with Post Details" } == true)
         let started = Date()
         primary.sendActions(for: .touchUpInside)
         while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
@@ -186,7 +186,11 @@ final class PhotoLibrarySaveTests: XCTestCase {
             (URL(string: "https://video.twimg.com/amplify_video/987/vid/avc1/160x90/postcard-fixture.mp4")!,
                 .video, "video/mp4", try Data(contentsOf: movie))
         ]
-        for input in inputs {
+        let saves: [(Int, MediaSaveFormat, String)] = [(0, .postDetails, "Photo with Post Details"),
+            (1, .postDetails, "Video with Post Details"), (1, .postDetailsGIF, "GIF with Post Details"),
+            (1, .postDetailsVideoAndGIF, "Video + GIF with Post Details")]
+        for (index, format, label) in saves {
+            let input = inputs[index]
             HLSFixtureURLProtocol.register(.data(input.bytes, status: 200, headers: ["Content-Type": input.mime]), for: input.url)
             let candidate = MediaCandidate(url: input.url, title: "Fixture", kind: input.kind, sourcePageURL: post,
                                            mimeType: input.mime, xPostDetails: details)
@@ -205,8 +209,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
                 try SharedLinkDiscovery.result(from: [candidate], requestedURL: requested)
             }
             controller.loadViewIfNeeded()
-            let save = try shareButton("SafariSaveWithPostDetails", in: controller.view)
-            let primary = try shareButton("SafariDownloadPrimary", in: controller.view)
+            let save = try shareButton("SafariDownloadPrimary", in: controller.view)
             let choiceDeadline = Date().addingTimeInterval(10)
             while (save.isHidden || !save.isEnabled), Date() < choiceDeadline {
                 try await Task.sleep(nanoseconds: 20_000_000)
@@ -215,35 +218,48 @@ final class PhotoLibrarySaveTests: XCTestCase {
                 XCTFail("The post details action did not appear for the selected \(input.kind) attachment.")
                 return
             }
-            XCTAssertTrue(primary.isEnabled)
+            XCTAssertTrue(save.menu?.children.contains { $0.title == label } == true)
             let started = Date()
-            save.sendActions(for: .touchUpInside)
+            controller.fixtureChooseFormat(format)
             let saveDeadline = started.addingTimeInterval(45)
-            while controller.fixtureSavedPhotoIdentifiers.isEmpty, Date() < saveDeadline {
+            let expectedTypes: [PHAssetMediaType] = input.kind == .image || format == .postDetailsGIF ? [.photo]
+                : format.savesVideoWithGIF ? [.video, .photo] : [.video]
+            while controller.fixtureSavedPhotoIdentifiers.count < expectedTypes.count, Date() < saveDeadline {
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
-            let id = try XCTUnwrap(controller.fixtureSavedPhotoIdentifiers.first)
-            let (asset, resource, bytes) = try await readOriginal(id, type: input.kind == .image ? .photo : .video, directory: fixture.directory)
-            XCTAssertTrue(resource.originalFilename.hasPrefix("Kimiko-X-123456789"))
-            XCTAssertNotEqual(bytes, input.bytes)
-            XCTAssertEqual(asset.pixelWidth, input.kind == .image ? 1_080 : 720)
-            XCTAssertGreaterThan(asset.pixelHeight, input.kind == .image ? 750 : 540)
-            XCTAssertGreaterThanOrEqual(try XCTUnwrap(asset.creationDate), started.addingTimeInterval(-1))
-            if input.kind == .image {
-                XCTAssertTrue(bytes.starts(with: [0x89, 0x50, 0x4e, 0x47]))
-            } else {
-                let url = fixture.directory.appendingPathComponent("post-card-readback.mp4")
-                try bytes.write(to: url)
-                let exported = AVURLAsset(url: url)
-                let audio = try await exported.loadTracks(withMediaType: .audio)
-                XCTAssertFalse(audio.isEmpty)
-                XCTAssertEqual(asset.duration, 2, accuracy: 0.14)
-                let generator = AVAssetImageGenerator(asset: exported)
-                let frame = try await generator.image(at: CMTime(value: 1, timescale: 2)).image
-                XCTAssertEqual(frame.width, 720)
-                XCTAssertEqual(frame.height, asset.pixelHeight)
+            XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, expectedTypes.count)
+            for (id, type) in zip(controller.fixtureSavedPhotoIdentifiers, expectedTypes) {
+                let (asset, resource, bytes) = try await readOriginal(id, type: type, directory: fixture.directory)
+                XCTAssertTrue(resource.originalFilename.hasPrefix("Kimiko-X-123456789"))
+                XCTAssertNotEqual(bytes, input.bytes)
+                XCTAssertEqual(asset.pixelWidth, input.kind == .image ? 1_080 : 720)
+                XCTAssertGreaterThan(asset.pixelHeight, input.kind == .image ? 750 : 540)
+                XCTAssertGreaterThanOrEqual(try XCTUnwrap(asset.creationDate), started.addingTimeInterval(-1))
+                if input.kind == .image {
+                    XCTAssertTrue(bytes.starts(with: [0x89, 0x50, 0x4e, 0x47]))
+                } else if type == .photo {
+                    let frames = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil))
+                    XCTAssertTrue(bytes.starts(with: Array("GIF89a".utf8)))
+                    XCTAssertEqual(CGImageSourceGetCount(frames), 24)
+                    let firstFrame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(frames, 0, nil))
+                    XCTAssertEqual(firstFrame.width, 720)
+                    XCTAssertEqual(firstFrame.height, asset.pixelHeight)
+                } else {
+                    let url = fixture.directory.appendingPathComponent("post-card-readback.mp4")
+                    try bytes.write(to: url)
+                    let exported = AVURLAsset(url: url)
+                    let audio = try await exported.loadTracks(withMediaType: .audio)
+                    XCTAssertFalse(audio.isEmpty)
+                    XCTAssertEqual(asset.duration, 2, accuracy: 0.14)
+                    let generator = AVAssetImageGenerator(asset: exported)
+                    let frame = try await generator.image(at: CMTime(value: 1, timescale: 2)).image
+                    XCTAssertEqual(frame.width, 720)
+                    XCTAssertEqual(frame.height, asset.pixelHeight)
+                }
             }
         }
+        report("share-post-details-formats", ["postDetailsFormats": 4, "savedPhotosAssets": 5,
+            "videosRetainedAudio": true, "GIFsHadAll24Frames": true, "postDetailsCanvasVerified": true])
     }
 
     @MainActor
@@ -346,7 +362,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let deadline = Date().addingTimeInterval(30)
         while !primary.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(primary.isEnabled)
-        XCTAssertEqual(primary.configuration?.title, "Video")
+        XCTAssertEqual(primary.configuration?.title, "Download")
         primary.sendActions(for: .touchUpInside)
         while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(done.configuration?.title, "Done")
@@ -681,21 +697,20 @@ final class PhotoLibrarySaveTests: XCTestCase {
                 }
             }
             controller.loadViewIfNeeded()
-            let both = try shareButton("SafariSaveVideoAndGIF", in: controller.view)
+            let download = try shareButton("SafariDownloadPrimary", in: controller.view)
             let deadline = Date().addingTimeInterval(30)
-            while (both.isHidden || !both.isEnabled), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
-            XCTAssertFalse(both.isHidden); XCTAssertTrue(both.isEnabled)
-            XCTAssertFalse(both.superview?.isHidden == true)
-            both.sendActions(for: .touchUpInside)
+            while !download.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertTrue(download.menu?.children.contains { $0.title == "Video + GIF" } == true)
+            controller.fixtureChooseFormat(.videoAndGIF)
             let done = try shareButton("SafariDownloadClose", in: controller.view)
             if failFirstGIF {
-                let retry = try shareButton("SafariSaveAsGIF", in: controller.view)
+                let retry = try shareButton("SafariDownloadPrimary", in: controller.view)
                 while (controller.fixtureSavedPhotoIdentifiers.count < 1 || retry.isHidden || !retry.isEnabled), Date() < deadline {
                     try await Task.sleep(nanoseconds: 20_000_000)
                 }
                 XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, 1)
                 XCTAssertFalse(retry.isHidden); XCTAssertTrue(retry.isEnabled)
-                XCTAssertFalse(try shareButton("SafariDownloadPrimary", in: controller.view).isEnabled)
+                XCTAssertEqual(retry.configuration?.title, "Retry GIF")
                 XCTAssertEqual(ending.completions, 0)
                 try FileManager.default.removeItem(at: XCTUnwrap(blockedOutput))
                 retry.sendActions(for: .touchUpInside)
@@ -785,19 +800,11 @@ final class PhotoLibrarySaveTests: XCTestCase {
                     sourcePageURL: url, animated: animation)], mode: .xPost, explanation: "Controlled video", capped: false)
             }
             controller.loadViewIfNeeded()
-            let gif = try shareButton("SafariSaveAsGIF", in: controller.view)
+            let download = try shareButton("SafariDownloadPrimary", in: controller.view)
             let deadline = Date().addingTimeInterval(20)
-            while (gif.isHidden || !gif.isEnabled), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
-            XCTAssertFalse(gif.isHidden); XCTAssertTrue(gif.isEnabled)
-            XCTAssertEqual(gif.configuration?.title, animation ? "Video" : "GIF")
-            if animation {
-                let mainButton = try shareButton("SafariDownloadPrimary", in: controller.view)
-                XCTAssertEqual(mainButton.configuration?.title, "Save GIF")
-                XCTAssertEqual(try shareButton("SafariSaveVideoAndGIF", in: controller.view).configuration?.title, "Video + GIF")
-                mainButton.sendActions(for: .touchUpInside)
-            } else {
-                gif.sendActions(for: .touchUpInside)
-            }
+            while (download.isHidden || !download.isEnabled), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertEqual(download.menu?.children.map(\.title), ["Video", "GIF", "Video + GIF"])
+            controller.fixtureChooseFormat(animation ? .automatic : .gif)
             let done = try shareButton("SafariDownloadClose", in: controller.view)
             while done.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertEqual(done.configuration?.title, "Done", "The GIF save must finish successfully before automatic dismissal.")
@@ -847,11 +854,12 @@ final class PhotoLibrarySaveTests: XCTestCase {
             ], mode: .generic, explanation: "Two original files", capped: false)
         }
         controller.loadViewIfNeeded()
-        let all = try shareButton("SafariSaveAll", in: controller.view)
+        let all = try shareButton("SafariSelectAll", in: controller.view)
         let deadline = Date().addingTimeInterval(25)
         while all.isHidden, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertFalse(all.isHidden)
         all.sendActions(for: .touchUpInside)
+        controller.fixtureChooseFormat(.automatic)
         let close = try shareButton("SafariDownloadClose", in: controller.view)
         while close.configuration?.title != "Done", Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(close.configuration?.title, "Done")
@@ -1005,7 +1013,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let save = try shareButton("SafariDownloadPrimary", in: controller.view)
         let deadline = Date().addingTimeInterval(30)
         while !save.isEnabled, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
-        XCTAssertEqual(save.configuration?.title, "Video")
+        XCTAssertEqual(save.configuration?.title, "Download")
         XCTAssertTrue(save.isEnabled)
         save.sendActions(for: .touchUpInside)
         while ending.completions == 0, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
@@ -1075,13 +1083,11 @@ final class PhotoLibrarySaveTests: XCTestCase {
             return try SharedLinkDiscovery.result(from: candidates, requestedURL: url)
         }
         controller.loadViewIfNeeded()
-        let music = try shareButton("SafariSaveWithMusic", in: controller.view)
+        let download = try shareButton("SafariDownloadPrimary", in: controller.view)
         let choiceDeadline = Date().addingTimeInterval(10)
-        while (music.isHidden || !music.isEnabled), Date() < choiceDeadline { try await Task.sleep(nanoseconds: 20_000_000) }
-        XCTAssertFalse(music.isHidden)
-        XCTAssertTrue(music.isEnabled)
-        XCTAssertTrue(try shareButton("SafariDownloadPrimary", in: controller.view).isEnabled)
-        music.sendActions(for: .touchUpInside)
+        while !download.isEnabled, Date() < choiceDeadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(download.menu?.children.contains { $0.title == "Video with Music" } == true)
+        controller.fixtureChooseFormat(.instagramMusic)
         let saveDeadline = Date().addingTimeInterval(30)
         while ending.completions == 0, Date() < saveDeadline { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(ending.completions, 1)
@@ -1129,13 +1135,9 @@ final class PhotoLibrarySaveTests: XCTestCase {
             previewURL: URL(string: "https://pbs.twimg.com/media/\(tag)-\(i).jpg")) }
         let (controller, ending) = gifBatchController(candidates)
         try await selectBatch([0, 1], in: controller)
-        let gif = try shareButton("SafariSaveAsGIF", in: controller.view)
-        XCTAssertTrue(gif.isEnabled)
-        XCTAssertEqual(gif.configuration?.title, "Video")
-        XCTAssertTrue(try shareButton("SafariSaveVideoAndGIF", in: controller.view).isEnabled)
-        let primary = try shareButton("SafariDownloadPrimary", in: controller.view)
-        XCTAssertEqual(primary.configuration?.title, "Save GIFs")
-        primary.sendActions(for: .touchUpInside)
+        let download = try shareButton("SafariDownloadPrimary", in: controller.view)
+        XCTAssertEqual(download.menu?.children.map(\.title), ["Video", "GIF", "Video + GIF"])
+        controller.fixtureChooseFormat(.automatic)
         try await waitForBatchCompletion(ending)
         XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, 2)
         for identifier in controller.fixtureSavedPhotoIdentifiers {
@@ -1181,15 +1183,15 @@ final class PhotoLibrarySaveTests: XCTestCase {
             return id
         }
         try await selectBatch([0, 1, 2], in: controller)
-        try shareButton("SafariSaveVideoAndGIF", in: controller.view).sendActions(for: .touchUpInside)
-        let retry = try shareButton("SafariSaveAsGIF", in: controller.view)
+        controller.fixtureChooseFormat(.videoAndGIF)
+        let retry = try shareButton("SafariDownloadPrimary", in: controller.view)
         let deadline = Date().addingTimeInterval(30)
         while controller.fixtureSavedPhotoIdentifiers.count < 3 || !retry.isEnabled, Date() < deadline {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         XCTAssertEqual(ending.completions, 0)
         XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, 3)
-        XCTAssertFalse(try shareButton("SafariDownloadPrimary", in: controller.view).isEnabled)
+        XCTAssertEqual(retry.configuration?.title, "Retry GIF")
         try FileManager.default.removeItem(at: XCTUnwrap(blocker))
         retry.sendActions(for: .touchUpInside)
         try await waitForBatchCompletion(ending)
@@ -1223,10 +1225,9 @@ final class PhotoLibrarySaveTests: XCTestCase {
             kind: i == 1 ? .video : .image, mimeType: i == 1 ? "video/mp4" : "image/gif") }
         let (controller, ending) = gifBatchController(candidates)
         try await selectBatch([0, 1, 2], in: controller)
-        let gif = try shareButton("SafariSaveAsGIF", in: controller.view)
-        XCTAssertTrue(gif.isEnabled)
-        XCTAssertFalse(try shareButton("SafariSaveVideoAndGIF", in: controller.view).isEnabled)
-        gif.sendActions(for: .touchUpInside)
+        let download = try shareButton("SafariDownloadPrimary", in: controller.view)
+        XCTAssertEqual(download.menu?.children.map(\.title), ["Originals", "GIF"])
+        controller.fixtureChooseFormat(.gif)
         try await waitForBatchCompletion(ending)
         XCTAssertEqual(controller.fixtureSavedPhotoIdentifiers.count, 3)
         for (i, id) in controller.fixtureSavedPhotoIdentifiers.enumerated() {

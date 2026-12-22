@@ -386,7 +386,7 @@ expected = {
     'x-gif-conversion', 'x-gif-cancellation', 'x-gif-bounded-memory', 'x-gif-mid-conversion-cancel', 'x-gif-full-size-video',
     'share-background-reconciliation', 'share-background-gif-processing',
     'instagram-reel-metadata', 'instagram-reel-photos', 'instagram-story-safari', 'app-paste-and-navigation', 'instagram-full-frame-safari', 'photos-webp-full-frame', 'photos-avif-share-png', 'photos-png-conversion-policy',
-    'share-batch-gif', 'share-batch-combined-retry', 'share-batch-gif-originals', 'share-batch-gif-cancel', 'app-batch-gif', 'share-batch-originals', 'share-batch-retry', 'share-batch-cancel', 'share-selected-auto-close', 'share-three-main-actions', 'share-auto-close-after-save', 'share-gif-photos-roundtrip', 'chrome-link-auth-browser', 'share-selection-stable-layout',
+    'share-batch-gif', 'share-batch-combined-retry', 'share-batch-gif-originals', 'share-batch-gif-cancel', 'app-batch-gif', 'share-batch-originals', 'share-batch-retry', 'share-batch-cancel', 'share-selected-auto-close', 'share-download-menus', 'share-auto-close-after-save', 'share-gif-photos-roundtrip', 'chrome-link-auth-browser', 'share-selection-stable-layout',
     'share-parallel-photo-batch', 'share-parallel-photo-cancel', 'audio-format-export', 'audio-cover-video',
     'shared-native-text-link', 'shared-native-text-precedence', 'shared-native-text-rejected',
     'shared-native-text-bounds', 'shared-native-text-cancellation',
@@ -399,7 +399,7 @@ expected = {
     'x-source-precedence', 'x-lazy-player', 'x-post-ownership',
     'x-delayed-source', 'x-bounded-retry',
     'safari-discovery-recovery', 'safari-extension-installation', 'photos-save-ui-state',
-    'generic-quality-choices', 'photos-gif-original', 'photos-video-original', 'photos-save-policy',
+    'generic-quality-choices', 'photos-gif-original', 'photos-video-original', 'photos-save-policy', 'share-post-details-formats',
     'photos-fixture-authorization',
 }
 if scheme == 'BrowserRuntimeDiagnostics':

@@ -317,7 +317,7 @@ final class DownloadStore: ObservableObject {
             item.diagnostics?.record("Waiting for a transfer slot")
             item.autoSaveToPhotos = true
             item.includeXPostDetails = includeXPostDetails ? true : nil
-            item.convertToGIF = !includeXPostDetails && (asGIF ?? candidate.isVideoAnimation) && candidate.canConvertToGIF
+            item.convertToGIF = (asGIF ?? (!includeXPostDetails && candidate.isVideoAnimation)) && candidate.canConvertToGIF
             item.saveOriginalWithGIF = item.convertToGIF == true && withOriginalVideo
             queued.append(item)
             cookiesToStore.append(contentsOf: selectedCookies)
@@ -409,12 +409,15 @@ final class DownloadStore: ObservableObject {
 
     func saveWithXPostDetails(_ id: UUID) {
         guard savingPhotoID == nil, let index = index(id), items[index].status == .completed,
-              items[index].candidate.canSaveWithXPostDetails, fileURL(for: items[index]) != nil else { return }
+              MediaSaveFormat.postDetails.supports(items[index].candidate), fileURL(for: items[index]) != nil else { return }
         let previous = items[index]
-        items[index].includeXPostDetails = true
-        items[index].convertToGIF = false
-        items[index].saveOriginalWithGIF = false
+        if previous.includeXPostDetails != true {
+            items[index].includeXPostDetails = true
+            items[index].convertToGIF = false
+            items[index].saveOriginalWithGIF = false
+        }
         items[index].autoSaveToPhotos = true
+        items[index].error = nil
         guard persist() else {
             items[index] = previous
             notice = DownloaderError.storageUnavailable.localizedDescription
@@ -677,8 +680,8 @@ final class DownloadStore: ObservableObject {
         task.setTaskCompleted(success: success)
     }
 
-    /// The short transfer wake can save originals. GIF encoding can use a
-    /// separate iOS processing window.
+    /// The short transfer wake saves originals. Exports can use a separate
+    /// iOS processing window.
     func resumePhotosSaves() {
         guard savingPhotoID == nil else { return }
         var isActive = UIApplication.shared.applicationState == .active
@@ -696,8 +699,7 @@ final class DownloadStore: ObservableObject {
         guard isActive || canAddInBackground,
               let (item, file) = items.reversed().lazy.compactMap({ item -> (DownloadItem, URL)? in
                   guard item.awaitingPhotosSave,
-                        isActive || (item.includeXPostDetails != true &&
-                            (item.convertToGIF != true || mayConvert || item.shouldSaveVideoFirst)),
+                        mayConvert || !item.requiresPhotosProcessing || item.shouldSaveOriginalVideoFirst,
                         let file = self.fileURL(for: item) else { return nil }
                   return (item, file)
               }).first else {
@@ -706,10 +708,10 @@ final class DownloadStore: ObservableObject {
             finishProcessingIfIdle()
             return
         }
-        let saveVideoOnly = !mayConvert && item.shouldSaveVideoFirst
+        let saveVideoOnly = !mayConvert && item.shouldSaveOriginalVideoFirst
         let hasSessionDeliveryTime = !backgroundPhotoCompletions.isEmpty
         if !hasProcessingTime && !hasSessionDeliveryTime && canAddInBackground &&
-            (saveVideoOnly || (item.convertToGIF != true && item.includeXPostDetails != true)) {
+            (saveVideoOnly || !item.requiresPhotosProcessing) {
             photoBackgroundTime = UIApplication.shared.beginBackgroundTask(withName: "Save download to Photos") { [weak self] in
                 MainActor.assumeIsolated {
                     self?.photoTask?.cancel()
@@ -726,12 +728,12 @@ final class DownloadStore: ObservableObject {
         photoTask = Task { @MainActor [weak self] in
             do {
                 try Task.checkCancellation()
-                let metadata = isActive ? await VideoMetadata.displayLabel(for: file) : nil
+                let metadata = isActive && !item.requiresPhotosProcessing ? await VideoMetadata.displayLabel(for: file) : nil
                 if isActive, let frames = await VideoMetadata.gifFrameCount(for: file) {
                     self?.recordDiagnostics(.frames(frames, frames), for: item.id)
                     self?.recordDiagnostics(.step("Verified \(frames) GIF frames in the downloaded file"), for: item.id)
                 }
-                if item.shouldSaveVideoFirst {
+                if item.shouldSaveOriginalVideoFirst {
                     self?.recordDiagnostics(.step("Saving original video to Photos"), for: item.id)
                     try await self?.saveFileToPhotos(file, downloadedAt: item.downloadedAt,
                                                     mayRequestAccess: isActive && UIApplication.shared.applicationState == .active)
@@ -747,10 +749,10 @@ final class DownloadStore: ObservableObject {
             } catch {
                 if let self, let index = self.index(item.id) {
                     self.items[index].autoSaveToPhotos = false
-                    let message = item.includeXPostDetails == true
+                    let message = self.items[index].originalVideoSavedToPhotos == true
+                        ? "Video saved to Photos. " + error.localizedDescription + " Retry the GIF from Downloads."
+                        : item.includeXPostDetails == true
                         ? error.localizedDescription + " The original is ready in Downloads."
-                        : self.items[index].originalVideoSavedToPhotos == true
-                        ? "Original file saved to Photos. GIF not saved. " + error.localizedDescription + " Retry GIF conversion from Downloads."
                         : error.localizedDescription
                     self.recordPhotoFailure(error, message: message, for: item.id)
                     if isActive { self.notice = message }
@@ -773,44 +775,51 @@ final class DownloadStore: ObservableObject {
     private func finishPhotosSave(_ item: DownloadItem, file: URL, metadata: String?, mayRequestAccess: Bool) async throws {
         try Task.checkCancellation()
         let workFolder = file.deletingLastPathComponent().appendingPathComponent("GIF-Conversion", isDirectory: true)
-        if item.convertToGIF == true {
-            // An interrupted conversion may leave a partial GIF here.
+        if item.requiresPhotosProcessing {
+            // An interrupted export may leave a partial file here.
             if FileManager.default.fileExists(atPath: workFolder.path) { try FileManager.default.removeItem(at: workFolder) }
             try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: false)
         }
-        defer { if item.convertToGIF == true { try? FileManager.default.removeItem(at: workFolder) } }
-        var gif: XGIFConverter.Result?
-        if item.convertToGIF == true {
-            recordDiagnostics(.step("Preparing GIF conversion"), for: item.id)
-            let diagnostic: @Sendable (DownloadDiagnostics.Update) -> Void = { [weak self] update in
-                Task { @MainActor [weak self] in
-                    guard self?.savingPhotoID == item.id else { return }
-                    self?.recordDiagnostics(update, for: item.id)
-                }
+        defer { if item.requiresPhotosProcessing { try? FileManager.default.removeItem(at: workFolder) } }
+        let diagnostic: @Sendable (DownloadDiagnostics.Update) -> Void = { [weak self] update in
+            Task { @MainActor [weak self] in
+                guard self?.savingPhotoID == item.id else { return }
+                self?.recordDiagnostics(update, for: item.id)
             }
+        }
+        var gif: XGIFConverter.Result?
+        var postOutput: URL?
+        if item.includeXPostDetails == true {
+            let saveVideo: (@MainActor (URL) async throws -> Void)?
+            if item.shouldSaveVideoFirst {
+                saveVideo = { video in
+                    self.recordDiagnostics(.step("Importing the video with post details into Photos"), for: item.id)
+                    try await self.saveFileToPhotos(video, downloadedAt: item.downloadedAt,
+                                                    mayRequestAccess: mayRequestAccess && UIApplication.shared.applicationState == .active)
+                    self.recordedOriginalVideoSave(item.id)
+                }
+            } else {
+                saveVideo = nil
+            }
+            postOutput = try await XPostExport.renderOutput(file, candidate: item.candidate, into: workFolder,
+                                                            asGIF: item.convertToGIF == true, savePairedVideo: saveVideo,
+                                                            diagnostic: diagnostic)
+        } else if item.convertToGIF == true {
+            recordDiagnostics(.step("Preparing GIF conversion"), for: item.id)
             gif = try await XGIFConverter.convert(file, into: workFolder, throttleProgress: true, diagnostic: diagnostic) {
                 diagnostic(.frames($0, $1))
             }
             if let gif { recordDiagnostics(.frames(gif.frames, gif.frames), for: item.id) }
         }
-        var postCard: URL?
-        if item.includeXPostDetails == true {
-            recordDiagnostics(.step("Adding X post details to the selected media"), for: item.id)
-            postCard = try await XPostExport.render(file, candidate: item.candidate) { [weak self] step in
-                await MainActor.run { [weak self] in
-                    guard let self, self.savingPhotoID == item.id else { return }
-                    self.recordDiagnostics(.step(step), for: item.id)
-                }
-            }
-        }
-        defer { if let postCard { try? FileManager.default.removeItem(at: postCard.deletingLastPathComponent()) } }
         try Task.checkCancellation()
         recordDiagnostics(.step("Importing into Photos"), for: item.id)
-        try await saveFileToPhotos(postCard ?? gif?.fileURL ?? file, downloadedAt: item.downloadedAt,
+        try await saveFileToPhotos(postOutput ?? gif?.fileURL ?? file, downloadedAt: item.downloadedAt,
                                    mayRequestAccess: mayRequestAccess && UIApplication.shared.applicationState == .active)
         if let index = index(item.id) {
-            if postCard != nil { items[index].measuredMetadata = "Saved with X post details" }
-            else if gif != nil {
+            if postOutput != nil {
+                items[index].measuredMetadata = item.saveOriginalWithGIF == true ? "Video + GIF with X post details" :
+                    item.convertToGIF == true ? "GIF with X post details" : "Saved with X post details"
+            } else if gif != nil {
                 items[index].measuredMetadata = items[index].originalVideoSavedToPhotos == true ? "Original video + animated GIF" : "Animated GIF (converted)"
             } else if let metadata { items[index].measuredMetadata = metadata }
         }

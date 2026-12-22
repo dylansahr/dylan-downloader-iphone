@@ -28,6 +28,13 @@ enum XGIFConverter {
         let width: Int
         let height: Int
     }
+
+    struct Decoration: @unchecked Sendable {
+        let overlay: CGImage
+        let mediaRect: CGRect
+        let fileName: String
+    }
+
     private struct Picture: Sendable {
         let frame: GIFFrameWriter.EncodedFrame
         let start: Double
@@ -38,14 +45,37 @@ enum XGIFConverter {
         let image: CGImage
         let start: Double
         let duration: Double
+        let comparisonBuffer: CVPixelBuffer?
 
         func encode() async throws -> Picture {
             try Task.checkCancellation()
             return Picture(frame: try GIFFrameWriter.compressImage(image), start: start, duration: duration)
         }
+
+        func matches(_ other: Self) -> Bool {
+            guard let first = comparisonBuffer, let second = other.comparisonBuffer,
+                  CVPixelBufferGetWidth(first) == CVPixelBufferGetWidth(second),
+                  CVPixelBufferGetHeight(first) == CVPixelBufferGetHeight(second),
+                  CVPixelBufferLockBaseAddress(first, .readOnly) == kCVReturnSuccess else { return false }
+            defer { CVPixelBufferUnlockBaseAddress(first, .readOnly) }
+            guard CVPixelBufferLockBaseAddress(second, .readOnly) == kCVReturnSuccess else { return false }
+            defer { CVPixelBufferUnlockBaseAddress(second, .readOnly) }
+            guard let a = CVPixelBufferGetBaseAddress(first), let b = CVPixelBufferGetBaseAddress(second) else { return false }
+            let bytesPerRow = CVPixelBufferGetWidth(first) * 4
+            let firstStride = CVPixelBufferGetBytesPerRow(first)
+            let secondStride = CVPixelBufferGetBytesPerRow(second)
+            guard firstStride >= bytesPerRow, secondStride >= bytesPerRow else { return false }
+            for row in 0..<CVPixelBufferGetHeight(first) {
+                if memcmp(a.advanced(by: row * firstStride), b.advanced(by: row * secondStride), bytesPerRow) != 0 {
+                    return false
+                }
+            }
+            return true
+        }
     }
 
     static func convert(_ mp4: URL, into directory: URL? = nil, throttleProgress: Bool = false,
+                        decoration: Decoration? = nil,
                         diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in },
                         progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Result {
         try Task.checkCancellation()
@@ -60,10 +90,12 @@ enum XGIFConverter {
             guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ConversionError.noVideo }
             let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
             let bounds = CGRect(origin: .zero, size: size).applying(transform).standardized
-            guard let width = Int(exactly: bounds.width.rounded()),
-                  let height = Int(exactly: bounds.height.rounded()), width > 0, height > 0 else {
+            guard let sourceWidth = Int(exactly: bounds.width.rounded()),
+                  let sourceHeight = Int(exactly: bounds.height.rounded()), sourceWidth > 0, sourceHeight > 0 else {
                 throw ConversionError.noVideo
             }
+            let width = decoration?.overlay.width ?? sourceWidth
+            let height = decoration?.overlay.height ?? sourceHeight
             guard width <= GIFFrameWriter.maximumDimension, height <= GIFFrameWriter.maximumDimension else {
                 throw ConversionError.tooLarge
             }
@@ -87,7 +119,8 @@ enum XGIFConverter {
                 return true
             }) {}
             guard probe.status == .completed, expectedFrames > 0 else { throw ConversionError.decodeFailed }
-            let gif = outputDirectory.appendingPathComponent(mp4.deletingPathExtension().lastPathComponent + ".gif")
+            let gif = outputDirectory.appendingPathComponent(decoration?.fileName ?? mp4.deletingPathExtension().lastPathComponent)
+                .appendingPathExtension("gif")
             let reader = try AVAssetReader(asset: asset)
             let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
                 kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)
@@ -103,14 +136,25 @@ enum XGIFConverter {
             let colorSpace = CGColorSpaceCreateDeviceRGB()
             let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
             let orientationCanvas: CGContext?
-            if transform.isIdentity { orientationCanvas = nil }
+            if transform.isIdentity || decoration != nil { orientationCanvas = nil }
             else {
-                guard let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                guard let canvas = CGContext(data: nil, width: sourceWidth, height: sourceHeight, bitsPerComponent: 8,
                                              bytesPerRow: 0, space: colorSpace, bitmapInfo: info) else {
                     throw ConversionError.decodeFailed
                 }
                 orientationCanvas = canvas
             }
+            let cardCanvas: CGContext?
+            if decoration != nil {
+                guard let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: colorSpace, bitmapInfo: info) else {
+                    throw ConversionError.decodeFailed
+                }
+                cardCanvas = canvas
+            } else { cardCanvas = nil }
+            // Keep the same memory limit for concurrent palette encoding.
+            let parallelEncoding = transform.isIdentity && width * height <= 1280 * 720
+                && ProcessInfo.processInfo.activeProcessorCount > 1
             guard reader.startReading() else { throw ConversionError.decodeFailed }
             diagnostic(.step("Decoding and writing \(expectedFrames) GIF frames at \(width) × \(height)"))
             var written = 0
@@ -141,10 +185,15 @@ enum XGIFConverter {
                         let start = CMSampleBufferGetPresentationTimeStamp(sample).seconds
                         guard CMSampleBufferGetNumSamples(sample) == 1, start.isFinite,
                               let buffer = CMSampleBufferGetImageBuffer(sample) else { throw ConversionError.decodeFailed }
-                        let image = try frameImage(buffer, transform: transform, bounds: bounds, colorSpace: colorSpace,
+                        var image = try frameImage(buffer, transform: transform, bounds: bounds, colorSpace: colorSpace,
                                                    bitmapInfo: info, orientationCanvas: orientationCanvas)
+                        if let decoration, let cardCanvas {
+                            image = try drawCardFrame(image, decoration: decoration, transform: transform,
+                                                      sourceBounds: bounds, canvas: cardCanvas)
+                        }
                         guard image.width == width, image.height == height else { throw ConversionError.decodeFailed }
-                        return DecodedPicture(image: image, start: start, duration: CMSampleBufferGetDuration(sample).seconds)
+                        return DecodedPicture(image: image, start: start, duration: CMSampleBufferGetDuration(sample).seconds,
+                                              comparisonBuffer: parallelEncoding ? buffer : nil)
                     }
                 }
             }
@@ -159,16 +208,20 @@ enum XGIFConverter {
                 guard written < expectedFrames, picture.start >= firstTimestamp else { throw ConversionError.decodeFailed }
                 pending = picture
             }
-            // Parallel palette encoding for modest unrotated pictures. Larger
-            // pictures release each decoder buffer before reading the next.
-            let parallelEncoding = transform.isIdentity && width * height <= 1280 * 720
-                && ProcessInfo.processInfo.activeProcessorCount > 1
+            var reusedFrames = 0
             while let picture = try nextPicture() {
                 if parallelEncoding, let next = try nextPicture() {
-                    async let encoded = picture.encode()
-                    async let encodedNext = next.encode()
-                    try await append(encoded)
-                    try await append(encodedNext)
+                    if picture.matches(next) {
+                        let encoded = try await picture.encode()
+                        try append(encoded)
+                        try append(Picture(frame: encoded.frame, start: next.start, duration: next.duration))
+                        reusedFrames += 1
+                    } else {
+                        async let encoded = picture.encode()
+                        async let encodedNext = next.encode()
+                        try await append(encoded)
+                        try await append(encodedNext)
+                    }
                 } else {
                     try await append(picture.encode())
                 }
@@ -179,6 +232,7 @@ enum XGIFConverter {
             let end = last.duration.isFinite && last.duration > 0 ? last.start + last.duration : first + duration.seconds
             try write(last, endingAt: end, first: first)
             pending = nil
+            if reusedFrames > 0 { diagnostic(.step("Reused palette encoding for \(reusedFrames) identical GIF frames")) }
             diagnostic(.step("Finalizing and verifying the GIF"))
             try writer.finish()
             guard let inspect = CGImageSourceCreateWithURL(gif as CFURL,
@@ -199,6 +253,28 @@ enum XGIFConverter {
             throw CancellationError()
         }
         return result
+    }
+
+    private static func drawCardFrame(_ image: CGImage, decoration: Decoration, transform: CGAffineTransform,
+                                      sourceBounds: CGRect, canvas: CGContext) throws -> CGImage {
+        let bounds = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height)
+        let media = decoration.mediaRect
+        let target = CGRect(x: media.minX, y: bounds.height - media.maxY, width: media.width, height: media.height)
+        canvas.setBlendMode(.copy)
+        canvas.draw(decoration.overlay, in: bounds)
+        canvas.setBlendMode(.destinationOver)
+        canvas.saveGState()
+        canvas.interpolationQuality = .medium
+        canvas.translateBy(x: target.minX, y: target.minY)
+        canvas.scaleBy(x: target.width / sourceBounds.width, y: target.height / sourceBounds.height)
+        canvas.translateBy(x: -sourceBounds.minX, y: -sourceBounds.minY)
+        canvas.concatenate(transform)
+        canvas.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        canvas.restoreGState()
+        canvas.setFillColor(CGColor(gray: 0, alpha: 1))
+        canvas.fill(bounds)
+        guard let frame = canvas.makeImage() else { throw ConversionError.decodeFailed }
+        return frame
     }
 
     private static func frameImage(_ buffer: CVPixelBuffer, transform: CGAffineTransform,

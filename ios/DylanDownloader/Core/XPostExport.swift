@@ -18,8 +18,45 @@ enum XPostExport {
         }
     }
 
-    static func render(_ source: URL, candidate: MediaCandidate,
+    static func render(_ source: URL, candidate: MediaCandidate, into directory: URL? = nil,
+                       progress: (@Sendable (Double) async -> Void)? = nil,
                        diagnostic: @Sendable (String) async -> Void = { _ in }) async throws -> URL {
+        let (details, avatar, preview) = try await loadDetails(for: candidate, diagnostic: diagnostic)
+        return try await render(source, asPhoto: candidate.kind == .image, details: details, into: directory,
+                                avatar: avatar, quotedPreview: preview, progress: progress, diagnostic: diagnostic)
+    }
+
+    static func renderOutput(_ source: URL, candidate: MediaCandidate, into directory: URL, asGIF: Bool,
+                             savePairedVideo: (@MainActor (URL) async throws -> Void)? = nil,
+                             videoProgress: (@Sendable (Double) async -> Void)? = nil,
+                             diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void) async throws -> URL {
+        let gifProgress: @Sendable (Int, Int) -> Void = { diagnostic(.frames($0, $1)) }
+        if asGIF, savePairedVideo == nil {
+            return try await renderGIF(source, candidate: candidate, into: directory, diagnostic: diagnostic, progress: gifProgress).fileURL
+        }
+        let card = try await render(source, candidate: candidate, into: directory, progress: videoProgress) {
+            diagnostic(.step($0))
+        }
+        guard let savePairedVideo else { return card }
+        try await savePairedVideo(card)
+        try Task.checkCancellation()
+        return try await XGIFConverter.convert(card, into: directory, throttleProgress: true,
+                                               diagnostic: diagnostic, progress: gifProgress).fileURL
+    }
+
+    static func renderGIF(_ source: URL, candidate: MediaCandidate, into directory: URL,
+                          diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void,
+                          progress: @escaping @Sendable (Int, Int) -> Void) async throws -> XGIFConverter.Result {
+        let (details, avatar, preview) = try await loadDetails(for: candidate) { diagnostic(.step($0)) }
+        diagnostic(.step("Preparing the GIF and post layout"))
+        let video = try await VideoSource(source)
+        let card = try decoration(details: details, bounds: video.bounds, avatar: avatar, quotedPreview: preview)
+        return try await XGIFConverter.convert(source, into: directory, throttleProgress: true, decoration: card,
+                                               diagnostic: diagnostic, progress: progress)
+    }
+
+    private static func loadDetails(for candidate: MediaCandidate,
+                                    diagnostic: @Sendable (String) async -> Void) async throws -> (XPostDetails, CGImage?, CGImage?) {
         await diagnostic("Reading X post details")
         guard let details = try await XPostDiscovery.exportDetails(for: candidate) else { throw Failure.missingDetails }
         if details.quotedPost?.previewURL != nil { await diagnostic("Fetching the quoted post preview") }
@@ -28,17 +65,16 @@ enum XPostExport {
         async let preview = loadQuotePreview(details.quotedPost?.previewURL)
         let (authorAvatar, quotePreview) = await (avatar, preview)
         try Task.checkCancellation()
-        return try await render(source, asPhoto: candidate.kind == .image, details: details,
-                                avatar: authorAvatar, quotedPreview: quotePreview, diagnostic: diagnostic)
+        return (details, authorAvatar, quotePreview)
     }
 
-    static func render(_ source: URL, asPhoto: Bool, details: XPostDetails, avatar: CGImage? = nil,
-                       quotedPreview: CGImage? = nil,
+    static func render(_ source: URL, asPhoto: Bool, details: XPostDetails, into destination: URL? = nil, avatar: CGImage? = nil,
+                       quotedPreview: CGImage? = nil, progress: (@Sendable (Double) async -> Void)? = nil,
                        diagnostic: @Sendable (String) async -> Void = { _ in }) async throws -> URL {
         guard source.isFileURL else { throw Failure.encode }
         try Task.checkCancellation()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("KimikoXPost-" + UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let directory = destination ?? FileManager.default.temporaryDirectory.appendingPathComponent("KimikoXPost-" + UUID().uuidString, isDirectory: true)
+        if destination == nil { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false) }
         let output = directory.appendingPathComponent("Kimiko-X-" + details.postID).appendingPathExtension(asPhoto ? "png" : "mp4")
         do {
             if asPhoto {
@@ -52,62 +88,89 @@ enum XPostExport {
                 try png.write(to: output, options: .atomic)
             } else {
                 try await renderVideo(source, details: details, avatar: avatar, quotedPreview: quotedPreview,
-                                      to: output, diagnostic: diagnostic)
+                                      to: output, progress: progress, diagnostic: diagnostic)
             }
             try Task.checkCancellation()
             return output
         } catch {
-            try? FileManager.default.removeItem(at: directory)
+            try? FileManager.default.removeItem(at: destination == nil ? directory : output)
             throw error
         }
     }
 
-    private static func renderVideo(_ source: URL, details: XPostDetails, avatar: CGImage?,
-                                    quotedPreview: CGImage?, to output: URL,
-                                    diagnostic: @Sendable (String) async -> Void) async throws {
-        await diagnostic("Preparing the video and post layout")
-        let asset = AVURLAsset(url: source)
-        guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw Failure.invalidVideo }
-        let size = try await video.load(.naturalSize)
-        let transform = try await video.load(.preferredTransform)
-        let bounds = CGRect(origin: .zero, size: size).applying(transform).standardized
-        let duration = try await asset.load(.duration)
-        guard bounds.width.isFinite, bounds.height.isFinite, bounds.minX.isFinite, bounds.minY.isFinite,
-              bounds.width > 0, bounds.height > 0, duration.isNumeric, duration > .zero else { throw Failure.invalidVideo }
+    private struct VideoSource {
+        let asset: AVURLAsset
+        let track: AVAssetTrack
+        let transform: CGAffineTransform
+        let bounds: CGRect
+        let duration: CMTime
+
+        init(_ url: URL) async throws {
+            guard url.isFileURL else { throw Failure.invalidVideo }
+            let asset = AVURLAsset(url: url)
+            guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw Failure.invalidVideo }
+            let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+            let bounds = CGRect(origin: .zero, size: size).applying(transform).standardized
+            let duration = try await asset.load(.duration)
+            guard bounds.width.isFinite, bounds.height.isFinite, bounds.minX.isFinite, bounds.minY.isFinite,
+                  bounds.width > 0, bounds.height > 0, duration.isNumeric, duration > .zero else { throw Failure.invalidVideo }
+            self.asset = asset
+            self.track = track
+            self.transform = transform
+            self.bounds = bounds
+            self.duration = duration
+        }
+    }
+
+    private static func decoration(details: XPostDetails, bounds: CGRect, avatar: CGImage?,
+                                   quotedPreview: CGImage?) throws -> XGIFConverter.Decoration {
         let card = Card(details: details, mediaSize: bounds.size, avatar: avatar, quotedPreview: quotedPreview)
-        // A smaller canvas saves encoding work when the selected video still fits at its source resolution.
-        let compactScale: CGFloat = 720 / Card.width
-        let canUseCompactCanvas = card.media.width * compactScale >= bounds.width
-            && card.media.height * compactScale >= bounds.height
-        let layoutScale = canUseCompactCanvas ? compactScale : 1
-        let renderSize = card.canvasSize(at: layoutScale)
+        // Use the smallest even canvas that fits the source in the existing card layout.
+        let required = max(bounds.width / card.media.width, bounds.height / card.media.height)
+        let width = min(Card.width, max(720, ceil(required * Card.width / 2) * 2))
+        let layoutScale = width / Card.width
         let media = card.media.applying(CGAffineTransform(scaleX: layoutScale, y: layoutScale))
         guard let overlay = card.image(photo: nil, layoutScale: layoutScale).cgImage else { throw Failure.encode }
         let scale = min(media.width / bounds.width, media.height / bounds.height)
-        let placement = transform
-            .concatenating(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
+        let rect = CGRect(x: media.midX - bounds.width * scale / 2, y: media.midY - bounds.height * scale / 2,
+                          width: bounds.width * scale, height: bounds.height * scale)
+        return XGIFConverter.Decoration(overlay: overlay, mediaRect: rect, fileName: "Kimiko-X-" + details.postID)
+    }
+
+    private static func renderVideo(_ source: URL, details: XPostDetails, avatar: CGImage?,
+                                    quotedPreview: CGImage?, to output: URL,
+                                    progress: (@Sendable (Double) async -> Void)?,
+                                    diagnostic: @Sendable (String) async -> Void) async throws {
+        await diagnostic("Preparing the video and post layout")
+        let video = try await VideoSource(source)
+        let asset = video.asset
+        let card = try decoration(details: details, bounds: video.bounds, avatar: avatar, quotedPreview: quotedPreview)
+        let renderSize = CGSize(width: card.overlay.width, height: card.overlay.height)
+        let scale = card.mediaRect.width / video.bounds.width
+        let placement = video.transform
+            .concatenating(CGAffineTransform(translationX: -video.bounds.minX, y: -video.bounds.minY))
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-            .concatenating(CGAffineTransform(translationX: media.midX - bounds.width * scale / 2,
-                                             y: media.midY - bounds.height * scale / 2))
-        let videoInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
+            .concatenating(CGAffineTransform(translationX: card.mediaRect.minX, y: card.mediaRect.minY))
+        let videoInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: video.track)
         videoInstruction.setTransform(placement, at: .zero)
         let cardTrackID = try await asset.findUnusedTrackID()
         let cardInstruction = AVMutableVideoCompositionLayerInstruction()
         cardInstruction.trackID = cardTrackID
         let instruction = AVMutableVideoCompositionInstruction()
-        instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+        instruction.timeRange = CMTimeRange(start: .zero, duration: video.duration)
         instruction.layerInstructions = [cardInstruction, videoInstruction]
 
         let cardLayer = CALayer()
         cardLayer.frame = CGRect(origin: .zero, size: renderSize)
-        cardLayer.contents = overlay
+        cardLayer.contents = card.overlay
         let composition = AVMutableVideoComposition()
         // Composite the card as an input track to avoid the simulator crash in post-processing.
         composition.animationTool = AVVideoCompositionCoreAnimationTool(additionalLayer: cardLayer, asTrackID: cardTrackID)
         composition.renderSize = renderSize
-        let nominalRate = try await video.load(.nominalFrameRate)
+        let nominalRate = try await video.track.load(.nominalFrameRate)
         let rate = nominalRate.isFinite && nominalRate > 0 ? min(max(nominalRate, 1), 60) : 30
         composition.frameDuration = CMTime(seconds: 1 / Double(rate), preferredTimescale: 60_000)
+        composition.sourceTrackIDForFrameTiming = videoInstruction.trackID
         composition.instructions = [instruction]
 
         // Using the source asset keeps its audio in the export.
@@ -117,6 +180,15 @@ enum XPostExport {
         session.outputFileType = .mp4
         session.videoComposition = composition
         await diagnostic("Encoding the video with post details (\(Int(renderSize.width))×\(Int(renderSize.height)))")
+        let reporter = progress.map { report in
+            Task {
+                while !Task.isCancelled {
+                    await report(Double(session.progress))
+                    do { try await Task.sleep(nanoseconds: 250_000_000) } catch { break }
+                }
+            }
+        }
+        defer { reporter?.cancel() }
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -151,21 +223,25 @@ enum XPostExport {
         return await loadCardImage(url, limit: 3 * 1_024 * 1_024, dimension: 720)
     }
 
-    private static func loadCardImage(_ url: URL, limit: Int, dimension: Int) async -> CGImage? {
+    private static let cardImageSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.timeoutIntervalForRequest = 4
         configuration.timeoutIntervalForResource = 6
-        let session = URLSession(configuration: configuration, delegate: CardImageRequest(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
+        configuration.urlCache = URLCache(memoryCapacity: 4 * 1_024 * 1_024, diskCapacity: 0)
+        return URLSession(configuration: configuration, delegate: CardImageRequest(), delegateQueue: nil)
+    }()
+
+    private static func loadCardImage(_ url: URL, limit: Int, dimension: Int) async -> CGImage? {
         do {
-            let (bytes, response) = try await session.bytes(from: url)
+            let (bytes, response) = try await cardImageSession.bytes(from: url)
             guard let response = response as? HTTPURLResponse, response.statusCode == 200,
                   DownloadPolicy.mime(response.mimeType).hasPrefix("image/"),
                   response.expectedContentLength <= Int64(limit) else { return nil }
             var data = Data()
+            if response.expectedContentLength > 0 { data.reserveCapacity(Int(response.expectedContentLength)) }
             for try await byte in bytes {
                 guard data.count < limit else { return nil }
                 data.append(byte)
