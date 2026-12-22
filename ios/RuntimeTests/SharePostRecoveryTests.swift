@@ -69,8 +69,8 @@ final class SharePostRecoveryTests: XCTestCase {
         controller.fixtureSharedLinkLookup = { url in
             let details = XPostDetails(postID: "2116279269261500626", displayName: "Fixture Author", handle: "fixture")
             return PageMediaResult(pageURL: url, candidates: [MediaCandidate(url: self.mediaURL,
-                title: "Video", kind: .video, previewURL: URL(string: "https://pbs.twimg.com/media/cover.jpg"),
-                sourcePageURL: url, xPostDetails: details)],
+                title: "Video", kind: .video, sourcePageURL: url, previewURL: URL(string: "https://pbs.twimg.com/media/cover.jpg"),
+                xPostDetails: details)],
                 mode: .xPost, explanation: "Found this post’s public attachments. Choose the file you want to save.", capped: false)
         }
         controller.loadViewIfNeeded()

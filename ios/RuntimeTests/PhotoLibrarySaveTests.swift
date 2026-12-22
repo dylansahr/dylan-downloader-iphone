@@ -222,7 +222,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
             let started = Date()
             controller.fixtureChooseFormat(format)
             let saveDeadline = started.addingTimeInterval(45)
-            let expectedTypes: [PHAssetMediaType] = input.kind == .image || format == .postDetailsGIF ? [.photo]
+            let expectedTypes: [PHAssetResourceType] = input.kind == .image || format == .postDetailsGIF ? [.photo]
                 : format.savesVideoWithGIF ? [.video, .photo] : [.video]
             while controller.fixtureSavedPhotoIdentifiers.count < expectedTypes.count, Date() < saveDeadline {
                 try await Task.sleep(nanoseconds: 50_000_000)
