@@ -689,8 +689,10 @@ final class ShareTransferRecoveryTests: XCTestCase {
         try button("SafariMediaChoice0", in: controller.view).sendActions(for: .touchUpInside)
         try button("SafariMediaChoice1", in: controller.view).sendActions(for: .touchUpInside)
         let download = try button("SafariDownloadPrimary", in: controller.view)
-        XCTAssertTrue(download.menu?.children.contains { $0.title == "GIF" } == true)
-        controller.fixtureChooseFormat(.gif)
+        XCTAssertTrue(download.isEnabled)
+        XCTAssertEqual(download.configuration?.title, "Download")
+        XCTAssertNil(download.menu, "A batch of original GIFs has a single download format.")
+        download.sendActions(for: .touchUpInside)
         await fulfillment(of: [started], timeout: 10)
         try await waitUntil { saves == 1 }
         XCTAssertEqual(saves, 1); XCTAssertEqual(ending.completions, 0)

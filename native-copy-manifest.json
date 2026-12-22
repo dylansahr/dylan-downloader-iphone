@@ -122,7 +122,7 @@
     "RuntimeTests/SharePostBrowserTests.swift": "0592be76eafc5f36976a8a3ab6de8b83eeb135bde7c4d8185505a7cd628b51d0",
     "RuntimeTests/SharePostRecoveryTests.swift": "9d392c5ee29414aa0eeced15ef65e090ad295923c4ed0649ba48dc4bd7af90c6",
     "RuntimeTests/ShareRequestEndingContext.swift": "93999ae3d21ba23b0017e1d0c060aa08d7e807a060743c2d3e400ea675671b51",
-    "RuntimeTests/ShareTransferRecoveryTests.swift": "d2b2ecde87243f6be17814747b72953db63d24184b538e50bb0d983925d42a03",
+    "RuntimeTests/ShareTransferRecoveryTests.swift": "a06e70481f95c620923231b200f80991d479be6d8612ffe8165ea0cb7b7f73cf",
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
     "RuntimeTests/XGIFConverterTests.swift": "bc1d5bd322bd80d2321f0d25c0439e3dada1918737537d9af594f1a7d16b6303",
     "RuntimeTests/XPageScannerTests.swift": "7fa36b21a7680059fc563a852adf6a85e814c948aa705c6dc9aba299a30788b1",
@@ -162,5 +162,5 @@
     "scripts/verify_photos_permission.py": "ac7b2dccd11b97c40039bf7a505bdab00b4331bc2912c68cb6ff2f56b7c19fb9",
     "scripts/write_build_record.py": "238240a2de8cc63b0bd170eb49400c132e9852d4b517334267c3dea754264ab5"
   },
-  "sourceTreeSHA256": "c0e818212e548f7b2295bdc98dd47ed7e8cec2682ed3be4b6ce366a0f78a2b3a"
+  "sourceTreeSHA256": "28ac4cf55a107d9c8e0b1e9afafeab1f740305aaaa44ed31d0fe7a91935c5b87"
 }
