@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import ImageIO
 import UIKit
 
@@ -50,7 +51,7 @@ enum XPostExport {
         let (details, avatar, preview) = try await loadDetails(for: candidate) { diagnostic(.step($0)) }
         diagnostic(.step("Preparing the GIF and post layout"))
         let video = try await VideoSource(source)
-        let card = try decoration(details: details, bounds: video.bounds, avatar: avatar, quotedPreview: preview)
+        let card = try decoration(details: details, bounds: video.bounds, avatar: avatar, quotedPreview: preview, clearMedia: true)
         return try await XGIFConverter.convert(source, into: directory, throttleProgress: true, decoration: card,
                                                diagnostic: diagnostic, progress: progress)
     }
@@ -101,9 +102,7 @@ enum XPostExport {
     private struct VideoSource {
         let asset: AVURLAsset
         let track: AVAssetTrack
-        let transform: CGAffineTransform
         let bounds: CGRect
-        let duration: CMTime
 
         init(_ url: URL) async throws {
             guard url.isFileURL else { throw Failure.invalidVideo }
@@ -116,21 +115,19 @@ enum XPostExport {
                   bounds.width > 0, bounds.height > 0, duration.isNumeric, duration > .zero else { throw Failure.invalidVideo }
             self.asset = asset
             self.track = track
-            self.transform = transform
             self.bounds = bounds
-            self.duration = duration
         }
     }
 
     private static func decoration(details: XPostDetails, bounds: CGRect, avatar: CGImage?,
-                                   quotedPreview: CGImage?) throws -> XGIFConverter.Decoration {
+                                   quotedPreview: CGImage?, clearMedia: Bool) throws -> XGIFConverter.Decoration {
         let card = Card(details: details, mediaSize: bounds.size, avatar: avatar, quotedPreview: quotedPreview)
         // Use the smallest even canvas that fits the source in the existing card layout.
         let required = max(bounds.width / card.media.width, bounds.height / card.media.height)
         let width = min(Card.width, max(720, ceil(required * Card.width / 2) * 2))
         let layoutScale = width / Card.width
         let media = card.media.applying(CGAffineTransform(scaleX: layoutScale, y: layoutScale))
-        guard let overlay = card.image(photo: nil, layoutScale: layoutScale).cgImage else { throw Failure.encode }
+        guard let overlay = card.image(photo: nil, layoutScale: layoutScale, clearMedia: clearMedia).cgImage else { throw Failure.encode }
         let scale = min(media.width / bounds.width, media.height / bounds.height)
         let rect = CGRect(x: media.midX - bounds.width * scale / 2, y: media.midY - bounds.height * scale / 2,
                           width: bounds.width * scale, height: bounds.height * scale)
@@ -141,37 +138,32 @@ enum XPostExport {
                                     quotedPreview: CGImage?, to output: URL,
                                     progress: (@Sendable (Double) async -> Void)?,
                                     diagnostic: @Sendable (String) async -> Void) async throws {
-        await diagnostic("Preparing the video and post layout")
+        await diagnostic("Preparing a snapshot of the post card")
         let video = try await VideoSource(source)
         let asset = video.asset
-        let card = try decoration(details: details, bounds: video.bounds, avatar: avatar, quotedPreview: quotedPreview)
-        let renderSize = CGSize(width: card.overlay.width, height: card.overlay.height)
-        let scale = card.mediaRect.width / video.bounds.width
-        let placement = video.transform
-            .concatenating(CGAffineTransform(translationX: -video.bounds.minX, y: -video.bounds.minY))
-            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-            .concatenating(CGAffineTransform(translationX: card.mediaRect.minX, y: card.mediaRect.minY))
-        let videoInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: video.track)
-        videoInstruction.setTransform(placement, at: .zero)
-        let cardTrackID = try await asset.findUnusedTrackID()
-        let cardInstruction = AVMutableVideoCompositionLayerInstruction()
-        cardInstruction.trackID = cardTrackID
-        let instruction = AVMutableVideoCompositionInstruction()
-        instruction.timeRange = CMTimeRange(start: .zero, duration: video.duration)
-        instruction.layerInstructions = [cardInstruction, videoInstruction]
-
-        let cardLayer = CALayer()
-        cardLayer.frame = CGRect(origin: .zero, size: renderSize)
-        cardLayer.contents = card.overlay
-        let composition = AVMutableVideoComposition()
-        // Composite the card as an input track to avoid the simulator crash in post-processing.
-        composition.animationTool = AVVideoCompositionCoreAnimationTool(additionalLayer: cardLayer, asTrackID: cardTrackID)
+        let card = try decoration(details: details, bounds: video.bounds, avatar: avatar, quotedPreview: quotedPreview, clearMedia: false)
+        let snapshot = CIImage(cgImage: card.overlay)
+        let canvas = snapshot.extent
+        let renderSize = canvas.size
+        // UIKit measures from the top of the card and Core Image measures from the bottom.
+        let media = CGRect(x: card.mediaRect.minX, y: canvas.maxY - card.mediaRect.maxY,
+                           width: card.mediaRect.width, height: card.mediaRect.height)
+        let context = CIContext(options: [.cacheIntermediates: false])
+        let composition = try await AVMutableVideoComposition.videoComposition(with: asset, applyingCIFiltersWithHandler: { request in
+            let frame = request.sourceImage
+            let bounds = frame.extent
+            let scale = min(media.width / bounds.width, media.height / bounds.height)
+            let placement = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                               tx: media.midX - bounds.midX * scale,
+                                               ty: media.midY - bounds.midY * scale)
+            let image = frame.transformed(by: placement).composited(over: snapshot).cropped(to: canvas)
+            request.finish(with: image, context: context)
+        })
         composition.renderSize = renderSize
         let nominalRate = try await video.track.load(.nominalFrameRate)
         let rate = nominalRate.isFinite && nominalRate > 0 ? min(max(nominalRate, 1), 60) : 30
         composition.frameDuration = CMTime(seconds: 1 / Double(rate), preferredTimescale: 60_000)
-        composition.sourceTrackIDForFrameTiming = videoInstruction.trackID
-        composition.instructions = [instruction]
+        composition.sourceTrackIDForFrameTiming = video.track.trackID
 
         // Using the source asset keeps its audio in the export.
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality),
@@ -179,7 +171,7 @@ enum XPostExport {
         session.outputURL = output
         session.outputFileType = .mp4
         session.videoComposition = composition
-        await diagnostic("Encoding the video with post details (\(Int(renderSize.width))×\(Int(renderSize.height)))")
+        await diagnostic("Encoding the video with the post snapshot (\(Int(renderSize.width))×\(Int(renderSize.height)))")
         let reporter = progress.map { report in
             Task {
                 while !Task.isCancelled {
@@ -302,10 +294,10 @@ enum XPostExport {
             CGSize(width: (size.width * scale).rounded(), height: ceil(size.height * scale / 2) * 2)
         }
 
-        func image(photo: CGImage?, layoutScale: CGFloat = 1) -> UIImage {
+        func image(photo: CGImage?, layoutScale: CGFloat = 1, clearMedia: Bool = false) -> UIImage {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
-            format.opaque = photo != nil
+            format.opaque = !clearMedia
             format.preferredRange = .standard
             let inset = Self.inset
             let canvas = canvasSize(at: layoutScale)
@@ -337,7 +329,7 @@ enum XPostExport {
                                  options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine], context: nil)
                 }
                 if let photo { UIImage(cgImage: photo).draw(in: media) }
-                else { ctx.clear(media) }
+                else if clearMedia { ctx.clear(media) }
                 var footerY = media.maxY
                 if let quote {
                     let quoteY = footerY + Self.quoteGap

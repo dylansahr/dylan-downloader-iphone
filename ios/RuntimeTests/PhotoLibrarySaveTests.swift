@@ -171,6 +171,9 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }
         let movie = try await fixture.download()
+        let sourceFrames = AVAssetImageGenerator(asset: AVURLAsset(url: movie))
+        sourceFrames.requestedTimeToleranceBefore = .zero
+        sourceFrames.requestedTimeToleranceAfter = .zero
         let size = CGSize(width: 80, height: 60)
         let still = UIGraphicsImageRenderer(size: size).image { context in
             UIColor.systemTeal.setFill()
@@ -252,14 +255,35 @@ final class PhotoLibrarySaveTests: XCTestCase {
                     XCTAssertFalse(audio.isEmpty)
                     XCTAssertEqual(asset.duration, 2, accuracy: 0.14)
                     let generator = AVAssetImageGenerator(asset: exported)
-                    let frame = try await generator.image(at: CMTime(value: 1, timescale: 2)).image
-                    XCTAssertEqual(frame.width, 720)
-                    XCTAssertEqual(frame.height, asset.pixelHeight)
+                    generator.requestedTimeToleranceBefore = .zero
+                    generator.requestedTimeToleranceAfter = .zero
+                    for time in [CMTime(value: 1, timescale: 2), CMTime(value: 3, timescale: 2)] {
+                        let (frame, actualTime) = try await generator.image(at: time)
+                        let original = try await sourceFrames.image(at: actualTime).image
+                        XCTAssertEqual(frame.width, 720)
+                        XCTAssertEqual(frame.height, asset.pixelHeight)
+                        // The 720px card has 28px side insets and a 128px footer below the 16:9 video.
+                        let media = CGRect(x: 28, y: CGFloat(frame.height) - 128 - 373.5, width: 664, height: 373.5)
+                        let accent = try sampleColor(frame, in: CGRect(x: 43, y: 24, width: 2, height: 1))
+                        XCTAssertGreaterThan(accent[1], 180, "The post header should appear throughout playback.")
+                        for (x, y) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] as [(CGFloat, CGFloat)] {
+                            let sourceRect = CGRect(x: CGFloat(original.width) * (x - 0.04), y: CGFloat(original.height) * (y - 0.04),
+                                                    width: CGFloat(original.width) * 0.08, height: CGFloat(original.height) * 0.08)
+                            let cardRect = CGRect(x: media.minX + media.width * (x - 0.04), y: media.minY + media.height * (y - 0.04),
+                                                  width: media.width * 0.08, height: media.height * 0.08)
+                            let source = try sampleColor(original, in: sourceRect)
+                            let saved = try sampleColor(frame, in: cardRect)
+                            for (before, after) in zip(source.prefix(3), saved.prefix(3)) {
+                                XCTAssertLessThanOrEqual(abs(Int(before) - Int(after)), 50, "The video should stay upright inside its frame.")
+                            }
+                        }
+                    }
                 }
             }
         }
         report("share-post-details-formats", ["postDetailsFormats": 4, "savedPhotosAssets": 5,
-            "videosRetainedAudio": true, "GIFsHadAll24Frames": true, "postDetailsCanvasVerified": true])
+            "videosRetainedAudio": true, "GIFsHadAll24Frames": true, "postDetailsCanvasVerified": true,
+            "postSnapshotAndVideoPixelsVerified": true])
     }
 
     @MainActor
@@ -292,7 +316,14 @@ final class PhotoLibrarySaveTests: XCTestCase {
         XCTAssertEqual(image.width, baseImage.width)
         XCTAssertGreaterThan(image.height, baseImage.height + 400)
         let point = CGRect(x: image.width / 2, y: image.height - 256, width: 1, height: 1)
-        let sample = try XCTUnwrap(image.cropping(to: point))
+        let pixel = try sampleColor(image, in: point)
+        XCTAssertGreaterThan(pixel[0], 200)
+        XCTAssertLessThan(pixel[1], 40)
+        XCTAssertLessThan(pixel[2], 40)
+    }
+
+    private func sampleColor(_ image: CGImage, in rect: CGRect) throws -> [UInt8] {
+        let sample = try XCTUnwrap(image.cropping(to: rect.integral))
         var pixel = [UInt8](repeating: 0, count: 4)
         try pixel.withUnsafeMutableBytes { bytes in
             let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 1, height: 1,
@@ -300,9 +331,7 @@ final class PhotoLibrarySaveTests: XCTestCase {
                 bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue))
             context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         }
-        XCTAssertGreaterThan(pixel[0], 200)
-        XCTAssertLessThan(pixel[1], 40)
-        XCTAssertLessThan(pixel[2], 40)
+        return pixel
     }
 
     @MainActor
