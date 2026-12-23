@@ -279,7 +279,9 @@ enum DownloadDiagnostics {
             return "\(title) \(Int(end.timeIntervalSince(start) * 1_000)) ms"
         }
         let status = (transaction.response as? HTTPURLResponse).map { "HTTP \($0.statusCode)" }
-        return [status, part("DNS", transaction.domainLookupStartDate, transaction.domainLookupEndDate),
+        let reused = transaction.isReusedConnection ? "Reused connection" : nil
+        return [status, part("Total request", transaction.fetchStartDate, transaction.responseEndDate),
+                reused, part("DNS", transaction.domainLookupStartDate, transaction.domainLookupEndDate),
                 part("Connect", transaction.connectStartDate, transaction.connectEndDate),
                 part("TLS", transaction.secureConnectionStartDate, transaction.secureConnectionEndDate),
                 part("Server response", transaction.requestEndDate, transaction.responseStartDate),

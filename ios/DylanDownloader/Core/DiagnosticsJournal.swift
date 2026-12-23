@@ -15,6 +15,7 @@ final class DiagnosticsJournal: @unchecked Sendable {
         case stage = "Stage"
         case transfer = "Transfer"
         case timing = "Network timing"
+        case gifBatch = "GIF batch"
         case failure = "Error"
         case system = "iOS"
     }
@@ -146,12 +147,13 @@ final class DiagnosticsJournal: @unchecked Sendable {
 
     func recentEntries() -> [Entry] {
         guard let files = try? eventFiles() else { return [] }
+        let decoder = JSONDecoder()
         return files.suffix(Self.maximumEntries).compactMap { file in
             guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
                   info.isRegularFile == true, info.isSymbolicLink != true,
                   let size = info.fileSize, size <= Self.maximumEntryBytes,
                   let data = try? Data(contentsOf: file) else { return nil }
-            return try? JSONDecoder().decode(Entry.self, from: data)
+            return try? decoder.decode(Entry.self, from: data)
         }
     }
 
@@ -224,6 +226,9 @@ final class DiagnosticsJournal: @unchecked Sendable {
         }
         if let systemEvent = entries.last(where: { $0.kind == .system }) {
             lines.append("Latest iOS event: \(systemEvent.message)")
+        }
+        if let batch = entries.last(where: { $0.kind == .gifBatch }) {
+            lines.append("Latest GIF batch: " + batch.message)
         }
         lines.append("")
         var followingStage = [UUID: Int]()

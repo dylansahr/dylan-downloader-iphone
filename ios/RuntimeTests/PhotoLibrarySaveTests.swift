@@ -11,7 +11,7 @@ import AVFoundation
 /// fresh simulator; no existing assets are enumerated, modified or deleted.
 final class PhotoLibrarySaveTests: XCTestCase {
     @MainActor
-    func testLocalVideoGIFImportPreservesFramesAndSavesToPhotos() async throws {
+    func testLocalVideoGIFBatchPreservesFramesAndSavesSuccessfulMoviesToPhotos() async throws {
         try await requireFixtureLibraryAccess()
         let fixture = try HLSNativeFixture()
         defer { fixture.cleanup() }
@@ -20,38 +20,55 @@ final class PhotoLibrarySaveTests: XCTestCase {
         let selectedFile = fixture.directory.appendingPathComponent("Local clip.MP4")
         try original.write(to: selectedFile)
 
-        let imported = try await LocalGIFVideo.importFromFiles(selectedFile)
-        XCTAssertNotEqual(imported.file, selectedFile)
-        XCTAssertEqual(try Data(contentsOf: imported.file), original)
-        let output = try await LocalGIFOutput.convert(imported)
-        let result = output.result
-        XCTAssertEqual(result.frames, 24)
-        XCTAssertEqual(result.width, 160)
-        XCTAssertEqual(result.height, 90)
-        XCTAssertEqual(result.fileURL.lastPathComponent, "Local clip.gif")
-        XCTAssertEqual(try Data(contentsOf: selectedFile), original)
-
-        let id = try await output.saveToPhotos()
-        let (asset, resource, bytes) = try await readOriginal(id, type: .photo, directory: fixture.directory)
-        XCTAssertEqual(resource.originalFilename, "Local clip.gif")
-        XCTAssertEqual(bytes, try Data(contentsOf: result.fileURL))
-        XCTAssertEqual(asset.pixelWidth, 160)
-        XCTAssertEqual(asset.pixelHeight, 90)
-        let image = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil))
-        XCTAssertEqual(CGImageSourceGetCount(image), 24)
-        let properties = try XCTUnwrap(CGImageSourceCopyProperties(image, nil) as? [CFString: Any])
-        let gif = try XCTUnwrap(properties[kCGImagePropertyGIFDictionary] as? [CFString: Any])
-        XCTAssertEqual((gif[kCGImagePropertyGIFLoopCount] as? NSNumber)?.intValue, 0)
-
         // Photos may supply a temporary movie without a filename extension.
-        let photoRepresentation = fixture.directory.appendingPathComponent("Photo picker clip")
+        let photoRepresentation = fixture.directory.appendingPathComponent("Local clip")
         try original.write(to: photoRepresentation)
-        let picked = try LocalGIFVideo(copying: photoRepresentation, fromPhotos: true)
-        let pickedOutput = try await LocalGIFOutput.convert(picked)
-        XCTAssertEqual(pickedOutput.result.frames, result.frames)
+        let inputs = [
+            LocalGIFBatch.Input(title: selectedFile.lastPathComponent) {
+                let imported = try await LocalGIFVideo.importFromFiles(selectedFile)
+                XCTAssertNotEqual(imported.file, selectedFile)
+                XCTAssertEqual(try Data(contentsOf: imported.file), original)
+                return imported
+            },
+            LocalGIFBatch.Input(title: "Unavailable video") {
+                throw LocalGIFVideo.ImportError.unreadableVideo
+            },
+            LocalGIFBatch.Input(title: "Video 3") {
+                try LocalGIFVideo(copying: photoRepresentation, fromPhotos: true)
+            }
+        ]
+        var results: [Int: Result<LocalGIFOutput, Error>] = [:]
+        await LocalGIFBatch.convert(inputs) { index, result in
+            results[index] = result
+        }
+        XCTAssertEqual(results.count, 3)
+        XCTAssertThrowsError(try XCTUnwrap(results[1]).get())
+        for index in [0, 2] {
+            let output = try XCTUnwrap(results[index]).get()
+            let result = output.result
+            let filename = "\(index + 1) - Local clip.gif"
+            XCTAssertEqual(result.frames, 24)
+            XCTAssertEqual(result.width, 160)
+            XCTAssertEqual(result.height, 90)
+            XCTAssertEqual(result.fileURL.lastPathComponent, filename)
+
+            let id = try await output.saveToPhotos()
+            let (asset, resource, bytes) = try await readOriginal(id, type: .photo, directory: fixture.directory)
+            XCTAssertEqual(resource.originalFilename, filename)
+            XCTAssertEqual(bytes, try Data(contentsOf: result.fileURL))
+            XCTAssertEqual(asset.pixelWidth, 160)
+            XCTAssertEqual(asset.pixelHeight, 90)
+            let image = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil))
+            XCTAssertEqual(CGImageSourceGetCount(image), 24)
+            let properties = try XCTUnwrap(CGImageSourceCopyProperties(image, nil) as? [CFString: Any])
+            let gif = try XCTUnwrap(properties[kCGImagePropertyGIFDictionary] as? [CFString: Any])
+            XCTAssertEqual((gif[kCGImagePropertyGIFLoopCount] as? NSNumber)?.intValue, 0)
+        }
+        XCTAssertEqual(try Data(contentsOf: selectedFile), original)
         XCTAssertEqual(try Data(contentsOf: photoRepresentation), original)
         report("app-local-video-gif", ["frames": 24, "infiniteLoop": true, "inputFilesPreserved": true,
-                                       "extensionlessPhotoMovieConverted": true, "photosGIFBytesVerified": true])
+            "extensionlessPhotoMovieConverted": true, "photosGIFBytesVerified": true,
+            "selectedVideos": 3, "gifFiles": 2, "failedVideos": 1, "duplicateNamesHandled": true])
     }
 
     @MainActor

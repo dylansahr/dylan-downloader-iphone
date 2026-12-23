@@ -552,6 +552,10 @@ final class ShareTransferRecoveryTests: XCTestCase {
         controller.fixtureEndingContext = ending
         var saves: [Data] = []
         controller.fixtureSaveOriginal = { url in
+            if saves.isEmpty {
+                try await self.waitUntil { fixtures[3].requestCount == 1 }
+                XCTAssertEqual(fixtures[4].requestCount, 0)
+            }
             saves.append(try Data(contentsOf: url))
             return UUID().uuidString
         }
@@ -574,7 +578,7 @@ final class ShareTransferRecoveryTests: XCTestCase {
         XCTAssertEqual(fixtures.map(\.requestCount), [1, 2, 1, 1, 1])
         XCTAssertTrue(fixtures[0].isEmpty)
         report("share-parallel-photo-batch", ["initialConcurrentDownloads": 3, "photosSavedInOrder": true,
-            "completedDownloadsReused": true, "closedAfterAllSaves": true])
+            "completedDownloadsReused": true, "closedAfterAllSaves": true, "refilledDuringSave": true])
     }
 
     @MainActor

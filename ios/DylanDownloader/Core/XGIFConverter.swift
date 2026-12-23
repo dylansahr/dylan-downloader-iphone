@@ -9,6 +9,7 @@ import ImageIO
 /// GIF palettes and centisecond timing remain format limitations.
 enum XGIFConverter {
     static let movieExtensions: Set<String> = ["mp4", "mov", "m4v"]
+    private static let parallelPixelLimit = 1280 * 720
 
     enum ConversionError: LocalizedError {
         case notMovie, noVideo, insufficientSpace, unsupportedTiming, tooLarge, decodeFailed, encodeFailed
@@ -24,7 +25,7 @@ enum XGIFConverter {
             }
         }
     }
-    struct Result {
+    struct Result: Sendable {
         let fileURL: URL
         let frames: Int
         let width: Int
@@ -35,6 +36,42 @@ enum XGIFConverter {
         let overlay: CGImage
         let mediaRect: CGRect
         let fileName: String
+    }
+
+    struct Movie: Sendable {
+        let url: URL
+        fileprivate let asset: AVURLAsset
+        fileprivate let track: AVAssetTrack
+        fileprivate let duration: CMTime
+        fileprivate let transform: CGAffineTransform
+        fileprivate let bounds: CGRect
+        let width: Int
+        let height: Int
+
+        var isSmall: Bool { width <= parallelPixelLimit / height }
+
+        init(_ url: URL) async throws {
+            try Task.checkCancellation()
+            guard url.isFileURL, movieExtensions.contains(url.pathExtension.lowercased()) else { throw ConversionError.notMovie }
+            let asset = AVURLAsset(url: url)
+            let duration = try await asset.load(.duration)
+            guard duration.isNumeric, duration.seconds.isFinite, duration.seconds > 0,
+                  let track = try await asset.loadTracks(withMediaType: .video).first else { throw ConversionError.noVideo }
+            let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+            let bounds = CGRect(origin: .zero, size: size).applying(transform).standardized
+            guard let width = Int(exactly: bounds.width.rounded()),
+                  let height = Int(exactly: bounds.height.rounded()), width > 0, height > 0 else {
+                throw ConversionError.noVideo
+            }
+            self.url = url
+            self.asset = asset
+            self.track = track
+            self.duration = duration
+            self.transform = transform
+            self.bounds = bounds
+            self.width = width
+            self.height = height
+        }
     }
 
     private struct Picture: Sendable {
@@ -49,13 +86,13 @@ enum XGIFConverter {
         let duration: Double
         let comparisonBuffer: CVPixelBuffer?
 
-        func encode() async throws -> Picture {
+        func encode(reusing frame: GIFFrameWriter.EncodedFrame? = nil) async throws -> Picture {
             try Task.checkCancellation()
-            return Picture(frame: try GIFFrameWriter.compressImage(image), start: start, duration: duration)
+            return Picture(frame: try frame ?? GIFFrameWriter.compressImage(image), start: start, duration: duration)
         }
 
-        func matches(_ other: Self) -> Bool {
-            guard let first = comparisonBuffer, let second = other.comparisonBuffer,
+        func matches(_ other: CVPixelBuffer?) -> Bool {
+            guard let first = comparisonBuffer, let second = other,
                   CVPixelBufferGetWidth(first) == CVPixelBufferGetWidth(second),
                   CVPixelBufferGetHeight(first) == CVPixelBufferGetHeight(second),
                   CVPixelBufferLockBaseAddress(first, .readOnly) == kCVReturnSuccess else { return false }
@@ -81,21 +118,22 @@ enum XGIFConverter {
                         diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in },
                         progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Result {
         try Task.checkCancellation()
-        guard mp4.isFileURL, movieExtensions.contains(mp4.pathExtension.lowercased()) else { throw ConversionError.notMovie }
+        diagnostic(.step("Reading video size and duration"))
+        let movie = try await Movie(mp4)
+        return try await convert(movie, into: directory, throttleProgress: throttleProgress, decoration: decoration,
+                                 diagnostic: diagnostic, progress: progress)
+    }
+
+    static func convert(_ movie: Movie, into directory: URL? = nil, throttleProgress: Bool = false,
+                        decoration: Decoration? = nil, filename: String? = nil,
+                        diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in },
+                        progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Result {
         let outputDirectory = directory ?? FileManager.default.temporaryDirectory
         let conversion = Task.detached(priority: .userInitiated) { () async throws -> Result in
             try Task.checkCancellation()
-            diagnostic(.step("Reading video size and duration"))
-            let asset = AVURLAsset(url: mp4)
-            let duration = try await asset.load(.duration)
-            guard duration.isNumeric, duration.seconds.isFinite, duration.seconds > 0 else { throw ConversionError.noVideo }
-            guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ConversionError.noVideo }
-            let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
-            let bounds = CGRect(origin: .zero, size: size).applying(transform).standardized
-            guard let sourceWidth = Int(exactly: bounds.width.rounded()),
-                  let sourceHeight = Int(exactly: bounds.height.rounded()), sourceWidth > 0, sourceHeight > 0 else {
-                throw ConversionError.noVideo
-            }
+            let asset = movie.asset, track = movie.track, duration = movie.duration
+            let bounds = movie.bounds, transform = movie.transform
+            let sourceWidth = movie.width, sourceHeight = movie.height
             let width = decoration?.overlay.width ?? sourceWidth
             let height = decoration?.overlay.height ?? sourceHeight
             guard width <= GIFFrameWriter.maximumDimension, height <= GIFFrameWriter.maximumDimension else {
@@ -121,8 +159,8 @@ enum XGIFConverter {
                 return true
             }) {}
             guard probe.status == .completed, expectedFrames > 0 else { throw ConversionError.decodeFailed }
-            let gif = outputDirectory.appendingPathComponent(decoration?.fileName ?? mp4.deletingPathExtension().lastPathComponent)
-                .appendingPathExtension("gif")
+            let stem = decoration?.fileName ?? movie.url.deletingPathExtension().lastPathComponent
+            let gif = outputDirectory.appendingPathComponent(filename ?? stem + ".gif")
             let reader = try AVAssetReader(asset: asset)
             let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
                 kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)
@@ -155,8 +193,8 @@ enum XGIFConverter {
                 cardCanvas = canvas
             } else { cardCanvas = nil }
             // Keep the same memory limit for concurrent palette encoding.
-            let parallelEncoding = transform.isIdentity && width * height <= 1280 * 720
-                && ProcessInfo.processInfo.activeProcessorCount > 1
+            let canReuseFrames = transform.isIdentity && movie.isSmall && width <= parallelPixelLimit / height
+            let parallelEncoding = canReuseFrames && ProcessInfo.processInfo.activeProcessorCount > 1
             guard reader.startReading() else { throw ConversionError.decodeFailed }
             diagnostic(.step("Decoding and writing \(expectedFrames) GIF frames at \(width) × \(height)"))
             var written = 0
@@ -195,7 +233,7 @@ enum XGIFConverter {
                         }
                         guard image.width == width, image.height == height else { throw ConversionError.decodeFailed }
                         return DecodedPicture(image: image, start: start, duration: CMSampleBufferGetDuration(sample).seconds,
-                                              comparisonBuffer: parallelEncoding ? buffer : nil)
+                                              comparisonBuffer: canReuseFrames ? buffer : nil)
                     }
                 }
             }
@@ -211,21 +249,28 @@ enum XGIFConverter {
                 pending = picture
             }
             var reusedFrames = 0
+            var previousPixels: CVPixelBuffer?
             while let picture = try nextPicture() {
+                let previousEncoding = picture.matches(previousPixels) ? pending?.frame : nil
+                if previousEncoding != nil { reusedFrames += 1 }
+                // Release the previous decoder buffer before reading ahead.
+                previousPixels = nil
                 if parallelEncoding, let next = try nextPicture() {
-                    if picture.matches(next) {
-                        let encoded = try await picture.encode()
+                    if picture.matches(next.comparisonBuffer) {
+                        let encoded = try await picture.encode(reusing: previousEncoding)
                         try append(encoded)
                         try append(Picture(frame: encoded.frame, start: next.start, duration: next.duration))
                         reusedFrames += 1
                     } else {
-                        async let encoded = picture.encode()
+                        async let encoded = picture.encode(reusing: previousEncoding)
                         async let encodedNext = next.encode()
                         try await append(encoded)
                         try await append(encodedNext)
                     }
+                    previousPixels = next.comparisonBuffer
                 } else {
-                    try await append(picture.encode())
+                    try await append(picture.encode(reusing: previousEncoding))
+                    previousPixels = picture.comparisonBuffer
                 }
             }
             try Task.checkCancellation()

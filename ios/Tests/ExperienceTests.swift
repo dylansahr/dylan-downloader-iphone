@@ -79,6 +79,10 @@ final class ExperienceTests: XCTestCase {
         app.append(.init(date: start.addingTimeInterval(4), source: .app, kind: .activity,
                          message: "New app activity", operation: nil, shareRequest: nil, elapsedMilliseconds: nil))
         XCTAssertEqual(reopened.recentEntries().map(\.message), ["New Share activity", "New app activity"])
+        app.append(.init(date: start.addingTimeInterval(5), source: .app, kind: .gifBatch,
+                         message: "2 converted, 1 failed, 0 stopped · 320 ms",
+                         operation: UUID(), shareRequest: nil, elapsedMilliseconds: nil))
+        XCTAssertTrue(reopened.report().contains("Latest GIF batch: 2 converted, 1 failed, 0 stopped · 320 ms"))
     }
 
     func testFailedPostDiagnosticsKeepOnlyTheRecognizedPostLink() throws {

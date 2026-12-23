@@ -396,6 +396,8 @@ final class CoreTests: XCTestCase {
             // Simulate termination after the media move but before queue save.
             XCTAssertNil(try disk.load()[0].filename)
             XCTAssertEqual(disk.recoveredFile(for: loaded[0])?.filename, saved.filename)
+            item.savedToPhotos = true
+            XCTAssertNil(disk.recoveredFile(for: item))
             try disk.save([])
             XCTAssertTrue(try disk.load().isEmpty)
             XCTAssertTrue(FileManager.default.fileExists(atPath: disk.jobDirectory(item.id).appendingPathComponent(saved.filename).path))

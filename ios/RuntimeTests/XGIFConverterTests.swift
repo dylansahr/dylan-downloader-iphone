@@ -35,10 +35,11 @@ final class XGIFConverterTests: XCTestCase {
         XCTAssertEqual(duration, 2.0, accuracy: 0.01)
         XCTAssertEqual(try Data(contentsOf: movie), original)
         let repeatedMovie = try await makeMovie(in: fixture.directory, frames: 8, fps: 12, sameFrame: true)
-        let reused = OSAllocatedUnfairLock(initialState: false)
+        let reused = OSAllocatedUnfairLock(initialState: 0)
         let repeated = try await XGIFConverter.convert(repeatedMovie, diagnostic: { update in
-            if case let .step(title) = update, title.hasPrefix("Reused palette encoding") {
-                reused.withLock { $0 = true }
+            if case let .step(title) = update, title.hasPrefix("Reused palette encoding"),
+               let field = title.split(separator: " ").dropFirst(4).first, let count = Int(field) {
+                reused.withLock { $0 = count }
             }
         })
         let repeatedGIF = try XCTUnwrap(CGImageSourceCreateWithURL(repeated.fileURL as CFURL, nil))
@@ -50,10 +51,11 @@ final class XGIFConverterTests: XCTestCase {
             repeatedDuration += try XCTUnwrap(timing[kCGImagePropertyGIFUnclampedDelayTime] as? NSNumber).doubleValue
         }
         XCTAssertEqual(repeatedDuration, 8.0 / 12, accuracy: 0.01)
-        if ProcessInfo.processInfo.activeProcessorCount > 1 { XCTAssertTrue(reused.withLock { $0 }) }
+        XCTAssertGreaterThan(reused.withLock { $0 }, 4)
         report("x-gif-conversion", ["frames": result.frames, "width": result.width,
             "height": result.height, "duration": duration, "loopCount": 0,
-            "originalBytesPreserved": true, "repeatedFramesAndTimingPreserved": true])
+            "originalBytesPreserved": true, "repeatedFramesAndTimingPreserved": true,
+            "reusedAcrossEncodingPairs": true])
     }
 
     func testLongMovieAndSixtyFPSKeepAllFramesAndCumulativeGIFTiming() async throws {

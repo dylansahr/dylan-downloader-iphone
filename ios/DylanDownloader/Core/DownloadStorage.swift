@@ -97,6 +97,7 @@ struct DownloadDiskStore {
     /// Also recovers the narrow crash window between moving the original and
     /// saving the queue JSON. The job folder contains only finished originals.
     func recoveredFile(for item: DownloadItem) -> SavedDownload? {
+        guard item.savedToPhotos != true else { return nil }
         if let url = fileURL(for: item), let size = Self.fileSize(url), size > 0 {
             return SavedDownload(filename: url.lastPathComponent, size: size)
         }

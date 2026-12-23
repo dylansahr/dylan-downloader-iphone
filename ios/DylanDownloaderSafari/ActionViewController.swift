@@ -1432,7 +1432,9 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     private func startFollowingDownloads(after index: Int, in page: PageMediaResult) {
         guard batchActive, batchFormat != .instagramMusic else { return }
-        let aheadLimit = DownloadPolicy.maximumConcurrentDownloads - 1
+        // Once the selected file is ready, its transfer slot can fetch the
+        // next item while Photos import or GIF encoding is still running.
+        let aheadLimit = DownloadPolicy.maximumConcurrentDownloads - (stage == .downloading ? 1 : 0)
         let next = batchIndices.drop(while: { $0 != index }).dropFirst()
         for position in next where ShareDownloadInbox.supports(page.candidates[position]) {
             guard prefetchedDownloads.count < aheadLimit else { break }
@@ -1495,7 +1497,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             #if DYLAN_SHARE_RUNTIME_TESTS
             if fixtureDisableAutomaticPhotoSave { shouldSave = false }
             #endif
-            if shouldSave { saveSelectedFile() }
+            if shouldSave {
+                if let page = self.result, let index = selectedIndex { startFollowingDownloads(after: index, in: page) }
+                saveSelectedFile()
+            }
             else { loadPreview() }
         case .failure(let error):
             batchActive = false
