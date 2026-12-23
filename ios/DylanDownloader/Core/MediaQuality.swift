@@ -107,8 +107,8 @@ struct MediaQuality: Hashable, Codable, Sendable {
         return MediaQuality(width: nil, height: nil, frameRate: fps, bitrate: bitrate, origin: .reported)
     }
 
-    /// Stable ordering only: unknown values remain visible, distinct URLs never
-    /// merge, and ranking does not auto-select a potentially unrelated movie.
+    /// Keep Instagram post attachments in slide order. Rank other sources by
+    /// quality while retaining distinct URLs and candidates of unknown quality.
     static func orderedCandidates(_ candidates: [MediaCandidate]) -> [MediaCandidate] {
         let enriched = candidates.map { candidate -> MediaCandidate in
             var item = candidate
@@ -116,6 +116,12 @@ struct MediaQuality: Hashable, Codable, Sendable {
                 item.quality = from(url: item.url)
             }
             return item
+        }
+        // Instagram discovery already selects the best rendition for each slide.
+        if let page = enriched.first?.sourcePageURL,
+           let postID = InstagramPostDiscovery.postID(for: page),
+           enriched.allSatisfy({ $0.sourcePageURL.flatMap(InstagramPostDiscovery.postID(for:)) == postID }) {
+            return enriched
         }
         return enriched.enumerated().sorted { left, right in
             let l = left.element.quality, r = right.element.quality

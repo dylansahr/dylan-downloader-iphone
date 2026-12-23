@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "nativeVersion": "0.1.77",
-  "nativeBuild": "77",
+  "nativeVersion": "0.1.78",
+  "nativeBuild": "78",
   "copiedFileCount": 144,
   "excludedNames": [
     ".DS_Store",
@@ -15,14 +15,14 @@
     "dist",
     "node_modules"
   ],
-  "provenance": "Version 0.1.77 with Download and Download in Background menus and faster X post details and GIF export paths.",
+  "provenance": "Version 0.1.78 preserves Instagram carousel slide order in the app and Share sheet.",
   "filesSHA256": {
     ".gitignore": "e0335ad8511c6d36bf78c6641f07aa861a6043dcde2ba140988645fb895bbc34",
     "AudioCodecs/KimikoAudioCodecs.c": "ebf08aea89a6cd40c9cb3bdef428aa1be77dc7c5b23439843810388c0aa45f69",
     "AudioCodecs/KimikoAudioCodecs.h": "70ba0e17c988b3c45f36b5c80ad0a863e063a26159bb2b0e9282302d9f9fc101",
     "AudioCodecs/NOTICE.txt": "a759b69d447b09f5b497e2634c17c63c32a62ca0b38f0a95d2a497d68a047b69",
     "BUILDING.md": "05a6c90c9a595b2f610a67a6daac04771a86d3c04a4f2132c03d7aad9c06d290",
-    "DylanDownloader.xcodeproj/project.pbxproj": "8e6e55837cdfa3caa7f4692d8908882f29038ab5a6286fc577f3cf604850639a",
+    "DylanDownloader.xcodeproj/project.pbxproj": "91b43fc8ad61af05a08a54c0df20210dd1931e3fa6f42bc7f7d8bd031dfe9f24",
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/BrowserRuntimeDiagnostics.xcscheme": "f89b0088aeaab439b1a2a2dc67fe69adef288672556bf436cde6da2d7a2ffe93",
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/BrowserRuntimeTests.xcscheme": "e4d73000e2a59086a03a8fa5ec4498733aa05228b93ab7d97d6c5eac4b0195fc",
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/DylanDownloader.xcscheme": "f1d071cb79b49ff0ad276824cc99d3fcff3610e56ed608c1b1a587d7ee15ba69",
@@ -57,7 +57,7 @@
     "DylanDownloader/Core/MediaDiscovery.swift": "7650b9ce33c44dd19bd5883c6501909645121613b54944b204dae3d60657aa49",
     "DylanDownloader/Core/MediaExperience.swift": "3eb222afa902ccec56802ba0f866b0e107c4eb2d9b63ba847e5bb602103f1ee5",
     "DylanDownloader/Core/MediaFileSize.swift": "882e5e1f068f29f0f62e4071b4a38639449787eb880a9711d715c5cc028351e4",
-    "DylanDownloader/Core/MediaQuality.swift": "de183933c763be8fdf68b4547ca096043f758b771c907624f37107cb9f64c425",
+    "DylanDownloader/Core/MediaQuality.swift": "325b0c45c7c46847983ef2945058f8e1e04e56af625e983612a540cf71274926",
     "DylanDownloader/Core/Models.swift": "bfa6960839387501c6bdd3f665ff881e6315c5b3f0824f49b0b76a358c614a66",
     "DylanDownloader/Core/PageMediaDiscovery.swift": "2b2154fc4d0283129ef83878e03f71a36d0d690f096669cfe773b1deae5c7fcd",
     "DylanDownloader/Core/PhotoLibrarySaver.swift": "37e84a86548292c3f18ee15c78f1b3dafc769f907b6ca81a3e2b15f65c99e30c",
@@ -100,7 +100,7 @@
     "DylanDownloaderSafari/SharePostBrowserViewController.swift": "e7dd309408faf770c92712a130188c9e5af2b530b9cb49f4a8583c4e6ac9efd6",
     "KimikoCapture/Info.plist": "33717eee27c433d261d7ebe89f3f4361f6d21c3ead968a5eef8eddfc235cea49",
     "KimikoCapture/Resources/KimikoCapture.js": "1c927f6987d96841ae483eba542291d3544d348f4c287f0f3279273593017eb9",
-    "KimikoCapture/Resources/manifest.json": "99b982d47ba27659e8c966bb4101b4f1d4dfc49ccbc0392c96b353469adecc73",
+    "KimikoCapture/Resources/manifest.json": "d18f7c31beac196d7e8c97c9a92f0e44c732d363e24fd04b5c855fbcbe00ba46",
     "KimikoCapture/Resources/popup.html": "793e3dbc47afb4360a94b30071bca91660bdacc7563d6aee8a91d53acae1b6ee",
     "KimikoCapture/SafariWebExtensionHandler.swift": "c430a5fce8177fcf0283d8f40b38679a7a385981386419f7aa3d5d818428c45b",
     "LICENSE": "82e8ea98b1ef0c1a98acb21302952dfd0d18a0c7a1bd21d95c20c01565eed9a4",
@@ -132,7 +132,7 @@
     "Tests/ExperienceTests.swift": "3a0b60625fa4ede67cac32319e8fdb1e525bbdbe22d683ee9a3bbe1c2f471fd6",
     "Tests/FacebookPostDiscoveryTests.swift": "261f61b21a5ee96ad2ea1f17777e1e3430ae95df9fafeea55093d3e808977498",
     "Tests/HLSPlaylistTests.swift": "bac560d8180623be06a6d522108d9357a118e8080b24faa7c92f39a1a75c3001",
-    "Tests/InstagramPostDiscoveryTests.swift": "cfda4719d005f7706ab1d44fe69d7dc4c62fcc7d25fff31b6933c44c4a135dd0",
+    "Tests/InstagramPostDiscoveryTests.swift": "5f311765e2ae56b6073564fbb6040910733251677cf3cfba8accfa950d775b8e",
     "Tests/MediaFileSizeTests.swift": "416bed1b3d0c6826b47a948bad4ead5f25c6e05452d7c9c8cde2165bc776bab9",
     "Tests/MediaQualityTests.swift": "987bc02c69bf4326a4d646c6e1b71edd33d823b91fd159beb6ea6c3c83e4539a",
     "Tests/PageMediaDiscoveryTests.swift": "7f832d43e3a726eec2d21143ad38b6d041a583769565bc057979502a1d8348b7",
@@ -150,7 +150,7 @@
     "resources/AppIcon.svg": "355fcc4e47897c1e37de35e6789f4604e1f6eb75a52989d6d7f3730c85f0f243",
     "scripts/build-unsigned-ipa.sh": "03751407e61a277cc45ff25f2455ee8ff2bc111565ababfff70768377c6930c6",
     "scripts/generate_icons.py": "5e8e76d5ff0abe7d246448503272247b9f060ba9de5a9d510e6265140ef2ea19",
-    "scripts/generate_project.py": "832b6428868695a73a903139c3dbad13a13ce720305925974cf4bf87c7ca0941",
+    "scripts/generate_project.py": "647d6a7a4f503c5592c15416af2da2729758d18d1be37ff5822e035d277079c5",
     "scripts/inspect_icon_catalog.py": "628f5651a0c8d3bbedc0b74833070c3db08198f6b604cd3cf4b39d65c4d60a3b",
     "scripts/inspect_ipa.py": "ecc9abee052009897f5acc754f109c946f11422141cd8ad92aa08dd8891546c0",
     "scripts/prepare-audio-codecs.sh": "43ddc6565a23a65d3d672b2357429b9e1768828780faf39e8bfc600586190b45",
@@ -162,5 +162,5 @@
     "scripts/verify_photos_permission.py": "ac7b2dccd11b97c40039bf7a505bdab00b4331bc2912c68cb6ff2f56b7c19fb9",
     "scripts/write_build_record.py": "238240a2de8cc63b0bd170eb49400c132e9852d4b517334267c3dea754264ab5"
   },
-  "sourceTreeSHA256": "28ac4cf55a107d9c8e0b1e9afafeab1f740305aaaa44ed31d0fe7a91935c5b87"
+  "sourceTreeSHA256": "6b9ed99bc22bc9094c7849e1f1182938ec9730a8b5692d8c21b265b8c368dff2"
 }

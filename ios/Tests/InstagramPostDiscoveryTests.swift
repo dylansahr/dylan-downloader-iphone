@@ -83,10 +83,27 @@ final class InstagramPostDiscoveryTests: XCTestCase {
         XCTAssertEqual(found.first?.url.query, "sig=keep%2Bvalue&portrait=1")
     }
     func testCarouselRetainsDistinctPhotosAndIgnoresRecommendations() throws {
-        var root = media(); root["carousel_media"] = [media(), media(variants: [["url": full + "&second=1"]])]
-        let json: [String: Any] = ["recommendations": [media("WrongPost")], "selected": root]
-        let nodes = InstagramPostDiscovery.mediaNodes(in: json, for: page)
-        XCTAssertEqual(InstagramPostDiscovery.candidates(in: nodes, for: page).count, 2)
+        let urls = (1...3).map { full + "&slide=\($0)" }
+        let heights = [1911, 1910, 1911]
+        let slides = zip(urls, heights).map { url, height in
+            media(variants: [["url": url, "width": 1440, "height": height]])
+        }
+        let carouselTypes: [[String: Any]] = [
+            ["carousel_media": slides],
+            ["edge_sidecar_to_children": ["edges": slides.map { ["node": $0] }]],
+        ]
+        for carousel in carouselTypes {
+            let post = media().merging(carousel) { _, carouselValue in carouselValue }
+            let html = try markup(["recommendations": [media("WrongPost")], "selected": post])
+            let images = MediaDiscovery.candidates(in: html, pageURL: page)
+            XCTAssertEqual(images.map { $0.url.absoluteString }, urls)
+            let shared = try SharedLinkDiscovery.result(from: images, requestedURL: page)
+            for candidates in [images, shared.candidates] {
+                let choices = MediaCandidate.selectableAssets(in: MediaQuality.orderedCandidates(candidates))
+                XCTAssertEqual(choices.map { $0.url.absoluteString }, urls)
+                XCTAssertEqual(choices.map { $0.quality?.height }, heights.map { Optional($0) })
+            }
+        }
     }
     func testSharedInstagramPhotoRemainsAnImageFromTheExactPost() throws {
         let candidates = InstagramPostDiscovery.candidates(in: [media()], for: page)
