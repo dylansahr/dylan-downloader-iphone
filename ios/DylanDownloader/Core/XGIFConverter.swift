@@ -8,11 +8,13 @@ import ImageIO
 /// Optional conversion; original MP4 bytes and every source frame are kept.
 /// GIF palettes and centisecond timing remain format limitations.
 enum XGIFConverter {
+    static let movieExtensions: Set<String> = ["mp4", "mov", "m4v"]
+
     enum ConversionError: LocalizedError {
         case notMovie, noVideo, insufficientSpace, unsupportedTiming, tooLarge, decodeFailed, encodeFailed
         var errorDescription: String? {
             switch self {
-            case .notMovie: return "Download an MP4, MOV or M4V video before converting it to GIF."
+            case .notMovie: return "Choose an MP4, MOV or M4V video to convert."
             case .noVideo: return "The video does not contain readable picture frames."
             case .insufficientSpace: return "There is not enough free storage to finish this GIF. Its original video has not been changed."
             case .unsupportedTiming: return "This video's frame timing could not be represented in the GIF. The original file is available."
@@ -79,7 +81,7 @@ enum XGIFConverter {
                         diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void = { _ in },
                         progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Result {
         try Task.checkCancellation()
-        guard mp4.isFileURL, ["mp4", "mov", "m4v"].contains(mp4.pathExtension.lowercased()) else { throw ConversionError.notMovie }
+        guard mp4.isFileURL, movieExtensions.contains(mp4.pathExtension.lowercased()) else { throw ConversionError.notMovie }
         let outputDirectory = directory ?? FileManager.default.temporaryDirectory
         let conversion = Task.detached(priority: .userInitiated) { () async throws -> Result in
             try Task.checkCancellation()

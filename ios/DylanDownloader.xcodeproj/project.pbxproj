@@ -194,6 +194,10 @@
 			isa = PBXBuildFile;
 			fileRef = 3CDBBA199BCC54B4223ABD9B /* UIComponents.swift */;
 		};
+		14278A44D63D3BBF51E7689B /* VideoGIFSheet.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 60F6DFF0237434D2BD5D4FCB /* VideoGIFSheet.swift */;
+		};
 		465FF44A4F193DFBA2D9611B /* PhotosPermissionFixture.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = A4E1ED8B793759E77BBFC2F2 /* PhotosPermissionFixture.swift */;
@@ -981,6 +985,13 @@
 			path = "DylanDownloader/UI/UIComponents.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		60F6DFF0237434D2BD5D4FCB /* VideoGIFSheet.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "VideoGIFSheet.swift";
+			path = "DylanDownloader/UI/VideoGIFSheet.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		18E796492D21055566C068F5 /* en.lproj */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = folder;
@@ -1344,6 +1355,7 @@
 				81ED03E0A2F4CDFFE0878ADD /* SafariDownloadHelp.swift */,
 				B2438E1B5E01EC9713EE5B7F /* SoundCloudDownloadViewController.swift */,
 				3CDBBA199BCC54B4223ABD9B /* UIComponents.swift */,
+				60F6DFF0237434D2BD5D4FCB /* VideoGIFSheet.swift */,
 			);
 			name = UI;
 			sourceTree = "<group>";
@@ -1697,6 +1709,7 @@
 				395D1B01DA42A18F5C5DCD96 /* SafariDownloadHelp.swift */,
 				3059456456BF9A3220BF1284 /* SoundCloudDownloadViewController.swift */,
 				6325EE3638DB10D62B88681A /* UIComponents.swift */,
+				14278A44D63D3BBF51E7689B /* VideoGIFSheet.swift */,
 				465FF44A4F193DFBA2D9611B /* PhotosPermissionFixture.swift */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1850,7 +1863,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "79";
+				CURRENT_PROJECT_VERSION = "80";
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1859,7 +1872,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "0.1.79";
+				MARKETING_VERSION = "0.1.80";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -1877,8 +1890,8 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
-				CURRENT_PROJECT_VERSION = "79";
-				MARKETING_VERSION = "0.1.79";
+				CURRENT_PROJECT_VERSION = "80";
+				MARKETING_VERSION = "0.1.80";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloaderSafari/Info.plist";
@@ -1904,8 +1917,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "79";
-				MARKETING_VERSION = "0.1.79";
+				CURRENT_PROJECT_VERSION = "80";
+				MARKETING_VERSION = "0.1.80";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "KimikoCapture/Info.plist";
@@ -2006,7 +2019,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "79";
+				CURRENT_PROJECT_VERSION = "80";
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2015,7 +2028,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "0.1.79";
+				MARKETING_VERSION = "0.1.80";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.dylan.downloader";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -2034,8 +2047,8 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = "DylanDownloader/ShareDownloads.entitlements";
-				CURRENT_PROJECT_VERSION = "79";
-				MARKETING_VERSION = "0.1.79";
+				CURRENT_PROJECT_VERSION = "80";
+				MARKETING_VERSION = "0.1.80";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "DylanDownloaderSafari/Info.plist";
@@ -2061,8 +2074,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "79";
-				MARKETING_VERSION = "0.1.79";
+				CURRENT_PROJECT_VERSION = "80";
+				MARKETING_VERSION = "0.1.80";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "KimikoCapture/Info.plist";

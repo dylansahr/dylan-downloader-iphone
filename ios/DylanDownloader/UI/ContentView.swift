@@ -141,6 +141,7 @@ private struct AddLinkView: View {
     @State private var inspectionTask: Task<Void, Never>?
     @State private var inspectionGeneration = UUID()
     @State private var showSafariHelp = false
+    @State private var showVideoGIF = false
     @State private var audioSheet: AudioSheetRequest?
     @State private var pasteTask: Task<Void, Never>?
     @State private var isPasting = false
@@ -187,12 +188,11 @@ private struct AddLinkView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 linkForm
-                Button {
-                    audioSheet = AudioSheetRequest(track: nil)
-                } label: {
-                    Label("Convert Audio from Files", systemImage: "waveform")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { conversionButtons }
+                        .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 8) { conversionButtons }
                 }
-                .buttonStyle(DDSecondaryButtonStyle())
                 if !recentJobIDs.isEmpty {
                     let jobs = downloads.items.filter { recentJobIDs.contains($0.id) }
                     if !jobs.isEmpty, jobs.allSatisfy({ $0.savedToPhotos == true }) {
@@ -287,6 +287,7 @@ private struct AddLinkView: View {
         .sheet(isPresented: $showSafariHelp) {
             SafariDownloadHelp(pageURL: inspectedURL ?? (try? MediaDiscovery.inputURL(link)))
         }
+        .sheet(isPresented: $showVideoGIF) { VideoGIFSheet() }
         .sheet(item: $audioSheet) { request in AudioExportSheet(track: request.track) }
         .onChange(of: sharedPostLink, initial: true) { _, post in
             guard let post else { return }
@@ -301,6 +302,17 @@ private struct AddLinkView: View {
             resetResults()
         }
         .onDisappear { cancelInspection(); pasteTask?.cancel() }
+    }
+
+    @ViewBuilder private var conversionButtons: some View {
+        Button { showVideoGIF = true } label: {
+            Label("Video to GIF", systemImage: "film")
+        }
+        .buttonStyle(DDSecondaryButtonStyle())
+        Button { audioSheet = AudioSheetRequest(track: nil) } label: {
+            Label("Convert Audio from Files", systemImage: "waveform")
+        }
+        .buttonStyle(DDSecondaryButtonStyle())
     }
 
     private var linkForm: some View {

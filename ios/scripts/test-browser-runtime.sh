@@ -400,6 +400,7 @@ expected = {
     'x-delayed-source', 'x-bounded-retry',
     'safari-discovery-recovery', 'safari-extension-installation', 'photos-save-ui-state',
     'generic-quality-choices', 'photos-gif-original', 'photos-video-original', 'photos-save-policy', 'share-post-details-formats',
+    'app-local-video-gif',
     'photos-fixture-authorization',
 }
 if scheme == 'BrowserRuntimeDiagnostics':

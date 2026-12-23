@@ -208,6 +208,8 @@ def release_fixture_evidence(directory):
         "share-post-details-formats": {"postDetailsFormats": 4, "savedPhotosAssets": 5,
                                         "videosRetainedAudio": True, "GIFsHadAll24Frames": True,
                                         "postDetailsCanvasVerified": True, "postSnapshotAndVideoPixelsVerified": True},
+        "app-local-video-gif": {"frames": 24, "infiniteLoop": True, "inputFilesPreserved": True,
+                               "extensionlessPhotoMovieConverted": True, "photosGIFBytesVerified": True},
         "share-auto-close-after-save": {"failureKeptOpen": True, "pendingKeptOpen": True, "successClosedOnce": True, "temporaryMediaRemoved": True},
         "share-gif-photos-roundtrip": {"freshInvocations": 3, "framesPerGIF": 24, "photoAssetCreated": True, "gifResourceVerified": True, "originalMP4Preserved": True, "staysOpenUntilPhotosSuccess": True, "autoClosesAfterSuccess": True, "ordinaryVideoConversionVerified": True, "sharedLocalVideoConverted": True, "animationFormatChoicesClear": True},
         "chrome-link-auth-browser": {"linkOnlyInput": True, "originalURLRequested": True, "ownedPageReturnedToSaveScreen": True, "extraPublicLookups": 0, "hostLoginImported": False, "actualChromeHostTested": False},
