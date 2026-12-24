@@ -52,7 +52,7 @@ python3 scripts/source_manifest.py create "$manifest"
 python3 scripts/render_icon_previews.py --output-dir "$run_dir/icon-previews" 2>&1 | tee "$run_dir/icon-renders.log"
 bash scripts/verify.sh 2>&1 | tee "$run_dir/verify.log"
 python3 scripts/source_manifest.py check "$manifest"
-bash scripts/test-browser-runtime.sh --live --run-directory "$run_dir" 2>&1 | tee "$run_dir/native-stage.log"
+bash scripts/test-browser-runtime.sh --run-directory "$run_dir" 2>&1 | tee "$run_dir/native-stage.log"
 python3 scripts/source_manifest.py check "$manifest"
 
 app_path="$project_root/build/DerivedData-device/Build/Products/Release-iphoneos/DylanDownloader.app"

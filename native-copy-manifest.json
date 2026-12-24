@@ -21,7 +21,7 @@
     "AudioCodecs/KimikoAudioCodecs.c": "ebf08aea89a6cd40c9cb3bdef428aa1be77dc7c5b23439843810388c0aa45f69",
     "AudioCodecs/KimikoAudioCodecs.h": "70ba0e17c988b3c45f36b5c80ad0a863e063a26159bb2b0e9282302d9f9fc101",
     "AudioCodecs/NOTICE.txt": "a759b69d447b09f5b497e2634c17c63c32a62ca0b38f0a95d2a497d68a047b69",
-    "BUILDING.md": "05a6c90c9a595b2f610a67a6daac04771a86d3c04a4f2132c03d7aad9c06d290",
+    "BUILDING.md": "ac53efcc796ce57caa7aeafd62cbd97316b78d3cb9b217ec52ccd8ee094db8e8",
     "DylanDownloader.xcodeproj/project.pbxproj": "372ba17eea29124710ada8b68345ac6c3daaed3c961fa51f633afd3015d9e0e7",
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/BrowserRuntimeDiagnostics.xcscheme": "f89b0088aeaab439b1a2a2dc67fe69adef288672556bf436cde6da2d7a2ffe93",
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/BrowserRuntimeTests.xcscheme": "e4d73000e2a59086a03a8fa5ec4498733aa05228b93ab7d97d6c5eac4b0195fc",
@@ -150,19 +150,19 @@
     "resources/AppIcon-foreground.png": "ccded99bd83402583f9a416ec37fbc567a1e35ee64a01292fc91cf57659a8c3c",
     "resources/AppIcon-source.png": "ef3bb78a5408438f4bd7bbc03fb8f8cef07dbe0e010d09faa267f91d7dbe8059",
     "resources/AppIcon.svg": "355fcc4e47897c1e37de35e6789f4604e1f6eb75a52989d6d7f3730c85f0f243",
-    "scripts/build-unsigned-ipa.sh": "03751407e61a277cc45ff25f2455ee8ff2bc111565ababfff70768377c6930c6",
+    "scripts/build-unsigned-ipa.sh": "bfa1004344f2c7155684d68fc7ea3fb6e51c76793b365b5130bdbb99a92f9332",
     "scripts/generate_icons.py": "5e8e76d5ff0abe7d246448503272247b9f060ba9de5a9d510e6265140ef2ea19",
     "scripts/generate_project.py": "7baef50eac3ea7ef0e779995cd6c679104bd86eccddcdaa6c118ffe449b65ef3",
     "scripts/inspect_icon_catalog.py": "628f5651a0c8d3bbedc0b74833070c3db08198f6b604cd3cf4b39d65c4d60a3b",
     "scripts/inspect_ipa.py": "ecc9abee052009897f5acc754f109c946f11422141cd8ad92aa08dd8891546c0",
     "scripts/prepare-audio-codecs.sh": "43ddc6565a23a65d3d672b2357429b9e1768828780faf39e8bfc600586190b45",
     "scripts/render_icon_previews.py": "8be5e046c3b215ffc92bf9eedab0c2b745b3f9c5f5aa3bc8a56f7bd3572234d3",
-    "scripts/source_manifest.py": "66615259d1e0de4b8085168b9b963f2fa37a64a3a3e44209b0ec3f2773b2c0e3",
+    "scripts/source_manifest.py": "1bb77c223a7f062f18eebecd3849a49ee3052deee4a20a05029a03bcc6b2d40d",
     "scripts/test-browser-runtime.sh": "f806bb3178f70bbffec4632128880444e5dd43b1fa9c973b17f9bae0aec7ab94",
     "scripts/validate_project.py": "4edf5c17a2c32ca1a399603361cdcbad8a0460c2a3a62b5077ce1fc5c1e11bb2",
     "scripts/verify.sh": "1a7fe0937ae144dcc33a2db4ee682c05c89904cdcccaf6294b3a33091aa611a3",
     "scripts/verify_photos_permission.py": "ac7b2dccd11b97c40039bf7a505bdab00b4331bc2912c68cb6ff2f56b7c19fb9",
-    "scripts/write_build_record.py": "b6251055d5d42ebe9b0d482e3637586ae8893a11087c82623df996549d42f1f3"
+    "scripts/write_build_record.py": "adf962e890920691e9c89ba00309027cc04a7bc968befe357952af8bb4dfa3e2"
   },
-  "sourceTreeSHA256": "da886605ac959b4b34bcbedf657ceeb6c53bc70cd455bb2dac1565acb35f9da0"
+  "sourceTreeSHA256": "b60a181567d913bde135a2f5a3736aa8a1d45626e1602c7f8cd16323b49c7b5c"
 }

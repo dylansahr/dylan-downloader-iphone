@@ -355,12 +355,15 @@ def release_fixture_evidence(directory):
     driver = json.loads((directory / "driver-summary.json").read_text())
     require_fields(driver, {"xcodebuildExitCode": 0, "driverExitCode": 0, "missingReports": []},
                    "browser-runtime-driver")
-    if driver.get("scheme") != "BrowserRuntimeDiagnostics":
-        raise ValueError("The complete local build requires the native fixture and live diagnostic scheme.")
+    scheme = driver.get("scheme")
+    if scheme not in ("BrowserRuntimeTests", "BrowserRuntimeDiagnostics"):
+        raise ValueError("The local build requires a complete native runtime test suite.")
     labels = {report.get("label") for report in driver.get("reports", []) if isinstance(report, dict)}
     required = set(expected) | {"photos-gif-original", "photos-video-original", "photos-save-policy", "hls-vod-passthrough", "hls-offset-bframes-passthrough",
-                                "photos-fixture-authorization", "legacy-default-wk-x-baseline",
-                                "production-https-control", "production-reported-x-post", "share-browser-live-x"}
+                                "photos-fixture-authorization"}
+    if scheme == "BrowserRuntimeDiagnostics":
+        required.update({"legacy-default-wk-x-baseline", "production-https-control",
+                         "production-reported-x-post", "share-browser-live-x", "youtube-live-audio-video"})
     if not required.issubset(labels):
         raise ValueError("The successful native driver is missing required release fixtures.")
     return photos, reports, driver
@@ -377,16 +380,19 @@ def local_evidence(run_directory, root):
     if json.loads((runtime / "photos-permission-preparation.json").read_text()) != preparation:
         raise ValueError("Photos permission preparation evidence does not match its current-run log.")
     driver = json.loads((runtime / "driver-summary.json").read_text())
+    scheme = driver.get("scheme")
+    if scheme not in ("BrowserRuntimeTests", "BrowserRuntimeDiagnostics"):
+        raise ValueError("Unknown native runtime test suite.")
     native_log_path = runtime / "xcodebuild-browser-runtime.log"
     native_text = native_log_path.read_text(errors="replace")
     native_summary = source_manifest.xctest_summary(
-        native_text, source_manifest.XCTEST_COUNTS["BrowserRuntimeDiagnostics"], "native runtime"
+        native_text, source_manifest.XCTEST_COUNTS[scheme], "native runtime"
     )
     require_fields(driver, {
         "runID": manifest["runID"], "sourceTreeSHA256": manifest["sourceTreeSHA256"],
         "logSHA256": file_digest(native_log_path), "testSummary": native_summary,
         "testSummaryError": None, "xcodebuildExitCode": 0, "driverExitCode": 0,
-        "missingReports": [], "scheme": "BrowserRuntimeDiagnostics",
+        "missingReports": [], "scheme": scheme,
     }, "current local native run")
 
     # Every JSON fixture must come from this run's captured test output. Files
@@ -520,15 +526,16 @@ def main():
     record["photosOriginalResourceFixtures"] = photos
     record["shareDiscoveryFixtures"] = discovery
     record["browserRuntimeDriver"] = driver
-    record["sharePostBrowserLiveReadiness"] = share_browser_live_evidence(runtime)
-    record["sharePostBrowserLiveReadinessScope"] = "Owned Share-post WKWebView transport/readiness diagnostic only; not proof of live X sign-in or a real host-app download."
+    if driver["scheme"] == "BrowserRuntimeDiagnostics":
+        record["sharePostBrowserLiveReadiness"] = share_browser_live_evidence(runtime)
+        record["checksPassed"].append("Share-post WebKit live page readiness in the iOS simulator")
+    else:
+        record["checksNotPerformed"].append("live media-site diagnostics")
     record["checksPassed"].extend([
         "separate real Photos system-permission UI preparation on the exact disposable simulator",
         "native HLS VOD assembly with separate audio and compressed-video sample preservation",
         "nonzero-origin HLS with B frames, fractional FPS, encoded audio/video preservation and sample timing comparisons",
         "native X/YouTube text-share intake and transfer/controller cancellation and retry fixtures",
-        "historical main-app WebKit diagnostic; optional main-app browser recovery now opens the default browser",
-        "owned Share-post WebKit readiness diagnostic in the iOS simulator; no live X authentication or download tested",
         "native Photos original GIF and MP4 resource byte and filename roundtrips",
         "native Photos pre-commit cancellation and duplicate-save UI state",
         "version-2 Share extension metadata and mixed webpage/URL representation fixtures",

@@ -14,7 +14,7 @@ The manually started GitHub Actions workflow selects an installed Xcode/runtime 
 
 ## Gate and outputs
 
-The wrapper first verifies every copied native input against `native-copy-manifest.json`. The native script freezes a fresh source manifest, renders icon previews, runs portable tests, compiles simulator and unsigned device app and extension targets, then runs browser, transfer, Photos, and audio and video conversion fixtures. The run includes existing live X diagnostics and records Photos permission preparation separately.
+The wrapper first verifies every copied native input against `native-copy-manifest.json`. The native script freezes a fresh source manifest, renders icon previews, runs portable tests, compiles simulator and unsigned device app and extension targets, then runs browser, transfer, Photos, and audio and video conversion fixtures. Photos permission preparation has its own report.
 
 All required tests must execute with no failures or skips. Native report fields, source hashes, current-run logs, embedded extension identities, compiled icons and arm64 IPA structure are checked. A failed stage emits diagnostics and does not stage a release IPA. Fresh run directories prevent stale reports from satisfying a new build.
 
