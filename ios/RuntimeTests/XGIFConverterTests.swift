@@ -58,6 +58,101 @@ final class XGIFConverterTests: XCTestCase {
             "reusedAcrossEncodingPairs": true])
     }
 
+    func testGIFFitsDecodedPixelsToTheMovieDisplaySize() async throws {
+        // Synthetic H.264 with a 768 × 720 raster, a 257:256 pixel aspect
+        // ratio, and 771 × 720 display dimensions in the track header.
+        let original = try XCTUnwrap(Data(base64Encoded: """
+        AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAM/bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAAfQAAQAAAQAAAAAA
+        AAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAmp0cmFr
+        AAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAAfQAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAA
+        AABAAAAAAwMAAALQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAH0AAAAAAABAAAAAAHibWRpYQAAACBtZGhkAAAAAAAAAAAAAAAA
+        AAAwAAAAGABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABjW1pbmYAAAAUdm1oZAAAAAEA
+        AAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAU1zdGJsAAAAvXN0c2QAAAAAAAAAAQAAAK1hdmMxAAAA
+        AAAAAAEAAAAAAAAAAAAAAAAAAAAAAwAC0ABIAAAASAAAAAAAAAABFUxhdmM2MS4xOS4xMDEgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAA
+        M2F2Y0MBQsAf/+EAHGdCwB/aAwBbv/AQEBABAAADAAEAAAMAGI8YMqABAARozgZyAAAAEHBhc3AAAAEBAAABAAAAABRidHJ0AAAAAAAA
+        knAAAAAAAAAAGHN0dHMAAAAAAAAAAQAAAAYAAAQAAAAAFHN0c3MAAAAAAAAAAQAAAAEAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAYAAAAB
+        AAAALHN0c3oAAAAAAAAAAAAAAAYAAAjLAAAADAAAACwAAAAMAAAADAAAAAwAAAAUc3RjbwAAAAAAAAABAAADbwAAAGF1ZHRhAAAAWW1l
+        dGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALGlsc3QAAAAkqXRvbwAAABxkYXRhAAAAAQAAAABMYXZmNjEu
+        Ny4xMDMAAAAIZnJlZQAACS9tZGF0AAACVAYF//9Q3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0g
+        SC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRt
+        bCAtIG9wdGlvbnM6IGNhYmFjPTAgcmVmPTEgZGVibG9jaz0wOjA6MCBhbmFseXNlPTA6MCBtZT1kaWEgc3VibWU9MCBwc3k9MSBwc3lf
+        cmQ9MS4wMDowLjAwIG1peGVkX3JlZj0wIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MCA4eDhkY3Q9MCBjcW09MCBkZWFk
+        em9uZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0wIHRocmVhZHM9MSBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNl
+        ZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBi
+        ZnJhbWVzPTAgd2VpZ2h0cD0wIGtleWludD0yNTAga2V5aW50X21pbj0xMiBzY2VuZWN1dD0wIGludHJhX3JlZnJlc2g9MCByYz1jcmYg
+        bWJ0cmVlPTAgY3JmPTMyLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MACAAAAG
+        b2WIhDoRigAF44McAAQDZNycnJycnJycnJycnJycnJycnJycnJycnJycnJycnJycnJycnJycnJycnJycnJydbrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+        rrrrrrrrrrrrwAAAAAhBmiAygAQ4wAAAAChBmkA2uAgP///////////////////////////////////////4AIQIAAAACEGaYDaABDjA
+        AAAACEGagDaABDjAAAAACEGaoDaABDjA
+        """, options: .ignoreUnknownCharacters))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("Non-square pixels.mp4")
+        try original.write(to: source)
+
+        let resized = OSAllocatedUnfairLock(initialState: false)
+        let plain = try await XGIFConverter.convert(source, into: directory, diagnostic: { update in
+            if case .step("Adjusting decoded 768 × 720 pixels to 771 × 720 display") = update {
+                resized.withLock { $0 = true }
+            }
+        })
+        XCTAssertTrue(resized.withLock { $0 })
+
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        let canvas = try XCTUnwrap(CGContext(data: nil, width: 791, height: 740, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: colorSpace, bitmapInfo: bitmapInfo))
+        canvas.clear(CGRect(x: 0, y: 0, width: 791, height: 740))
+        let decoration = XGIFConverter.Decoration(overlay: try XCTUnwrap(canvas.makeImage()),
+            mediaRect: CGRect(x: 10, y: 10, width: 771, height: 720), fileName: "Non-square pixels with details")
+        let decorated = try await XGIFConverter.convert(source, into: directory, decoration: decoration)
+
+        for (result, width, height, edge) in [(plain, 771, 720, 770), (decorated, 791, 740, 780)] {
+            XCTAssertEqual(result.width, width)
+            XCTAssertEqual(result.height, height)
+            XCTAssertEqual(result.frames, 6)
+            let gif = try XCTUnwrap(CGImageSourceCreateWithURL(result.fileURL as CFURL, nil))
+            XCTAssertEqual(CGImageSourceGetCount(gif), 6)
+            let firstFrame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(gif, 0, nil))
+            XCTAssertEqual(firstFrame.width, width)
+            XCTAssertEqual(firstFrame.height, height)
+            let lastColumn = try XCTUnwrap(firstFrame.cropping(to: CGRect(x: edge, y: 360, width: 1, height: 1)))
+            var bytes = [UInt8](repeating: 0, count: 4)
+            try bytes.withUnsafeMutableBytes { pointer in
+                let sample = try XCTUnwrap(CGContext(data: pointer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                    bytesPerRow: 4, space: colorSpace, bitmapInfo: bitmapInfo))
+                sample.draw(lastColumn, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+            XCTAssertGreaterThan(bytes[1], 100, "The video should fill the display width through the last column.")
+            XCTAssertEqual(bytes[3], 255)
+        }
+        XCTAssertEqual(try Data(contentsOf: source), original)
+        report("x-gif-display-size", ["codedWidth": 768, "displayWidth": 771, "height": 720,
+            "frames": 6, "displayAdjustmentReported": true, "rightEdgeFilled": true,
+            "postDetailsVerified": true, "originalBytesPreserved": true])
+    }
+
     func testLongMovieAndSixtyFPSKeepAllFramesAndCumulativeGIFTiming() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

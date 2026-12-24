@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "nativeVersion": "0.1.81",
-  "nativeBuild": "81",
+  "nativeVersion": "0.1.82",
+  "nativeBuild": "82",
   "copiedFileCount": 146,
   "excludedNames": [
     ".DS_Store",
@@ -15,14 +15,14 @@
     "dist",
     "node_modules"
   ],
-  "provenance": "Kimiko 0.1.81 adds multi-video GIF conversion, overlaps Share transfers with saving, and improves diagnostics.",
+  "provenance": "Kimiko 0.1.82 preserves the video display size when decoded pixels have different dimensions.",
   "filesSHA256": {
     ".gitignore": "e0335ad8511c6d36bf78c6641f07aa861a6043dcde2ba140988645fb895bbc34",
     "AudioCodecs/KimikoAudioCodecs.c": "ebf08aea89a6cd40c9cb3bdef428aa1be77dc7c5b23439843810388c0aa45f69",
     "AudioCodecs/KimikoAudioCodecs.h": "70ba0e17c988b3c45f36b5c80ad0a863e063a26159bb2b0e9282302d9f9fc101",
     "AudioCodecs/NOTICE.txt": "a759b69d447b09f5b497e2634c17c63c32a62ca0b38f0a95d2a497d68a047b69",
     "BUILDING.md": "05a6c90c9a595b2f610a67a6daac04771a86d3c04a4f2132c03d7aad9c06d290",
-    "DylanDownloader.xcodeproj/project.pbxproj": "70a99147eec09cd4dd1168bc94d947eb6a0c604130a6f24ce4b4ea81241ce980",
+    "DylanDownloader.xcodeproj/project.pbxproj": "372ba17eea29124710ada8b68345ac6c3daaed3c961fa51f633afd3015d9e0e7",
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/BrowserRuntimeDiagnostics.xcscheme": "f89b0088aeaab439b1a2a2dc67fe69adef288672556bf436cde6da2d7a2ffe93",
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/BrowserRuntimeTests.xcscheme": "e4d73000e2a59086a03a8fa5ec4498733aa05228b93ab7d97d6c5eac4b0195fc",
     "DylanDownloader.xcodeproj/xcshareddata/xcschemes/DylanDownloader.xcscheme": "f1d071cb79b49ff0ad276824cc99d3fcff3610e56ed608c1b1a587d7ee15ba69",
@@ -76,7 +76,7 @@
     "DylanDownloader/Core/UgoiraGIFConverter.swift": "6bcb1166cbc84d146224e3e40c4b52645cca3c884069cf143e63c5f5a86cc902",
     "DylanDownloader/Core/UgoiraZIPArchive.swift": "d6ac96f8830208cd5a08b4584b9237351814d5c73ef6317129531b3fc8fd77cd",
     "DylanDownloader/Core/VideoMetadata.swift": "fc19fac7c35cd3c15eb968681dafb95e003060b96b1dfecd4f3b9db7698838a0",
-    "DylanDownloader/Core/XGIFConverter.swift": "f67bcc1859cf224973802182c8631a439b75d869d6cf90bcd0b05a8a417725c0",
+    "DylanDownloader/Core/XGIFConverter.swift": "310c1aaa08a5f9f1ce66a4bd61bfa5e27ea8591cb883106d973df47a785ed22e",
     "DylanDownloader/Core/XPostDiscovery.swift": "8620e21862adcb2a5f6f763e563f468ea33c388bc85e65bb3ad9d48aa6f05ada",
     "DylanDownloader/Core/XPostExport.swift": "4dcc45ff0b153b745a3d65e760d2f0253da7e6f19324f943e712760d92bb8aa9",
     "DylanDownloader/Core/YouTubeDiscovery.swift": "56e828e505347feeebc8485e2900794c80c170732a97033a8a5cc75f5b876e0d",
@@ -102,7 +102,7 @@
     "DylanDownloaderSafari/SharePostBrowserViewController.swift": "e7dd309408faf770c92712a130188c9e5af2b530b9cb49f4a8583c4e6ac9efd6",
     "KimikoCapture/Info.plist": "33717eee27c433d261d7ebe89f3f4361f6d21c3ead968a5eef8eddfc235cea49",
     "KimikoCapture/Resources/KimikoCapture.js": "1c927f6987d96841ae483eba542291d3544d348f4c287f0f3279273593017eb9",
-    "KimikoCapture/Resources/manifest.json": "b581c67fef1f50b6b67fb191922b6fa3becf941085fec3e38b492ebcfea3d366",
+    "KimikoCapture/Resources/manifest.json": "60f79a6757d78977bb7c1c9eccb0d9baf5811c17da64b645cd8ac26e80e7a8c1",
     "KimikoCapture/Resources/popup.html": "793e3dbc47afb4360a94b30071bca91660bdacc7563d6aee8a91d53acae1b6ee",
     "KimikoCapture/SafariWebExtensionHandler.swift": "c430a5fce8177fcf0283d8f40b38679a7a385981386419f7aa3d5d818428c45b",
     "LICENSE": "82e8ea98b1ef0c1a98acb21302952dfd0d18a0c7a1bd21d95c20c01565eed9a4",
@@ -126,7 +126,7 @@
     "RuntimeTests/ShareRequestEndingContext.swift": "93999ae3d21ba23b0017e1d0c060aa08d7e807a060743c2d3e400ea675671b51",
     "RuntimeTests/ShareTransferRecoveryTests.swift": "a1c395a2d19348e3405843b1e942b1b70352b6201b7fd92c0ce021c49720d33b",
     "RuntimeTests/UgoiraGIFConverterTests.swift": "1b1845fb0422a2b6ccfedc56c29d4eec9f74727aa63d4a8ef11cbca142bfd95a",
-    "RuntimeTests/XGIFConverterTests.swift": "1bb51b23263bb60dbb0625e159a8cbcabc812bb1ceabfe4175f87367a2a3c730",
+    "RuntimeTests/XGIFConverterTests.swift": "ba69e5a2071e896219f2d967032e21c2ed89a2660ea35591370c8822650b1fdb",
     "RuntimeTests/XPageScannerTests.swift": "7fa36b21a7680059fc563a852adf6a85e814c948aa705c6dc9aba299a30788b1",
     "SOURCE-SHA256SUMS.txt": "d089e10d5d6b65e547012feebd877f17ae8e441869011cb7d3f8ac3dcd1468ba",
     "Tests/ArtworkPostDiscoveryTests.swift": "0c2be2b344f43cb75199db584f754ba6b3cb8c6e76ac512acd36b41983599dfe",
@@ -152,17 +152,17 @@
     "resources/AppIcon.svg": "355fcc4e47897c1e37de35e6789f4604e1f6eb75a52989d6d7f3730c85f0f243",
     "scripts/build-unsigned-ipa.sh": "03751407e61a277cc45ff25f2455ee8ff2bc111565ababfff70768377c6930c6",
     "scripts/generate_icons.py": "5e8e76d5ff0abe7d246448503272247b9f060ba9de5a9d510e6265140ef2ea19",
-    "scripts/generate_project.py": "97fa4e4e334592f3dced13466e837947c497acb250cb6faa78079aee2c78be0f",
+    "scripts/generate_project.py": "7baef50eac3ea7ef0e779995cd6c679104bd86eccddcdaa6c118ffe449b65ef3",
     "scripts/inspect_icon_catalog.py": "628f5651a0c8d3bbedc0b74833070c3db08198f6b604cd3cf4b39d65c4d60a3b",
     "scripts/inspect_ipa.py": "ecc9abee052009897f5acc754f109c946f11422141cd8ad92aa08dd8891546c0",
     "scripts/prepare-audio-codecs.sh": "43ddc6565a23a65d3d672b2357429b9e1768828780faf39e8bfc600586190b45",
     "scripts/render_icon_previews.py": "8be5e046c3b215ffc92bf9eedab0c2b745b3f9c5f5aa3bc8a56f7bd3572234d3",
     "scripts/source_manifest.py": "66615259d1e0de4b8085168b9b963f2fa37a64a3a3e44209b0ec3f2773b2c0e3",
-    "scripts/test-browser-runtime.sh": "37e5c6159783d931723d046ad38749fd7b9a6be71d1c650e60ce4473b019d6a6",
+    "scripts/test-browser-runtime.sh": "f806bb3178f70bbffec4632128880444e5dd43b1fa9c973b17f9bae0aec7ab94",
     "scripts/validate_project.py": "4edf5c17a2c32ca1a399603361cdcbad8a0460c2a3a62b5077ce1fc5c1e11bb2",
     "scripts/verify.sh": "1a7fe0937ae144dcc33a2db4ee682c05c89904cdcccaf6294b3a33091aa611a3",
     "scripts/verify_photos_permission.py": "ac7b2dccd11b97c40039bf7a505bdab00b4331bc2912c68cb6ff2f56b7c19fb9",
-    "scripts/write_build_record.py": "fe348dc8743af4d2d86e44146dc3bd6419d87654856f33f83cd6195d8397b7d0"
+    "scripts/write_build_record.py": "b6251055d5d42ebe9b0d482e3637586ae8893a11087c82623df996549d42f1f3"
   },
-  "sourceTreeSHA256": "5b45c2b09694244ab682748dfcc1621f488be7c8b487e80de8fce1316a90efe5"
+  "sourceTreeSHA256": "da886605ac959b4b34bcbedf657ceeb6c53bc70cd455bb2dac1565acb35f9da0"
 }
