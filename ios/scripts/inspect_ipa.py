@@ -129,6 +129,11 @@ def validate(path):
         require(info.get("CFBundleName") == "Kimiko's Downloader" and info.get("CFBundleDisplayName") == "Kimiko's  Downloader", "The installed app name must include its space")
         require(info.get("UIFileSharingEnabled") is False and info.get("LSSupportsOpeningDocumentsInPlace") is False,
                 "Photos-only Dylan must not expose an app Documents folder in Files")
+        bundle_identifier = info["CFBundleIdentifier"]
+        require(info.get("UIBackgroundModes") == ["processing"] and
+                info.get("BGTaskSchedulerPermittedIdentifiers") == [
+                    bundle_identifier + ".finish-downloads", bundle_identifier + ".*"
+                ], "The packaged app must declare its Photos processing task")
         extension_info = validate_bundle(archive, EXTENSION_PREFIX, "app.dylan.downloader.safari-action", "DylanDownloaderSafari", "XPC!")
         validate_ad_hoc_signature(archive.read(EXTENSION_PREFIX + "DylanDownloaderSafari"), SHARE_GROUP)
         codecs = CODEC_PREFIX

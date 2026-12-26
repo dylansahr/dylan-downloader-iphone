@@ -20,14 +20,17 @@ enum XPostExport {
     }
 
     static func render(_ source: URL, candidate: MediaCandidate, into directory: URL? = nil,
+                       inShareExtension: Bool = false,
                        progress: (@Sendable (Double) async -> Void)? = nil,
                        diagnostic: @Sendable (String) async -> Void = { _ in }) async throws -> URL {
         let (details, avatar, preview) = try await loadDetails(for: candidate, diagnostic: diagnostic)
         return try await render(source, asPhoto: candidate.kind == .image, details: details, into: directory,
-                                avatar: avatar, quotedPreview: preview, progress: progress, diagnostic: diagnostic)
+                                avatar: avatar, quotedPreview: preview, inShareExtension: inShareExtension,
+                                progress: progress, diagnostic: diagnostic)
     }
 
     static func renderOutput(_ source: URL, candidate: MediaCandidate, into directory: URL, asGIF: Bool,
+                             inShareExtension: Bool = false,
                              savePairedVideo: (@MainActor (URL) async throws -> Void)? = nil,
                              videoProgress: (@Sendable (Double) async -> Void)? = nil,
                              diagnostic: @escaping @Sendable (DownloadDiagnostics.Update) -> Void) async throws -> URL {
@@ -35,7 +38,8 @@ enum XPostExport {
         if asGIF, savePairedVideo == nil {
             return try await renderGIF(source, candidate: candidate, into: directory, diagnostic: diagnostic, progress: gifProgress).fileURL
         }
-        let card = try await render(source, candidate: candidate, into: directory, progress: videoProgress) {
+        let card = try await render(source, candidate: candidate, into: directory,
+                                    inShareExtension: inShareExtension, progress: videoProgress) {
             diagnostic(.step($0))
         }
         guard let savePairedVideo else { return card }
@@ -70,7 +74,8 @@ enum XPostExport {
     }
 
     static func render(_ source: URL, asPhoto: Bool, details: XPostDetails, into destination: URL? = nil, avatar: CGImage? = nil,
-                       quotedPreview: CGImage? = nil, progress: (@Sendable (Double) async -> Void)? = nil,
+                       quotedPreview: CGImage? = nil, inShareExtension: Bool = false,
+                       progress: (@Sendable (Double) async -> Void)? = nil,
                        diagnostic: @Sendable (String) async -> Void = { _ in }) async throws -> URL {
         guard source.isFileURL else { throw Failure.encode }
         try Task.checkCancellation()
@@ -89,7 +94,8 @@ enum XPostExport {
                 try png.write(to: output, options: .atomic)
             } else {
                 try await renderVideo(source, details: details, avatar: avatar, quotedPreview: quotedPreview,
-                                      to: output, progress: progress, diagnostic: diagnostic)
+                                      to: output, inShareExtension: inShareExtension,
+                                      progress: progress, diagnostic: diagnostic)
             }
             try Task.checkCancellation()
             return output
@@ -136,6 +142,7 @@ enum XPostExport {
 
     private static func renderVideo(_ source: URL, details: XPostDetails, avatar: CGImage?,
                                     quotedPreview: CGImage?, to output: URL,
+                                    inShareExtension: Bool,
                                     progress: (@Sendable (Double) async -> Void)?,
                                     diagnostic: @Sendable (String) async -> Void) async throws {
         await diagnostic("Preparing a snapshot of the post card")
@@ -148,16 +155,20 @@ enum XPostExport {
         // UIKit measures from the top of the card and Core Image measures from the bottom.
         let media = CGRect(x: card.mediaRect.minX, y: canvas.maxY - card.mediaRect.maxY,
                            width: card.mediaRect.width, height: card.mediaRect.height)
-        let context = CIContext(options: [.cacheIntermediates: false])
+        var contextOptions: [CIContextOption: Any] = [.cacheIntermediates: false]
+        if inShareExtension { contextOptions[.memoryTarget] = 32 }
+        let context = CIContext(options: contextOptions)
         let composition = try await AVMutableVideoComposition.videoComposition(with: asset, applyingCIFiltersWithHandler: { request in
-            let frame = request.sourceImage
-            let bounds = frame.extent
-            let scale = min(media.width / bounds.width, media.height / bounds.height)
-            let placement = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
-                                               tx: media.midX - bounds.midX * scale,
-                                               ty: media.midY - bounds.midY * scale)
-            let image = frame.transformed(by: placement).composited(over: snapshot).cropped(to: canvas)
-            request.finish(with: image, context: context)
+            autoreleasepool {
+                let frame = request.sourceImage
+                let bounds = frame.extent
+                let scale = min(media.width / bounds.width, media.height / bounds.height)
+                let placement = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                                   tx: media.midX - bounds.midX * scale,
+                                                   ty: media.midY - bounds.midY * scale)
+                let image = frame.transformed(by: placement).composited(over: snapshot).cropped(to: canvas)
+                request.finish(with: image, context: context)
+            }
         })
         composition.renderSize = renderSize
         let nominalRate = try await video.track.load(.nominalFrameRate)

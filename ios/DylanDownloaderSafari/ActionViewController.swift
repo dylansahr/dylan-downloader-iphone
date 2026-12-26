@@ -14,6 +14,7 @@ import Photos
 final class ActionViewController: UIViewController, UIAdaptivePresentationControllerDelegate, UIScrollViewDelegate {
     private enum Stage: Equatable { case loading, browsing, choices, downloading, ready, convertingGIF, renderingPost, savingPhotos, savedPhotos, empty, failed }
     private var stage: Stage = .loading
+    private var memoryWarningsInStage = 0
     private var result: PageMediaResult?
     private var selectedAssetIndices: Set<Int> = []
     private var selectedIndex: Int?
@@ -83,6 +84,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     var fixturePostLinkInbox: ShareDownloadInbox?
     var fixtureQueueBackground: (([MediaCandidate], ShareDownloadInbox.Output) throws -> Void)?
     var fixtureSizeLookup: (@MainActor (MediaCandidate) async -> Int64?)?
+    var fixtureRecordMemoryWarning: ((String) -> Void)?
 
     private func fixtureBytes(for candidate: MediaCandidate) async -> Int64? {
         await fixtureSizeLookup?(candidate)
@@ -160,7 +162,28 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
-        DiagnosticsJournal.record(.system, "The Share extension received a memory warning", shareRequest: shareRequest)
+        guard !hasFinished else { return }
+        memoryWarningsInStage += 1
+        if memoryWarningsInStage == 1 {
+            recordMemoryWarning("The Share extension received a memory warning during \(stage)")
+        }
+    }
+
+    private func summarizeMemoryWarnings() {
+        if memoryWarningsInStage > 1 {
+            recordMemoryWarning("Repeated Share memory warnings during \(stage) · \(memoryWarningsInStage) total")
+        }
+        memoryWarningsInStage = 0
+    }
+
+    private func recordMemoryWarning(_ message: String) {
+        #if DYLAN_SHARE_RUNTIME_TESTS
+        if let record = fixtureRecordMemoryWarning {
+            record(message)
+            return
+        }
+        #endif
+        DiagnosticsJournal.record(.system, message, operation: timeline.id, shareRequest: shareRequest)
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -881,6 +904,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     }
 
     private func show(_ stage: Stage, message: String, error: String? = nil) {
+        if self.stage != stage { summarizeMemoryWarnings() }
         self.stage = stage
         detailMessage = message
         diagnosticError = error
@@ -1578,6 +1602,10 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
             defer { try? FileManager.default.removeItem(at: work) }
             do {
                 try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+                if candidate.kind == .video {
+                    await MediaPreviewLoader.shared.discardCachedImages()
+                    try Task.checkCancellation()
+                }
                 let saveVideo: (@MainActor (URL) async throws -> Void)?
                 if format.savesVideoWithGIF && !self.pairedVideoSaved {
                     saveVideo = { video in
@@ -1600,7 +1628,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
                     }
                 }
                 let output = try await XPostExport.renderOutput(file.url, candidate: candidate, into: work, asGIF: format.includesGIF,
-                    savePairedVideo: saveVideo, videoProgress: { [weak self] fraction in
+                    inShareExtension: true, savePairedVideo: saveVideo, videoProgress: { [weak self] fraction in
                         await MainActor.run { [weak self] in
                             guard let self, self.stage == .renderingPost else { return }
                             self.progressView.progress = Float(fraction)
@@ -1732,6 +1760,7 @@ final class ActionViewController: UIViewController, UIAdaptivePresentationContro
     private func finishExtension() {
         sizeTask?.cancel()
         guard !hasFinished else { return }
+        summarizeMemoryWarnings()
         hasFinished = true
         timeline.record("Finishing the Share request")
         previewTask?.cancel()

@@ -7,8 +7,31 @@ import Photos
 struct ShareDownloadInbox {
     static let groupIdentifier = "group.app.dylan.downloader.share-downloads"
     static let sessionPrefix = "com.dylan.downloader.share-downloads.v1."
-    static let processingIdentifier = "app.dylan.downloader.finish-downloads"
+    private static let originalProcessingIdentifier = "app.dylan.downloader.finish-downloads"
     private static let maximumBatches = 24
+    @MainActor private static var processingDenied = false
+
+    static var processingIdentifier: String? {
+        let bundle = Bundle.main
+        let containingApp: Bundle
+        if bundle.bundleURL.pathExtension == "appex" {
+            let application = bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            guard application.pathExtension == "app", let parent = Bundle(url: application) else { return nil }
+            containingApp = parent
+        } else {
+            containingApp = bundle
+        }
+        let permitted = containingApp.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
+        return processingIdentifier(bundleIdentifier: containingApp.bundleIdentifier, permitted: permitted)
+    }
+
+    static func processingIdentifier(bundleIdentifier: String?, permitted: [String]) -> String? {
+        if let current = bundleIdentifier.map({ $0 + ".finish-downloads" }), permitted.contains(current) {
+            return current
+        }
+        // Some installers preserve the original explicit identifier.
+        return permitted.contains(originalProcessingIdentifier) ? originalProcessingIdentifier : nil
+    }
 
     typealias Output = MediaSaveFormat
 
@@ -149,12 +172,25 @@ struct ShareDownloadInbox {
         }
     }
 
+    @MainActor
     static func scheduleProcessing(earliest: Date? = nil) {
+        guard !processingDenied else { return }
+        guard let processingIdentifier else {
+            processingDenied = true
+            DiagnosticsJournal.record(.system, "No Photos processing task is declared in the installed app")
+            return
+        }
         let request = BGProcessingTaskRequest(identifier: processingIdentifier)
         request.earliestBeginDate = earliest
         do { try BGTaskScheduler.shared.submit(request) }
         catch {
-            DiagnosticsJournal.record(.system, "Could not schedule background processing · " + DownloadDiagnostics.errorCode(error))
+            let code = DownloadDiagnostics.errorCode(error)
+            if let failure = error as? BGTaskScheduler.Error, failure.code == .notPermitted {
+                processingDenied = true
+                DiagnosticsJournal.record(.system, "iOS denied background Photos processing · \(code). Pending saves resume when Kimiko opens.")
+            } else {
+                DiagnosticsJournal.record(.system, "Could not schedule background Photos processing · " + code)
+            }
         }
     }
 

@@ -10,6 +10,81 @@ import UniformTypeIdentifiers
 /// this does not claim that iOS's physical Share-sheet visibility was tested.
 final class ShareTransferRecoveryTests: XCTestCase {
     @MainActor
+    func testBackgroundWakeWaitsForShareToReleaseTheFinishedFile() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inbox = try ShareDownloadInbox(group: "fixture", container: directory)
+        let batchID = UUID()
+        let batch = try ShareDownloadInbox.Batch(id: batchID, directory: inbox.directory.appendingPathComponent(batchID.uuidString))
+        var owner = batch.claimSession()
+        XCTAssertNotNil(owner)
+        let candidate = MediaCandidate(url: URL(string: "https://media.example.com/handoff.gif")!,
+                                       title: "Finished GIF", kind: .image)
+        var item = DownloadItem(candidate: candidate, status: .completed)
+        item.filename = "handoff.gif"
+        item.autoSaveToPhotos = true
+        item.downloadedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let folder = batch.disk.jobDirectory(item.id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try ShareTransferFixture.gif.write(to: folder.appendingPathComponent("handoff.gif"))
+        try batch.disk.save([item])
+
+        let store = DownloadStore.fixtureStore(directory: directory.appendingPathComponent("Private"),
+                                               configuration: .ephemeral, shareInbox: inbox)
+        defer { store.fixtureClose() }
+        store.fixturePhotoContext = (active: false, canAdd: true, processing: false)
+        var imports = 0
+        var completions = 0
+        store.fixtureSavePhoto = { url, date, mayRequestAccess in
+            XCTAssertEqual(completions, 0)
+            XCTAssertFalse(mayRequestAccess)
+            XCTAssertEqual(date, item.downloadedAt)
+            XCTAssertEqual(try Data(contentsOf: url), ShareTransferFixture.gif)
+            imports += 1
+        }
+        store.handleBackgroundEvents(identifier: batch.identifier) { completions += 1 }
+        XCTAssertTrue(store.items.isEmpty)
+        XCTAssertEqual(completions, 0)
+        owner = nil
+        try await waitUntil { completions == 1 }
+        XCTAssertEqual(imports, 1)
+        XCTAssertEqual(store.items.first?.savedToPhotos, true)
+        XCTAssertTrue(inbox.batches().isEmpty)
+        report("share-background-wake-handoff", ["waitedForShareOwner": true,
+            "savedDuringBackgroundWake": true, "completedOnce": true, "originalBytesPreserved": true])
+    }
+
+    func testPhotosProcessingIdentifierMatchesTheInstalledDeclaration() {
+        let original = "app.dylan.downloader.finish-downloads"
+        let signedBundle = "app.dylan.downloader.fixture"
+        let signed = signedBundle + ".finish-downloads"
+        XCTAssertEqual(ShareDownloadInbox.processingIdentifier(bundleIdentifier: signedBundle, permitted: [signed, original]), signed)
+        XCTAssertEqual(ShareDownloadInbox.processingIdentifier(bundleIdentifier: signedBundle, permitted: [original]), original)
+        XCTAssertNil(ShareDownloadInbox.processingIdentifier(bundleIdentifier: signedBundle, permitted: [signedBundle + ".*"]))
+        report("share-background-processing-identifier", ["prefersInstalledBundleDeclaration": true,
+            "acceptsExplicitOriginalDeclaration": true, "requiresExplicitProcessingIdentifier": true])
+    }
+
+    @MainActor
+    func testShareSummarizesRepeatedMemoryWarningsBeforeClosing() async throws {
+        let controller = ActionViewController()
+        let ending = ShareRequestEndingContext()
+        controller.fixtureSharedItems = []
+        controller.fixtureEndingContext = ending
+        var entries = [String]()
+        controller.fixtureRecordMemoryWarning = { entries.append($0) }
+        controller.loadViewIfNeeded()
+        for _ in 0..<200 { controller.didReceiveMemoryWarning() }
+        XCTAssertEqual(entries, ["The Share extension received a memory warning during loading"])
+        try button("SafariDownloadClose", in: controller.view).sendActions(for: .touchUpInside)
+        XCTAssertEqual(entries, ["The Share extension received a memory warning during loading",
+            "Repeated Share memory warnings during loading · 200 total"])
+        XCTAssertEqual(ending.completions, 1)
+        report("share-memory-warning-burst", ["receivedWarnings": 200,
+            "recordsWritten": 2, "firstWarningRecordedImmediately": true, "totalReportedOnClose": true])
+    }
+
+    @MainActor
     func testShareQueuesAnOriginalAndClosesBeforeItFinishes() async throws {
         let response = SharePhotoResponseGate()
         let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { drawing in

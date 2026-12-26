@@ -179,16 +179,47 @@ final class DownloadStore: ObservableObject {
             transfer.receiveEvents(finishDelivery)
             return
         }
-        guard let inbox = shareInbox, let batch = inbox.batch(for: identifier),
-              let transfer = connectShareSession(batch, in: inbox) else {
+        guard let inbox = shareInbox, let batch = inbox.batch(for: identifier) else {
             finishDelivery()
             return
         }
-        transfer.receiveEvents(finishDelivery)
+        if handOffShareDelivery(batch, in: inbox, completion: finishDelivery) { return }
+
+        // iOS can deliver this wake while Share still holds the batch near
+        // the end of a transfer. Keep the wake long enough to import its file.
+        DiagnosticsJournal.record(.activity, "Waiting for the Share extension to hand off the download")
+        Task { @MainActor [weak self] in
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: .seconds(2))
+            while clock.now < deadline {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { break }
+                guard let self else { break }
+                if self.handOffShareDelivery(batch, in: inbox, completion: finishDelivery) { return }
+                if !FileManager.default.fileExists(atPath: batch.directory.path) { break }
+            }
+            finishDelivery()
+        }
     }
 
-    private func connectShareSession(_ batch: ShareDownloadInbox.Batch, in inbox: ShareDownloadInbox) -> ShareBackgroundSession? {
-        guard let ownership = batch.claimSession(), let saved = try? batch.disk.load(),
+    private func handOffShareDelivery(_ batch: ShareDownloadInbox.Batch, in inbox: ShareDownloadInbox,
+                                      completion: @escaping () -> Void) -> Bool {
+        if let existing = shareSessions[batch.identifier] {
+            existing.receiveEvents(completion)
+            return true
+        }
+        var ownership = batch.claimSession()
+        guard ownership != nil else { return false }
+        let transfer = connectShareSession(batch, in: inbox, ownership: ownership)
+        // A finished batch needs to release the lock before Photos import.
+        ownership = nil
+        if let transfer { transfer.receiveEvents(completion) }
+        else { completion() }
+        return true
+    }
+
+    private func connectShareSession(_ batch: ShareDownloadInbox.Batch, in inbox: ShareDownloadInbox,
+                                     ownership: ShareSessionOwnership? = nil) -> ShareBackgroundSession? {
+        guard let ownership = ownership ?? batch.claimSession(), let saved = try? batch.disk.load(),
               saved.contains(where: { $0.status == .queued || $0.status == .downloading }) else { return nil }
         let transfer = ShareBackgroundSession(batch: batch, ownership: ownership, group: inbox.group,
                                               items: saved, configuration: usesSystemDownloads ? nil : streamConfiguration)
@@ -676,7 +707,9 @@ final class DownloadStore: ObservableObject {
     private func completeProcessing(_ task: BGProcessingTask, success: Bool) {
         downloadProcessing = nil
         task.expirationHandler = nil
-        schedulePendingProcessing(earliest: Date().addingTimeInterval(60))
+        if UIApplication.shared.applicationState == .background {
+            schedulePendingProcessing(earliest: Date().addingTimeInterval(60))
+        }
         task.setTaskCompleted(success: success)
     }
 
@@ -704,7 +737,7 @@ final class DownloadStore: ObservableObject {
                   return (item, file)
               }).first else {
             completeBackgroundPhotoEvents()
-            if downloadProcessing == nil && !isActive { schedulePendingProcessing() }
+            if downloadProcessing == nil && UIApplication.shared.applicationState == .background { schedulePendingProcessing() }
             finishProcessingIfIdle()
             return
         }
@@ -720,7 +753,7 @@ final class DownloadStore: ObservableObject {
             }
         }
         guard isActive || hasProcessingTime || hasSessionDeliveryTime || photoBackgroundTime != .invalid else {
-            schedulePendingProcessing()
+            if UIApplication.shared.applicationState == .background { schedulePendingProcessing() }
             return
         }
         savingPhotoID = item.id

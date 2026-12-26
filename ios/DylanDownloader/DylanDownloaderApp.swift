@@ -32,7 +32,8 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         DiagnosticsJournal.record(.activity, "Kimiko launched")
         MXMetricManager.shared.add(KimikoSystemDiagnostics.shared)
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: ShareDownloadInbox.processingIdentifier, using: .main) { task in
+        guard let identifier = ShareDownloadInbox.processingIdentifier else { return true }
+        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
             MainActor.assumeIsolated {
                 guard let processing = task as? BGProcessingTask else {
                     task.setTaskCompleted(success: false)
@@ -40,6 +41,9 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
                 }
                 DownloadStore.shared.runBackgroundProcessing(processing)
             }
+        }
+        if !registered {
+            DiagnosticsJournal.record(.system, "iOS did not register the background Photos task")
         }
         return true
     }
@@ -93,7 +97,7 @@ private final class KimikoSystemDiagnostics: NSObject, MXMetricManagerSubscriber
                     crash.signal.map { "signal \($0)" }
                 ].compactMap { $0 }
                 let detail = codes.isEmpty ? "" : " · " + codes.joined(separator: " · ")
-                DiagnosticsJournal.record(.system, "iOS reported an app crash" + detail)
+                DiagnosticsJournal.record(.system, "iOS reported a previous app termination" + detail)
             }
             for hang in payload.hangDiagnostics ?? [] {
                 let milliseconds = hang.hangDuration.converted(to: .milliseconds).value

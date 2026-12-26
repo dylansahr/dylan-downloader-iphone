@@ -244,7 +244,7 @@ def main():
         require(bool(info.get("NSPhotoLibraryAddUsageDescription")), "The system share sheet needs an add-only photo description.")
         require(info.get("UIBackgroundModes") == ["processing"]
                 and info.get("BGTaskSchedulerPermittedIdentifiers") == [
-                    "app.dylan.downloader.finish-downloads", "$(PRODUCT_BUNDLE_IDENTIFIER).*"
+                    "$(PRODUCT_BUNDLE_IDENTIFIER).finish-downloads", "$(PRODUCT_BUNDLE_IDENTIFIER).*"
                 ],
                 "The main app must register deferred Photos processing and continued video downloads.")
         with (ROOT / "DylanDownloaderSafari/Info.plist").open("rb") as stream:

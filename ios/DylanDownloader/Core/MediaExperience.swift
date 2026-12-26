@@ -405,6 +405,10 @@ actor MediaPreviewLoader {
         return URLSession(configuration: config)
     }()
 
+    func discardCachedImages() {
+        images.removeAllObjects()
+    }
+
     func image(for source: MediaPreviewSource) async -> UIImage? {
         guard !Task.isCancelled else { return nil }
         // Use the actual downloaded video before asking the site for a poster.
